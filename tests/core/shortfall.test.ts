@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { billStatus, nextDue, shortfall } from '../../core/src/shortfall.js'
+import { billStatus, nextDue, nextMonthShortfall, shortfall } from '../../core/src/shortfall.js'
 import type { Cents, Job, Ledger } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, usd } from './build.js'
 
@@ -151,6 +151,59 @@ describe('billStatus', () => {
 
   it('a late payment goes to the earliest unpaid date, and settles only that one', () => {
     expect(status(rent(), [4000, '2026-02-01'])).toMatchObject({ nextDue: '2026-02-01', paidToward: 0 })
+  })
+
+  describe('a payment well above what an earlier date still needs', () => {
+    const electric = rent({ target: usd(120) })
+    const monthly = (...amounts: number[]): Payment[] => amounts.map((dollars, i) => [dollars, `2026-0${i + 1}-01`])
+
+    it('closes a low month instead of slipping every later one back', () => {
+      expect(status(electric, ...monthly(120, 104, 118, 121, 119))).toEqual({
+        nextDue: '2026-06-01',
+        paidToward: 0,
+        lastSettled: '2026-05-01',
+      })
+      expect(status(electric, ...monthly(120, 104, 100, 118))).toMatchObject({ nextDue: '2026-05-01', paidToward: 0 })
+    })
+
+    it('leaves a low month open until then', () => {
+      expect(status(electric, ...monthly(120, 104))).toMatchObject({ nextDue: '2026-02-01', paidToward: usd(104) })
+    })
+
+    it('is not the second half of a bill paid in two parts', () => {
+      const january = { nextDue: '2026-02-01', paidToward: 0, lastSettled: '2026-01-01' }
+      expect(status(rent(), [1000, '2026-01-01'], [1000, '2026-01-20'])).toEqual(january)
+      expect(status(rent(), [1000, '2026-01-01'], [1050, '2026-01-20'])).toEqual(january)
+      expect(status(rent(), [1000, '2026-01-01'], [1500, '2026-01-20'])).toEqual(january)
+      expect(status(rent(), [1000, '2026-01-01'], [1500.01, '2026-01-20'])).toMatchObject({ paidToward: usd(1500.01) })
+    })
+
+    it('does not hide a month that was mostly unpaid', () => {
+      const lateRent: Payment[] = [[800, '2026-01-01'], [2000, '2026-02-01']]
+      expect(status(rent(), ...lateRent)).toEqual({ nextDue: '2026-02-01', paidToward: 0, lastSettled: '2026-01-01' })
+    })
+  })
+
+  describe('a returned payment', () => {
+    const february = rent({ target: usd(1500), dueDate: '2026-02-01' })
+
+    it('no longer counts', () => {
+      expect(status(february, [1500, '2026-02-01'], [-1500, '2026-02-04'])).toEqual({
+        nextDue: '2026-02-01',
+        paidToward: 0,
+        lastSettled: null,
+      })
+      expect(status(february, [1500, '2026-02-01'], [-1500, '2026-02-04'], [1500, '2026-02-07']).nextDue).toBe('2026-03-01')
+      expect(status(february, [1500, '2026-02-01'], [-1500, '2026-02-01']).nextDue).toBe('2026-02-01')
+    })
+
+    it('is the latest one of exactly that amount, up to that day', () => {
+      const two: Payment[] = [[1500, '2026-02-01'], [1500, '2026-03-01']]
+      expect(status(february, ...two, [-1500, '2026-03-03'])).toMatchObject({ nextDue: '2026-03-01', paidToward: 0 })
+      expect(status(february, ...two, [-1500, '2026-02-20'])).toMatchObject({ nextDue: '2026-03-01', paidToward: 0 })
+      expect(status(february, ...two, [-1500, '2026-01-31']).nextDue).toBe('2026-04-01')
+      expect(status(february, ...two, [-1499, '2026-03-03']).nextDue).toBe('2026-04-01')
+    })
   })
 
   it('a rent increase after twelve paid months leaves them paid', () => {
@@ -308,6 +361,29 @@ describe('shortfall', () => {
       expect(short(trip, {}, '2026-06-02')).toBe(usd(1200))
     })
 
+    it('with a date: buying from it does not raise what it asks for', () => {
+      const saved = { assignments: [put('trip', 720, '2025-11-01')] }
+      const bought = { ...saved, txns: [pay('trip', 400, '2025-12-10')] }
+      expect(short(trip, saved)).toBe(usd(120))
+      expect(short(trip, bought)).toBe(usd(120))
+      expect(short(trip, { ...bought, txns: [...bought.txns, pay('trip', -100, '2025-12-12')] })).toBe(usd(120))
+    })
+
+    it('with a date: asks for nothing once all of it was saved and spent', () => {
+      const done = { assignments: [put('trip', 1200, '2025-11-01')], txns: [pay('trip', 1200, '2025-12-10')] }
+      expect(short(trip, done)).toBe(0)
+      expect(short(trip, done, '2026-06-01')).toBe(0)
+    })
+
+    it('with a date: money paid straight into it counts as saved', () => {
+      expect(short(trip, { txns: [pay('trip', -200, '2025-11-10')] })).toBe(usd(250))
+    })
+
+    it('without a date: spending from it is filled up again', () => {
+      const spent = { assignments: [put('trip', 1200, '2025-11-01')], txns: [pay('trip', 200, '2025-12-10')] }
+      expect(short({ ...trip, dueDate: null }, spent)).toBe(usd(200))
+    })
+
     it('without a date: everything left', () => {
       const fund = { ...trip, dueDate: null }
       expect(short(fund, { assignments: [put('trip', 800, '2025-11-01')] })).toBe(usd(400))
@@ -332,5 +408,30 @@ describe('shortfall', () => {
     it('with a date: spread over the months left', () => {
       expect(short({ ...debt, dueDate: '2026-04-26' }, { accounts })).toBe(usd(300))
     })
+  })
+})
+
+describe('nextMonthShortfall', () => {
+  const groceries = job('groceries', { target: usd(500) })
+  const ahead = (j: Job, over: Partial<Ledger>, today: string) => nextMonthShortfall(...only(j, over), today)
+
+  it('is what the job lacks for next month, from 14 days before it starts', () => {
+    const left = { assignments: [put('groceries', 20, '2026-01-02')] }
+    expect(ahead(groceries, left, '2026-01-30')).toBe(usd(480))
+    expect(ahead(groceries, left, '2026-01-18')).toBe(usd(480))
+    expect(ahead(groceries, left, '2026-01-17')).toBe(0)
+    expect(ahead(groceries, left, '2025-12-31')).toBe(usd(480))
+  })
+
+  it('is never negative, and overspending does not add to it', () => {
+    expect(ahead(groceries, { assignments: [put('groceries', 600, '2026-01-02')] }, '2026-01-30')).toBe(0)
+    expect(ahead(groceries, { txns: [pay('groceries', 50, '2026-01-02')] }, '2026-01-30')).toBe(usd(500))
+  })
+
+  it('is only for spending jobs in use that have a target', () => {
+    expect(ahead({ ...groceries, archived: true }, {}, '2026-01-30')).toBe(0)
+    expect(ahead({ ...groceries, target: null }, {}, '2026-01-30')).toBe(0)
+    expect(ahead(rent(), {}, '2026-01-30')).toBe(0)
+    expect(ahead({ ...groceries, kind: 'goal' }, {}, '2026-01-30')).toBe(0)
   })
 })

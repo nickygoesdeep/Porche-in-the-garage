@@ -1,6 +1,9 @@
 /** Calendar maths on `YYYY-MM-DD` strings, in UTC so no timezone or clock change can shift a day. */
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
 
 /** `month` counts from 1. */
 function parts(date: string): { year: number; month: number; day: number } {
@@ -33,11 +36,16 @@ export function monthsBetween(from: string, to: string): number {
   return (b.year - a.year) * 12 + b.month - a.month
 }
 
+/** "January" */
+export const monthName = (date: string): string => MONTHS[parts(date).month - 1]!
+
+export const firstOfNextMonth = (date: string): string => addMonths(`${date.slice(0, 7)}-01`, 1)
+
 const NEEDS_YEAR_DAYS = 300
 
 /** "Jan 1", or "Jan 1, 2028" when that is more than 300 days from today, before or after. */
 export function formatDay(date: string, today: string): string {
-  const { year, month, day } = parts(date)
+  const { year, day } = parts(date)
   const far = date > addDays(today, NEEDS_YEAR_DAYS) || date < addDays(today, -NEEDS_YEAR_DAYS)
-  return `${MONTHS[month - 1]} ${day}${far ? `, ${year}` : ''}`
+  return `${monthName(date).slice(0, 3)} ${day}${far ? `, ${year}` : ''}`
 }

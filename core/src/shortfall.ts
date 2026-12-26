@@ -1,4 +1,4 @@
-import { addDays, addMonths, daysBetween, monthsBetween } from './dates.js'
+import { addDays, addMonths, daysBetween, firstOfNextMonth, monthsBetween } from './dates.js'
 import { accountBalance, carriedDebt, jobAvailable } from './ledger.js'
 import type { Cents, Job, Ledger, Repeat } from './types.js'
 
@@ -20,12 +20,28 @@ function dueDateAfter(first: string, repeat: Repeat, cycles: number): string {
   }
 }
 
-/** What was paid from a job, as positive amounts in date order (largest first within a day). */
-function paymentsFrom(l: Ledger, jobId: string): { date: string; amount: Cents }[] {
-  return l.txns
+interface Payment {
+  date: string
+  amount: Cents
+}
+
+/**
+ * What was paid from a job, as positive amounts in date order (largest first within a day).
+ * Money coming back that exactly equals an earlier payment is that payment returned: the latest
+ * such payment is left out.
+ */
+function paymentsFrom(l: Ledger, jobId: string): Payment[] {
+  const rows = l.txns
     .filter((t) => t.counted)
-    .flatMap((t) => t.splits.filter((s) => s.jobId === jobId && s.amount < 0).map((s) => ({ date: t.date, amount: -s.amount })))
+    .flatMap((t) => t.splits.filter((s) => s.jobId === jobId).map((s) => ({ date: t.date, amount: -s.amount })))
     .toSorted((a, b) => (a.date === b.date ? b.amount - a.amount : a.date < b.date ? -1 : 1))
+  const payments: Payment[] = []
+  for (const row of rows) {
+    if (row.amount > 0) payments.push(row)
+    const returned = row.amount < 0 ? payments.findLastIndex((p) => p.amount === -row.amount) : -1
+    if (returned >= 0) payments.splice(returned, 1)
+  }
+  return payments
 }
 
 /**
@@ -34,8 +50,8 @@ function paymentsFrom(l: Ledger, jobId: string): { date: string; amount: Cents }
  *
  * Each payment belongs to the earliest unpaid due date up to the one nearest the payment, never a
  * later one. If those are all paid it changes nothing: it is the last part of a bill, or the bank
- * row for one already marked paid. A date is paid once it has received 90% of the amount, and one
- * payment settles at most one date.
+ * row for one already marked paid. A date is paid once it has received 90% of the amount, and a
+ * payment is never divided between dates.
  */
 export function billStatus(
   job: Job,
@@ -60,9 +76,19 @@ export function billStatus(
   let cycle = 0 // the first unpaid due date; every one before it is settled
   while (saysPaid(dueAt(cycle))) cycle++
   let paidToward = 0
+  // Whether the due date nearest to `date` is this one or later. Exactly between two, the earlier is nearest.
+  const reaches = (date: string, due: number): boolean =>
+    daysBetween(dueAt(due - 1), date) > daysBetween(date, dueAt(due))
+  // At least half paid, and the payment is over 1.5 times what is missing: that bill was just low.
+  const wasLow = (amount: Cents): boolean =>
+    target !== null && paidToward * 2 >= target && amount * 2 > (target - paidToward) * 3
   for (const { date, amount } of payments) {
-    // Nearer the due date before (or exactly between the two): everything up to there is paid already.
-    if (daysBetween(dueAt(cycle - 1), date) <= daysBetween(date, dueAt(cycle))) continue
+    if (!reaches(date, cycle)) continue
+    // One step is enough: the next date has received nothing yet, so it can't be a low bill too.
+    if (reaches(date, cycle + 1) && wasLow(amount)) {
+      cycle++
+      paidToward = 0
+    }
     paidToward += amount
     if (!settles(paidToward)) continue
     cycle++
@@ -77,7 +103,7 @@ export function nextDue(job: Job, l: Ledger, today: string): string | null {
   return job.kind === 'spending' ? null : job.dueDate
 }
 
-/** Due within 14 days, or already overdue. */
+/** At most 14 days away, or already passed. */
 export const isDueSoon = (due: string, today: string): boolean => due <= addDays(today, DUE_SOON_DAYS)
 
 /** Money put into a job less money taken out, by assignment, in the month of `today`. */
@@ -106,11 +132,14 @@ export const isSpread = (job: Job, due: string, today: string): boolean =>
   (job.repeat === 'quarterly' || job.repeat === 'yearly') && !isDueSoon(due, today)
 
 /** An even share of what was left when the month began, less what was assigned since. */
-function monthlyShare(needed: Cents, available: Cents, assigned: Cents, today: string, due: string): Cents {
+function monthlyShare(needed: Cents, saved: Cents, assigned: Cents, today: string, due: string): Cents {
   const months = Math.max(1, monthsBetween(today, due))
-  const share = Math.ceil((needed - (available - assigned)) / months)
-  return Math.max(0, Math.min(share - assigned, needed - available))
+  const share = Math.ceil((needed - (saved - assigned)) / months)
+  return Math.max(0, Math.min(share - assigned, needed - saved))
 }
+
+/** What was spent from a job, less refunds. Zero when more came in than went out. */
+const spentFrom = (l: Ledger, jobId: string): Cents => Math.max(0, 0 - jobAvailable({ ...l, assignments: [] }, jobId))
 
 /** How much more a job needs now. Never negative. */
 export function shortfall(job: Job, l: Ledger, today: string): Cents {
@@ -129,5 +158,14 @@ export function shortfall(job: Job, l: Ledger, today: string): Cents {
     return Math.max(0, needed - Math.max(0, available))
   }
   if (job.dueDate === null) return Math.max(0, target - available)
-  return monthlyShare(target, available, assigned, today, job.dueDate)
+  // Buying what a goal was for is progress, not a reason to save for it again.
+  const progress = job.kind === 'goal' ? available + spentFrom(l, job.id) : available
+  return monthlyShare(target, progress, assigned, today, job.dueDate)
+}
+
+/** What a spending job lacks for next month, once that is at most 14 days away. Never negative. */
+export function nextMonthShortfall(job: Job, l: Ledger, today: string): Cents {
+  if (job.kind !== 'spending' || job.archived || job.target === null) return 0
+  if (!isDueSoon(firstOfNextMonth(today), today)) return 0
+  return Math.max(0, job.target - Math.max(0, jobAvailable(l, job.id)))
 }

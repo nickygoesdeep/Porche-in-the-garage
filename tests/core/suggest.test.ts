@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { summary } from '../../core/src/ledger.js'
+import { canAssign, summary } from '../../core/src/ledger.js'
 import { suggest } from '../../core/src/suggest.js'
 import type { Account, Job, Ledger } from '../../core/src/types.js'
-import { account, assign, job, jobTxn, ledger, usd } from './build.js'
+import { account, assign, job, jobTxn, ledger, usd, withAssignments, withTxns } from './build.js'
 
 const TODAY = '2025-12-26'
 
@@ -119,6 +119,49 @@ describe('suggest: free money to give', () => {
     ])
   })
 
+  it('looks after next month before later bills, so nothing is over-assigned when it starts', () => {
+    const today = '2026-01-30'
+    const l = ledger({
+      accounts: [cash(2400), account('visa', 'card', usd(-3000), usd(3000))],
+      jobs: [
+        rent({ target: usd(1500), dueDate: '2026-03-01' }),
+        job('groceries', { name: 'Groceries', target: usd(500) }),
+        debt('visa'),
+      ],
+      assignments: [{ ...assign(null, 'groceries', usd(500)), date: '2026-01-02' }],
+      txns: [spend('groceries', 480, '2026-01-20')],
+    })
+    expect(summary(l).noJobYet).toBe(usd(1900))
+    const suggestions = suggest(l, today)
+    expect(suggestions.map((s) => [s.toJobId, s.amount, s.reason])).toEqual([
+      ['groceries', usd(480), 'Groceries needs $480 for February'],
+      ['rent', usd(1420), 'Rent is due Mar 1 and is $1,500 short'],
+    ])
+
+    const accepted = suggestions.map((s) => ({ ...assign(s.fromJobId, s.toJobId, s.amount), date: today }))
+    const shopped = withTxns(withAssignments(l, ...accepted), spend('groceries', 120, '2026-02-06'))
+    expect(summary(shopped).noJobYet).toBe(0)
+  })
+
+  it('a job can need money for this month and again for the next, largest first', () => {
+    const l = ledger({
+      accounts: [cash(5000)],
+      jobs: [job('food', { target: usd(400) }), job('fuel', { target: usd(500) })],
+      assignments: [
+        { ...assign(null, 'food', usd(300)), date: '2025-12-01' },
+        { ...assign(null, 'fuel', usd(500)), date: '2025-12-01' },
+      ],
+      txns: [spend('food', 300), spend('fuel', 480)],
+    })
+    const suggestions = suggest(l, TODAY)
+    expect(suggestions.map((s) => s.reason)).toEqual([
+      'food is $100 short this month',
+      'fuel needs $480 for January',
+      'food needs $300 for January',
+    ])
+    expect(canAssign(l, suggestions[0]!)).toBe(true)
+  })
+
   it('says why, in plain words', () => {
     expect(reasons(withJobs(1000, rent()), '2026-01-01')).toEqual(['Rent is due Jan 1 and is $200 short'])
     expect(reasons(withJobs(1000, rent()), '2026-01-02')).toEqual(['Rent was due Jan 1 and is $200 short'])
@@ -146,8 +189,15 @@ describe('suggest: free money to give', () => {
     expect(reasons(visa(24.99, 1200, '2026-04-26'))).toEqual([
       'Visa debt needs $300 this month to be paid off by Apr 26',
     ])
-    expect(reasons(visa(24.99, 500, null))).toEqual(['Visa debt has $500 left at 24.99% APR'])
-    expect(reasons(visa(null, 500, null))).toEqual(['Visa debt has $500 left'])
+    const nearlyThere = (apr: number | null) => withAssignments(visa(apr, 500, null), hold('visa', 459))
+    expect(reasons(nearlyThere(24.99))).toEqual(['Visa debt needs $41 more to be paid off, at 24.99% APR'])
+    expect(reasons(nearlyThere(null))).toEqual(['Visa debt needs $41 more to be paid off'])
+    expect(reasons(visa(24.99, 300, '2026-08-15'), '2026-09-01')).toEqual([
+      'Visa debt was due Aug 15 and still needs $300',
+    ])
+    const vacation = goal('v', { name: 'Vacation', target: usd(480), dueDate: '2026-06-15' })
+    expect(reasons(withJobs(1000, vacation), '2026-06-15')).toEqual(['Vacation needs $480 this month to be ready by Jun 15'])
+    expect(reasons(withJobs(1000, vacation), '2026-06-16')).toEqual(['Vacation was due Jun 15 and still needs $480'])
   })
 })
 

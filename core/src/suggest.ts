@@ -1,7 +1,7 @@
-import { formatDay } from './dates.js'
+import { firstOfNextMonth, formatDay, monthName } from './dates.js'
 import { jobAvailable, summary } from './ledger.js'
 import { formatCents } from './money.js'
-import { isDueSoon, isSpread, nextDue, shortfall } from './shortfall.js'
+import { isDueSoon, isSpread, nextDue, nextMonthShortfall, shortfall } from './shortfall.js'
 import type { Cents, Job, Ledger } from './types.js'
 
 /**
@@ -20,9 +20,10 @@ type Compare = (a: Job, b: Job) => number
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
+const byName: Compare = (a, b) => compareText(a.name, b.name) || compareText(a.id, b.id)
+
 /** Sorts by the given rule, then by name and id so the same jobs always come out the same way. */
-const ordered = (jobs: Job[], compare: Compare = () => 0): Job[] =>
-  jobs.toSorted((a, b) => compare(a, b) || compareText(a.name, b.name) || compareText(a.id, b.id))
+const ordered = (jobs: Job[], compare: Compare = () => 0): Job[] => jobs.toSorted((a, b) => compare(a, b) || byName(a, b))
 
 /** The ledger as it would be with the suggestion accepted. */
 function accept(l: Ledger, { fromJobId, toJobId, amount }: Suggestion, today: string): Ledger {
@@ -41,35 +42,60 @@ function reasonFor(job: Job, short: Cents, l: Ledger, today: string): string {
     if (isSpread(job, due, today)) return `${name} is due ${day}. Set aside ${amount} this month`
     return `${name} ${due < today ? 'was' : 'is'} due ${day} and is ${amount} short`
   }
+  if (due && due < today) return `${name} was due ${day} and still needs ${amount}`
   if (kind === 'debt') {
     if (day) return `${name} needs ${amount} this month to be paid off by ${day}`
     const apr = aprOf(job, l)
-    return `${name} has ${amount} left${apr === null ? '' : ` at ${apr}% APR`}`
+    return `${name} needs ${amount} more to be paid off${apr === null ? '' : `, at ${apr}% APR`}`
   }
   return day ? `${name} needs ${amount} this month to be ready by ${day}` : `${name} is ${amount} from its target`
 }
 
-/** Jobs that need money, most pressing first: groups 2 to 5 of the design's suggestion order. */
-function inNeed(l: Ledger, today: string): Job[] {
-  const short = new Map(l.jobs.map((j) => [j.id, shortfall(j, l, today)]))
-  const due = new Map(l.jobs.map((j) => [j.id, nextDue(j, l, today)]))
-  const shortOf = (j: Job): Cents => short.get(j.id) ?? 0
-  const dueOf = (j: Job): string => due.get(j.id) ?? ''
-  const byDate: Compare = (a, b) => compareText(dueOf(a), dueOf(b))
-  // A debt with no rate entered comes after every debt that has one.
-  const byRate: Compare = (a, b) => (aprOf(b, l) ?? -1) - (aprOf(a, l) ?? -1)
-
-  const jobs = l.jobs.filter((j) => shortOf(j) > 0)
-  const billSoon = (j: Job) => j.kind === 'bill' && isDueSoon(dueOf(j), today)
-  const undated = (kind: Job['kind']) => jobs.filter((j) => j.kind === kind && !dueOf(j))
-  return [
-    ...ordered(jobs.filter(billSoon), byDate),
-    ...ordered(jobs.filter((j) => j.kind === 'spending'), (a, b) => shortOf(b) - shortOf(a)),
-    ...ordered(jobs.filter((j) => dueOf(j) && !billSoon(j)), byDate),
-    ...ordered(undated('debt'), byRate),
-    ...ordered(undated('goal'), (a, b) => shortOf(a) - shortOf(b)),
-  ]
+interface Need {
+  job: Job
+  due: string | null
+  short: Cents
+  reason: string
 }
+type Group = (l: Ledger, today: string) => Need[]
+
+/** The jobs a group is for that are short now, in the group's order. */
+const shortNow =
+  (fits: (job: Job, due: string | null, today: string) => boolean, compare: (a: Need, b: Need, l: Ledger) => number): Group =>
+  (l, today) =>
+    l.jobs
+      .map((job) => ({ job, due: nextDue(job, l, today), short: shortfall(job, l, today) }))
+      .filter(({ job, due, short }) => short > 0 && fits(job, due, today))
+      .map((need) => ({ ...need, reason: reasonFor(need.job, need.short, l, today) }))
+      .toSorted((a, b) => compare(a, b, l) || byName(a.job, b.job))
+
+const shortNextMonth: Group = (l, today) =>
+  l.jobs
+    .map((job) => ({ job, due: null, short: nextMonthShortfall(job, l, today) }))
+    .filter(({ short }) => short > 0)
+    .map((need) => ({
+      ...need,
+      reason: `${need.job.name} needs ${formatCents(need.short)} for ${monthName(firstOfNextMonth(today))}`,
+    }))
+    .toSorted((a, b) => largestFirst(a, b) || byName(a.job, b.job))
+
+const byDate = (a: Need, b: Need): number => compareText(a.due ?? '', b.due ?? '')
+const largestFirst = (a: Need, b: Need): number => b.short - a.short
+/** A debt with no rate entered comes after every debt that has one. */
+const highestRateFirst = (a: Need, b: Need, l: Ledger): number => (aprOf(b.job, l) ?? -1) - (aprOf(a.job, l) ?? -1)
+
+/**
+ * Who gets free money once overspending is covered, most pressing first. Each group is worked out
+ * after the ones before it were dealt with, so a job already looked after is no longer short.
+ */
+const GROUPS: Group[] = [
+  shortNow((job, due, today) => job.kind === 'bill' && due !== null && isDueSoon(due, today), byDate),
+  shortNow((job) => job.kind === 'spending', largestFirst),
+  shortNextMonth,
+  shortNow((_job, due) => due !== null, byDate),
+  shortNow((job) => job.kind === 'debt', highestRateFirst),
+  shortNow((job) => job.kind === 'goal', (a, b) => a.short - b.short),
+]
 
 /** Which jobs could give money back when more is assigned than exists. */
 function takeBack(l: Ledger, today: string): Suggestion[] {
@@ -116,11 +142,12 @@ export function suggest(l: Ledger, today: string): Suggestion[] {
   for (const job of ordered(l.jobs.filter((j) => gapOf(j) > 0), (a, b) => gapOf(b) - gapOf(a))) {
     add(job, gapOf(job), 0, `${job.name} is overspent by ${formatCents(gapOf(job))}`)
   }
-  for (const job of inNeed(current, today)) {
-    const short = shortfall(job, current, today)
-    const amount = Math.min(short, summary(current).noJobYet)
-    if (amount <= 0) break
-    add(job, amount, amount, reasonFor(job, short, current, today))
+  for (const group of GROUPS) {
+    for (const { job, short, reason } of group(current, today)) {
+      const amount = Math.min(short, summary(current).noJobYet)
+      if (amount <= 0) return suggestions
+      add(job, amount, amount, reason)
+    }
   }
   return suggestions
 }

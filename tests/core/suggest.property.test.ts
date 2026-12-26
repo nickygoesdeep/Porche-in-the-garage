@@ -1,18 +1,23 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { canAssign, jobAvailable, summary } from '../../core/src/ledger.js'
-import { shortfall } from '../../core/src/shortfall.js'
+import { nextMonthShortfall, shortfall } from '../../core/src/shortfall.js'
 import { suggest } from '../../core/src/suggest.js'
 import type { Ledger } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, withAssignments } from './build.js'
 
-const TODAY = '2026-03-15'
-const RUNS = { seed: 20261226, numRuns: 2000 }
+/** Before and inside the 14 days that lead up to April. */
+const todayArb = fc.constantFrom('2026-03-15', '2026-03-20')
+const RUNS = { seed: 20261226, numRuns: 3000 }
 
 const dateArb = fc
   .tuple(fc.integer({ min: 1, max: 9 }), fc.integer({ min: 1, max: 28 }))
   .map(([month, day]) => `2026-0${month}-${String(day).padStart(2, '0')}`)
-const pastArb = dateArb.filter((date) => date <= TODAY)
+/** Half of what happened was this month, where most of the rules look. */
+const pastArb = fc.oneof(
+  dateArb.filter((date) => date <= '2026-03-15'),
+  fc.integer({ min: 1, max: 15 }).map((day) => `2026-03-${String(day).padStart(2, '0')}`),
+)
 const cents = fc.integer({ min: 1, max: 90_000 })
 const IDS = ['j0', 'j1', 'j2', 'j3', 'j4', 'j5'] as const
 const idArb = fc.constantFrom(...IDS)
@@ -21,7 +26,7 @@ const aprArb = fc.option(fc.constantFrom(9.5, 24.99))
 
 const ledgerArb: fc.Arbitrary<Ledger> = fc
   .record({
-    cash: fc.integer({ min: -20_000, max: 400_000 }),
+    cash: fc.integer({ min: -20_000, max: 900_000 }),
     fresh: fc.integer({ min: 0, max: 40_000 }),
     carried: debtArb,
     loan: debtArb,
@@ -31,7 +36,7 @@ const ledgerArb: fc.Arbitrary<Ledger> = fc
         fc
           .record({
             name: fc.constantFrom('Same', 'Other'),
-            kind: fc.constantFrom('bill', 'spending', 'goal', 'debt'),
+            kind: fc.constantFrom('bill', 'spending', 'spending', 'goal', 'debt'),
             target: fc.option(cents, { freq: 8 }),
             dueDate: fc.option(dateArb, { freq: 3 }),
             repeat: fc.constantFrom('weekly', 'biweekly', 'monthly', 'quarterly', 'yearly', null),
@@ -63,9 +68,9 @@ const ledgerArb: fc.Arbitrary<Ledger> = fc
 
 describe('suggestions over random ledgers', () => {
   it('can all be accepted in turn, use no more than is free, and finish the work', async () => {
-    const seen = { giving: 0, partial: 0, leftover: 0, covering: 0, takingBack: 0 }
+    const seen = { giving: 0, partial: 0, leftover: 0, covering: 0, takingBack: 0, nextMonth: 0, bothMonths: 0 }
     await fc.assert(
-      fc.property(ledgerArb, (l) => {
+      fc.property(ledgerArb, todayArb, (l, TODAY) => {
         const before = summary(l).noJobYet
         const held = l.jobs.reduce((sum, j) => sum + Math.max(0, jobAvailable(l, j.id)), 0)
         const suggestions = suggest(l, TODAY)
@@ -92,10 +97,18 @@ describe('suggestions over random ledgers', () => {
         expect(left).toBe(before - used)
         for (const j of l.jobs) expect(jobAvailable(after, j.id)).toBeGreaterThanOrEqual(0)
         // Money is only left over once nothing is short.
-        if (left > 0) for (const j of l.jobs) expect(shortfall(j, after, TODAY)).toBe(0)
+        if (left > 0) {
+          for (const j of l.jobs) expect([shortfall(j, after, TODAY), nextMonthShortfall(j, after, TODAY)]).toEqual([0, 0])
+        }
 
-        const paid = suggestions.filter((s) => s.freeUsed > 0).map((s) => s.toJobId)
-        expect(new Set(paid).size).toBe(paid.length)
+        const paid = suggestions.filter((s) => s.freeUsed > 0)
+        const forNextMonth = paid.filter((s) => s.reason.endsWith(' for April')).map((s) => s.toJobId)
+        const forNow = paid.filter((s) => !s.reason.endsWith(' for April')).map((s) => s.toJobId)
+        expect(new Set(forNow).size).toBe(forNow.length)
+        expect(new Set(forNextMonth).size).toBe(forNextMonth.length)
+        if (TODAY === '2026-03-15') expect(forNextMonth).toEqual([])
+        if (forNextMonth.length > 0) seen.nextMonth++
+        if (forNextMonth.some((id) => forNow.includes(id))) seen.bothMonths++
         if (paid.length > 0) seen.giving++
         if (left > 0) seen.leftover++
         if (left === 0 && l.jobs.some((j) => shortfall(j, after, TODAY) > 0)) seen.partial++
@@ -109,7 +122,7 @@ describe('suggestions over random ledgers', () => {
 
   it('do not depend on the order anything is listed in', async () => {
     await fc.assert(
-      fc.property(ledgerArb, (l) => {
+      fc.property(ledgerArb, todayArb, (l, TODAY) => {
         const reversed: Ledger = {
           ...l,
           jobs: l.jobs.toReversed(),
