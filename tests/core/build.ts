@@ -1,3 +1,4 @@
+import { carriedDebtRepair } from '../../core/src/cards.js'
 import type { Account, Assignment, Cents, Job, Ledger, Snapshot, Split, Txn } from '../../core/src/types.js'
 
 /** Whole dollars to cents. */
@@ -96,3 +97,9 @@ export const withAssignments = (l: Ledger, ...assignments: Assignment[]): Ledger
   ...l,
   assignments: [...l.assignments, ...assignments],
 })
+
+/** Applies the carried-debt repair the way the write layer will after any change on a card. */
+export function repaired(l: Ledger, cardId: string): Ledger {
+  const portions = new Map(carriedDebtRepair(l, cardId).map((r) => [r.txnId, r.debtPortion]))
+  return { ...l, txns: l.txns.map((t) => ({ ...t, debtPortion: portions.get(t.id) ?? t.debtPortion })) }
+}

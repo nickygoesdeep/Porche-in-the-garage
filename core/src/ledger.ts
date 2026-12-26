@@ -11,23 +11,28 @@ function findAccount(l: Ledger, accountId: string): Account {
   return account
 }
 
-const countedOn = (l: Ledger, accountId: string) => l.txns.filter((t) => t.counted && t.accountId === accountId)
+/** The rows on an account that affect money. */
+export const countedOn = (l: Ledger, accountId: string) => l.txns.filter((t) => t.counted && t.accountId === accountId)
 
 /** Orders entries by date, then by when they were created (timestamps may be spelled in different zones). */
-function compareEntries(a: { date: string; createdAt: string }, b: { date: string; createdAt: string }): number {
+export function compareEntries(a: { date: string; createdAt: string }, b: { date: string; createdAt: string }): number {
   if (a.date !== b.date) return a.date < b.date ? -1 : 1
   return Date.parse(a.createdAt) - Date.parse(b.createdAt)
 }
 
-function latestSnapshot(l: Ledger, accountId: string): Snapshot | undefined {
-  return l.snapshots.filter((s) => s.accountId === accountId).toSorted(compareEntries).at(-1)
+/** Balances dated before the account's start are history; the starting balance is newer. */
+function latestSnapshot(l: Ledger, account: Account): Snapshot | undefined {
+  return l.snapshots
+    .filter((s) => s.accountId === account.id && s.date >= account.startDate)
+    .toSorted(compareEntries)
+    .at(-1)
 }
 
 /** Spendable: start plus counted rows. Tracked: the last balance entered plus counted rows since. */
 export function accountBalance(l: Ledger, accountId: string): Cents {
   const account = findAccount(l, accountId)
   const rows = countedOn(l, accountId)
-  const entered = TRACKED_KINDS.includes(account.kind) ? latestSnapshot(l, accountId) : undefined
+  const entered = TRACKED_KINDS.includes(account.kind) ? latestSnapshot(l, account) : undefined
   if (!entered) return account.startBalance + total(rows.map((t) => t.amount))
   return entered.balance + total(rows.filter((t) => compareEntries(t, entered) > 0).map((t) => t.amount))
 }
@@ -35,14 +40,17 @@ export function accountBalance(l: Ledger, accountId: string): Cents {
 /** What is owed on a card: negative when the card is in credit. */
 const owedOn = (l: Ledger, cardId: string): Cents => 0 - accountBalance(l, cardId)
 
+/** Starting carried debt less every recorded debt portion, before limiting it to what is owed. */
+export function recordedCarriedDebt(l: Ledger, cardId: string): Cents {
+  return findAccount(l, cardId).startCarriedDebt - total(countedOn(l, cardId).map((t) => t.debtPortion))
+}
+
 /**
  * The part of a card's balance being paid over time, which is left out of free money.
  * Never more than is owed, so editing or deleting old rows can't overstate free money.
  */
 export function carriedDebt(l: Ledger, cardId: string): Cents {
-  const paidDown = total(countedOn(l, cardId).map((t) => t.debtPortion))
-  const remaining = findAccount(l, cardId).startCarriedDebt - paidDown
-  return Math.min(Math.max(0, remaining), Math.max(0, owedOn(l, cardId)))
+  return Math.min(Math.max(0, recordedCarriedDebt(l, cardId)), Math.max(0, owedOn(l, cardId)))
 }
 
 /** Money assigned to a job less what was spent from it. Negative when overspent. */

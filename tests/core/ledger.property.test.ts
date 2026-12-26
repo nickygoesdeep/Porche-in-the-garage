@@ -1,9 +1,9 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { balanceTransferPortion, splitCardCredit } from '../../core/src/cards.js'
+import { balanceTransferPortion, carriedDebtRepair, splitCardCredit } from '../../core/src/cards.js'
 import { accountBalance, canAssign, carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
 import type { Ledger, Split, Txn } from '../../core/src/types.js'
-import { account, assign, job, jobTxn, ledger, snapshot, transfer, txn } from './build.js'
+import { account, assign, job, jobTxn, ledger, repaired, snapshot, transfer, txn } from './build.js'
 
 const CASH = ['checking', 'savings'] as const
 const CARDS = ['visa', 'amex'] as const
@@ -67,6 +67,26 @@ class Model {
     this.carried[card] -= debtPart
     return { newPart, debtPart, overpaid }
   }
+
+  /** A credit on a card that still carries debt has really paid off some of that debt. */
+  settle(card: CardId) {
+    const toDebt = Math.min(Math.max(-this.fresh[card], 0), this.carried[card])
+    this.fresh[card] += toDebt
+    this.carried[card] -= toDebt
+    this.free -= toDebt
+  }
+
+  replaceCharge(card: CardId, old: Split[], next: Split[]) {
+    for (const s of old) {
+      this.fresh[card] += s.amount
+      this.refund(s.jobId as JobId | null, -s.amount)
+    }
+    for (const s of next) {
+      this.fresh[card] -= s.amount
+      this.spend(s.jobId as JobId | null, -s.amount)
+    }
+    this.settle(card)
+  }
 }
 
 const cents = fc.integer({ min: 1, max: 60_000 })
@@ -86,6 +106,7 @@ const eventArb = fc.record({
   type: fc.constantFrom(
     'income', 'cashPurchase', 'cardPurchase', 'splitPurchase', 'cashRefund', 'cardRefund',
     'payCard', 'moveCash', 'moveDebt', 'invest', 'revalue', 'assign', 'history', 'archive',
+    'deleteCharge', 'editCharge',
   ),
   amount: cents,
   part: cents,
@@ -178,14 +199,14 @@ function step(l: Ledger, m: Model, e: Event, index: number): Ledger {
     case 'moveDebt': {
       const to: CardId = card === 'visa' ? 'amex' : 'visa'
       const moved = Math.min(amount, m.fresh[card] + m.carried[card])
-      // A card in credit receiving debt is pinned separately in the test at the end of this file.
-      if (moved <= 0 || m.fresh[to] < 0) return l
+      if (moved <= 0) return l
       const debt = Math.min(moved, m.carried[card])
       const portion = balanceTransferPortion(moved, carriedDebt(l, card))
       m.carried[card] -= debt
       m.fresh[card] -= moved - debt
       m.carried[to] += debt
       m.fresh[to] += moved - debt
+      m.settle(to)
       return add(...transfer(to, card, moved, { fromDebtPortion: -portion, toDebtPortion: portion }))
     }
     case 'invest':
@@ -208,11 +229,29 @@ function step(l: Ledger, m: Model, e: Event, index: number): Ledger {
       Object.assign(m, trial)
       return l
     }
+    case 'deleteCharge':
+    case 'editCharge': {
+      const charges = l.txns.filter((t) => t.accountId === card && t.counted && t.amount < 0 && t.transferId === null)
+      const old = charges[e.part % Math.max(1, charges.length)]
+      if (!old) return l
+      const next = e.type === 'editCharge' ? [{ jobId: e.job, amount: -amount }] : []
+      m.replaceCharge(card, old.splits, next)
+      const txns = l.txns.flatMap((t) => (t !== old ? [t] : next.map((s) => ({ ...t, amount: s.amount, splits: next }))))
+      return { ...l, txns }
+    }
     case 'history':
       return add(jobTxn(card, e.job, -amount, { counted: false, date: '2025-12-01', debtPortion: e.part }))
     case 'archive':
       return { ...l, jobs: l.jobs.map((j) => (j.id === e.job ? { ...j, archived: true } : j)) }
   }
+}
+
+/** Repairs both cards, checking that free money doesn't move and a second repair finds nothing. */
+function repairCards(l: Ledger): Ledger {
+  const fixed = CARDS.reduce(repaired, l)
+  expect(summary(fixed)).toEqual(summary(l))
+  for (const card of CARDS) expect(carriedDebtRepair(fixed, card)).toEqual([])
+  return fixed
 }
 
 function expectInvariants(l: Ledger) {
@@ -257,7 +296,10 @@ describe('random histories', () => {
         let l = begin(start)
         expectMatches(l, m)
         events.forEach((e, i) => {
-          l = step(l, m, e, i)
+          const changed = step(l, m, e, i)
+          l = repairCards(changed)
+          // Only taking back a charge, or moving debt onto a card in credit, can need a repair.
+          if (!['deleteCharge', 'editCharge', 'moveDebt'].includes(e.type)) expect(l).toEqual(changed)
           expectMatches(l, m)
           expectInvariants(l)
         })
@@ -266,15 +308,21 @@ describe('random histories', () => {
     )
   })
 
-  it('keep the invariants after any transaction is deleted', () => {
+  it('keep the invariants after any transaction is deleted, and the next purchase costs its full amount', () => {
     fc.assert(
       fc.property(historyArb, fc.nat(), ({ start, events }, pick) => {
         const m = new Model(start)
-        const l = events.reduce((acc, e, i) => step(acc, m, e, i), begin(start))
+        const l = events.reduce((acc, e, i) => repairCards(step(acc, m, e, i)), begin(start))
         const gone = l.txns[pick % Math.max(1, l.txns.length)]
         if (!gone) return
         const same = (t: Txn) => t.id === gone.id || (t.transferId !== null && t.transferId === gone.transferId)
-        expectInvariants({ ...l, txns: l.txns.filter((t) => !same(t)) })
+        const left = { ...l, txns: l.txns.filter((t) => !same(t)) }
+        expectInvariants(left)
+        const fixed = repairCards(left)
+        for (const card of CARDS) {
+          const bought = { ...fixed, txns: [...fixed.txns, jobTxn(card, null, -1234)] }
+          expect(summary(bought).noJobYet).toBe(summary(fixed).noJobYet - 1234)
+        }
       }),
       RUNS,
     )

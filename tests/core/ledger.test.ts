@@ -166,6 +166,16 @@ describe('tracked accounts', () => {
     expect(accountBalance(l, 'fund')).toBe(usd(4800))
   })
 
+  it('a balance dated before the start date is history, not the current balance', () => {
+    const l = ledger({
+      accounts: [{ ...account('house', 'property', usd(300_000)), startDate: '2026-06-01' }],
+      snapshots: [snapshot('house', usd(280_000), '2026-01-01')],
+    })
+    expect(accountBalance(l, 'house')).toBe(usd(300_000))
+    const onStart = { ...l, snapshots: [...l.snapshots, snapshot('house', usd(305_000), '2026-06-01')] }
+    expect(accountBalance(onStart, 'house')).toBe(usd(305_000))
+  })
+
   it('snapshots never touch a spendable account', () => {
     const l = { ...base, snapshots: [snapshot('checking', usd(9999), '2026-03-01')] }
     expect(accountBalance(l, 'checking')).toBe(usd(2000))

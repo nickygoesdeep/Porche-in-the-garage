@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { balanceTransferPortion, splitCardCredit } from '../../core/src/cards.js'
+import { balanceTransferPortion, carriedDebtRepair, splitCardCredit } from '../../core/src/cards.js'
 import { accountBalance, carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
-import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withAssignments, withTxns } from './build.js'
+import { account, assign, job, jobTxn, ledger, repaired, transfer, txn, usd, withAssignments, withTxns } from './build.js'
 
 describe('splitCardCredit', () => {
   it.each([
@@ -150,5 +150,66 @@ describe('deleting a card purchase that was already paid for', () => {
     expect(accountBalance(deleted, 'visa')).toBe(usd(-470))
     expect(carriedDebt(deleted, 'visa')).toBe(usd(470))
     expect(summary(deleted).noJobYet).toBe(usd(970))
+  })
+})
+
+describe('carriedDebtRepair', () => {
+  const start = ledger({
+    accounts: [account('checking', 'checking', usd(1000)), account('visa', 'card', usd(-500), usd(500))],
+    jobs: [job('dining')],
+    assignments: [assign(null, 'dining', usd(100))],
+  })
+  const pay = (amount: number, date: string, createdAt = `${date}T12:00:00Z`) =>
+    transfer('checking', 'visa', usd(amount)).map((t) => ({ ...t, date, createdAt }))
+
+  it('stops the next purchase from raising free money after a paid-for charge is deleted', () => {
+    // The 30 charge is already gone; its payment remains.
+    const deleted = withTxns(start, ...pay(30, '2026-01-05'))
+    const fixed = repaired(deleted, 'visa')
+    expect(summary(fixed).noJobYet).toBe(usd(870))
+    expect(carriedDebt(fixed, 'visa')).toBe(usd(470))
+
+    const bought = withTxns(fixed, jobTxn('visa', 'dining', usd(-30), { date: '2026-01-06' }))
+    expect(summary(bought).noJobYet).toBe(usd(870))
+    expect(carriedDebt(bought, 'visa')).toBe(usd(470))
+  })
+
+  it('spreads the excess over payments, latest first, each up to its own amount', () => {
+    const early = pay(50, '2026-01-05', '2026-01-09T12:00:00Z')
+    const late = pay(20, '2026-01-06')
+    const sameDayLater = pay(10, '2026-01-06', '2026-01-06T13:00:00Z')
+    // 80 paid against a charge since lowered to 35, so 45 of it was really debt repayment.
+    const l = withTxns(start, ...sameDayLater, ...early, ...late, jobTxn('visa', 'dining', usd(-35)))
+    expect(carriedDebtRepair(l, 'visa')).toEqual([
+      { txnId: sameDayLater[1]!.id, debtPortion: usd(10) },
+      { txnId: late[1]!.id, debtPortion: usd(20) },
+      { txnId: early[1]!.id, debtPortion: usd(15) },
+    ])
+    const fixed = repaired(l, 'visa')
+    expect(summary(fixed)).toEqual(summary(l))
+    expect(carriedDebtRepair(fixed, 'visa')).toEqual([])
+  })
+
+  it('adds to what a payment already put towards debt, and skips one that is full', () => {
+    const full = txn('visa', usd(40), { date: '2026-01-07', debtPortion: usd(40) })
+    const partial = txn('visa', usd(30), { date: '2026-01-06', debtPortion: usd(10) })
+    const l = withTxns(start, full, partial, jobTxn('visa', 'dining', usd(-5)))
+    expect(carriedDebtRepair(l, 'visa')).toEqual([{ txnId: partial.id, debtPortion: usd(25) }])
+  })
+
+  it('ignores uncounted rows and other accounts', () => {
+    const [cashRow, cardRow] = pay(30, '2026-01-05')
+    const history = txn('visa', usd(30), { date: '2026-01-08', counted: false })
+    const l = withTxns(start, cashRow!, cardRow!, history, txn('checking', usd(30), { date: '2026-01-08' }))
+    expect(carriedDebtRepair(l, 'visa')).toEqual([{ txnId: cardRow!.id, debtPortion: usd(30) }])
+  })
+
+  it('leaves splits alone when there is no excess', () => {
+    expect(carriedDebtRepair(start, 'visa')).toEqual([])
+    const paidFor = withTxns(start, jobTxn('visa', 'dining', usd(-30)), ...pay(30, '2026-01-05'))
+    expect(carriedDebtRepair(paidFor, 'visa')).toEqual([])
+    // The user chose to count the whole payment as debt, leaving the charge still to pay.
+    const edited = withTxns(start, jobTxn('visa', 'dining', usd(-30)), txn('visa', usd(30), { debtPortion: usd(30) }))
+    expect(carriedDebtRepair(edited, 'visa')).toEqual([])
   })
 })
