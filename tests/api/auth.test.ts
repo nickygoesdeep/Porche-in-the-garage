@@ -19,6 +19,12 @@ afterEach(() => {
 const request = (authorization?: string) =>
   new Request(`${ORIGIN}/api/mcp`, { headers: authorization ? { authorization } : {} })
 
+/** The token itself must never reach the log. */
+function expectLogged(token: string, ...args: unknown[]) {
+  expect(console.warn).toHaveBeenCalledWith('token rejected', ...args)
+  expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(token)
+}
+
 async function expectRejected(authorization?: string) {
   const error = await verifyRequest(request(authorization), t.keys).then(
     () => null,
@@ -52,7 +58,9 @@ describe('verifyRequest', () => {
   })
 
   it('rejects an expired token', async () => {
-    await expectRejected(`Bearer ${await t.token({ exp: Math.floor(Date.now() / 1000) - 60 })}`)
+    const token = await t.token({ exp: Math.floor(Date.now() / 1000) - 60 })
+    await expectRejected(`Bearer ${token}`)
+    expectLogged(token, 'ERR_JWT_EXPIRED', 'exp', '')
   })
 
   it('rejects the wrong issuer', async () => {
@@ -60,16 +68,23 @@ describe('verifyRequest', () => {
   })
 
   it('rejects the wrong audience', async () => {
-    await expectRejected(`Bearer ${await t.token({ aud: 'someone-else' })}`)
+    const token = await t.token({ aud: 'someone-else' })
+    await expectRejected(`Bearer ${token}`)
+    expectLogged(token, 'ERR_JWT_CLAIM_VALIDATION_FAILED', 'aud', 'someone-else')
   })
 
   it.each(['sub', 'client_id', 'exp'])('rejects a token without %s', async (claim) => {
     await expectRejected(`Bearer ${await t.token({ [claim]: undefined })}`)
   })
 
-  it('rejects a client_id that is not a non-empty string', async () => {
-    await expectRejected(`Bearer ${await t.token({ client_id: '' })}`)
-    await expectRejected(`Bearer ${await t.token({ client_id: 7 })}`)
+  it.each([
+    ['client_id', ''],
+    ['client_id', 7],
+    ['sub', ''],
+  ])('rejects and records a %s of %j', async (claim, value) => {
+    const token = await t.token({ [claim]: value })
+    await expectRejected(`Bearer ${token}`)
+    expectLogged(token, 'ERR_JWT_CLAIM_VALIDATION_FAILED', claim, '')
   })
 
   it('rejects a token signed by another key', async () => {
@@ -87,6 +102,14 @@ describe('verifyRequest', () => {
     const token = await t.token()
     await expect(verifyRequest(request(`Bearer ${token}`), t.keys)).rejects.toBeInstanceOf(ConfigError)
   })
+
+  it.each(['app.example.test', 'localhost:3000', 'ftp://app.example.test'])(
+    'fails closed when PUBLIC_ORIGIN is %s',
+    async (value) => {
+      vi.stubEnv('PUBLIC_ORIGIN', value)
+      await expect(verifyRequest(request(), t.keys)).rejects.toBeInstanceOf(ConfigError)
+    },
+  )
 
   it('does not report a key set failure as a bad token', async () => {
     const broken = async () => {

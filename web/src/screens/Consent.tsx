@@ -3,11 +3,14 @@ import { useEffect, useState } from 'react'
 import { APP_NAME } from '../../../core/src/config.js'
 import { supabase } from '../lib/supabase.js'
 
-export type OAuthAuth = Pick<SupabaseClient['auth'], 'getSession' | 'oauth'>
+export type OAuthAuth = Pick<
+  SupabaseClient['auth'],
+  'initialize' | 'getSession' | 'signInWithOAuth' | 'oauth'
+>
 
 export type ConsentView =
   | { kind: 'loading' }
-  | { kind: 'signed-out' }
+  | { kind: 'signed-out'; error?: string }
   | { kind: 'ask'; clientName: string; redirectUri: string }
   | { kind: 'redirect'; url: string }
   | { kind: 'error'; message: string }
@@ -20,9 +23,15 @@ export async function loadConsent(auth: OAuthAuth, authorizationId: string | nul
     return { kind: 'error', message: 'This link is incomplete. Start again from your AI app.' }
   }
   try {
+    // A failed return from Google is reported only here; getSession() just finds no session.
+    const { error: returned } = await auth.initialize()
+    if (returned) console.warn('sign-in return failed', returned.message)
+
     const session = await auth.getSession()
     if (session.error) return { kind: 'error', message: session.error.message }
-    if (!session.data.session) return { kind: 'signed-out' }
+    if (!session.data.session) {
+      return { kind: 'signed-out', error: returned ? `Google sign-in did not finish: ${returned.message}` : undefined }
+    }
 
     const { data, error } = await auth.oauth.getAuthorizationDetails(authorizationId)
     if (error) return { kind: 'error', message: error.message }
@@ -33,6 +42,22 @@ export async function loadConsent(auth: OAuthAuth, authorizationId: string | nul
   }
 }
 
+/** Returns an error message, or null when the browser is leaving for Google. */
+export async function signInWithGoogle(
+  auth: OAuthAuth,
+  page: Pick<URL, 'origin' | 'pathname'>,
+  authorizationId: string,
+): Promise<string | null> {
+  // Built afresh so an earlier failure left in the address does not come back with the retry.
+  const redirectTo = `${page.origin}${page.pathname}?${new URLSearchParams({ authorization_id: authorizationId })}`
+  try {
+    const { error } = await auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })
+    return error ? error.message : null
+  } catch (error) {
+    return message(error)
+  }
+}
+
 /** Returns an error message, or null when Supabase is sending the browser back to the client. */
 export async function decideConsent(
   auth: OAuthAuth,
@@ -40,11 +65,13 @@ export async function decideConsent(
   decision: 'approve' | 'deny',
 ): Promise<string | null> {
   try {
-    const { error } =
+    const { data, error } =
       decision === 'approve'
         ? await auth.oauth.approveAuthorization(authorizationId)
         : await auth.oauth.denyAuthorization(authorizationId)
-    return error ? error.message : null
+    if (error) return error.message
+    // supabase-js leaves the page only when it is given an address.
+    return data?.redirect_url ? null : 'Sign-in did not say where to send you. Start again from your AI app.'
   } catch (error) {
     return message(error)
   }
@@ -69,11 +96,9 @@ export function Consent() {
   }, [view])
 
   async function signIn() {
-    const result = await supabase?.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.href },
-    })
-    if (result?.error) setFailure(result.error.message)
+    if (!supabase || !authorizationId) return
+    setFailure(null)
+    setFailure(await signInWithGoogle(supabase.auth, window.location, authorizationId))
   }
 
   async function decide(decision: 'approve' | 'deny') {
@@ -95,6 +120,7 @@ export function Consent() {
       {view.kind === 'error' && <p role="alert">{view.message}</p>}
       {view.kind === 'signed-out' && (
         <>
+          {view.error && <p role="alert">{view.error}</p>}
           <p>Sign in to continue.</p>
           <button style={button} onClick={signIn}>
             Sign in with Google

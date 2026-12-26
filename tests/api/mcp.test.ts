@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import mcp, { handleMcp } from '../../api/mcp.js'
+import { APP_NAME } from '../../core/src/config.js'
 import { AUDIENCE, ORIGIN, stubServerEnv, testKeys } from './token.js'
 
 let t: Awaited<ReturnType<typeof testKeys>>
@@ -38,7 +39,7 @@ describe('/api/mcp', () => {
     const res = await handleMcp(initialize(await t.token()), t.keys)
     expect(res.status).toBe(200)
     expect(res.headers.get('mcp-session-id')).toBeNull()
-    expect(await res.json()).toMatchObject({ result: { serverInfo: { name: 'Garage' } } })
+    expect(await res.json()).toMatchObject({ result: { serverInfo: { name: APP_NAME } } })
   })
 
   it('returns the caller client id from ping', async () => {
@@ -68,6 +69,23 @@ describe('/api/mcp', () => {
       headers: { accept: 'text/event-stream', authorization: `Bearer ${await t.token()}` },
     })
     expect((await handleMcp(req, t.keys)).status).toBe(405)
+  })
+
+  it.each([
+    ['a body that is not JSON', 'private-content {', 'application/json, text/event-stream', 'Parse error'],
+    ['a wrong Accept header', '{}', 'text/plain', 'Not Acceptable'],
+  ])('records %s without its content or the token', async (_name, body, accept, reason) => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const token = await t.token()
+    const req = new Request(`${ORIGIN}/api/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept, authorization: `Bearer ${token}` },
+      body,
+    })
+    expect((await handleMcp(req, t.keys)).status).toBeGreaterThanOrEqual(400)
+    expect(log).toHaveBeenCalledWith('mcp protocol error', 'Error', reason)
+    expect(JSON.stringify(log.mock.calls)).not.toContain('private-content')
+    expect(JSON.stringify(log.mock.calls)).not.toContain(token)
   })
 
   it('answers 500, not success, when configuration is missing', async () => {

@@ -11,9 +11,19 @@ const CORS = {
   'access-control-expose-headers': 'WWW-Authenticate, Mcp-Session-Id',
 }
 
+/**
+ * Error messages can quote the request, so only the error's type and the fixed words before the
+ * first colon (as in "Not Acceptable: ...") are logged.
+ */
+function logProtocolError(error: Error) {
+  console.warn('mcp protocol error', error.name, /^[A-Za-z -]+(?=:)/.exec(error.message)?.[0] ?? '')
+}
+
 /** Stateless: a fresh server and transport for every request, with no session to keep. */
 async function serve(req: Request, clientId: string): Promise<Response> {
   const server = new McpServer({ name: APP_NAME, version: '0.1.0' })
+  // Also receives the transport's errors: connect() chains them to this handler.
+  server.server.onerror = logProtocolError
   server.registerTool(
     'ping',
     { description: 'Checks the connection. Returns the client id this AI signed in with.' },

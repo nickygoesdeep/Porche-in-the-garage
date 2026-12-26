@@ -31,7 +31,15 @@ function env(name: string): string {
   return value
 }
 
-export const publicOrigin = () => new URL(env('PUBLIC_ORIGIN')).origin
+export function publicOrigin(): string {
+  const value = env('PUBLIC_ORIGIN')
+  const url = URL.canParse(value) ? new URL(value) : undefined
+  // Without a scheme, "localhost:3000" parses with the origin "null".
+  if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
+    throw new ConfigError('PUBLIC_ORIGIN must be an http or https address')
+  }
+  return url.origin
+}
 export const issuer = () => `${env('SUPABASE_URL').replace(/\/+$/, '')}/auth/v1`
 
 let cached: { url: string; keys: JWTVerifyGetKey } | undefined
@@ -59,11 +67,14 @@ export async function verifyRequest(
       algorithms: ALGORITHMS,
       requiredClaims: ['exp', 'sub', 'client_id'],
     })
-    const { sub, client_id: clientId } = payload
-    if (typeof sub !== 'string' || !sub || typeof clientId !== 'string' || !clientId) throw unauthorized
-    return { userId: sub, clientId, token }
+    for (const claim of ['sub', 'client_id']) {
+      const value = payload[claim]
+      if (typeof value !== 'string' || !value) {
+        throw new errors.JWTClaimValidationFailed(`unusable ${claim}`, payload, claim)
+      }
+    }
+    return { userId: payload.sub as string, clientId: payload.client_id as string, token }
   } catch (error) {
-    if (error instanceof AuthError) throw error
     if (!TOKEN_ERRORS.some((type) => error instanceof type)) throw error
     logRejection(error as errors.JOSEError)
     throw unauthorized
@@ -72,7 +83,6 @@ export async function verifyRequest(
 
 /** Records why a token was refused. Never the token; the audience only because it is not secret. */
 function logRejection(error: errors.JOSEError) {
-  const claim = error instanceof errors.JWTClaimValidationFailed ? error.claim : undefined
-  const audience = claim === 'aud' ? (error as errors.JWTClaimValidationFailed).payload.aud : undefined
-  console.warn('token rejected', error.code, claim ?? '', audience ?? '')
+  const { claim, payload } = error as Partial<errors.JWTClaimValidationFailed>
+  console.warn('token rejected', error.code, claim ?? '', claim === 'aud' ? payload?.aud : '')
 }
