@@ -91,17 +91,21 @@ Worked example, which must be a test: cash $1,000, Dining $100, so $900 free. Sp
 Other cases that must be tests: the setup card balance paid now and paid over time; a refund on a pre-setup purchase; a card-to-card balance transfer; importing history from before the start date; covering overspending when free money is zero.
 
 ### When a job is short [Call]
-- **Bill:** `short = max(0, amount - available)` for the next unpaid due date. A bill counts as paid once payments from its job in this cycle reach 90% of the amount, or the user marks it paid. The due date then moves to the next cycle, so rent paid on December 29 stops asking for January 1. Payments fill due dates in order, so a bill paid two days late doesn't mark the next one as paid. An unpaid bill stays due, and is shown as overdue.
+- **Bill:** `short = max(0, amount - already paid toward it - available)` for the first unpaid due date. A due date counts as paid once it has received 90% of the amount, or the user marks it paid. An unpaid bill stays due and is shown as overdue.
+  - Which due date a payment belongs to is worked out fresh each time: the nearest one, or an earlier one that is still unpaid, never a later one. So a late payment, a late bank entry or a deleted payment sorts itself out. A payment that was returned cancels out.
+  - If a past date is at least 75% paid and the next payment is clearly for the following one, the past date is closed. A single low electric bill doesn't make later months look overdue, and half-paid rent stays visible.
+  - Paying more than half a cycle early needs "mark paid".
 - **Spending with a monthly target:** `short = max(0, target - (carried in from last month + assigned this month))`. A job that was filled and spent is not refilled in the same month.
-- **Goal, debt or yearly bill with a date:** what's left, divided evenly over the months remaining, less what was assigned this month.
+- **Goal, debt or yearly bill with a date:** what's left, divided evenly over the months remaining, less what was assigned this month. Money already spent from a goal with a date counts toward it, so buying the flights doesn't raise the ask. A goal without a date, like an emergency fund, asks to be refilled.
 
 ### Suggestions (fixed rules)
 When there is money with no job, suggest in this order, stopping when it runs out:
 1. overspent jobs (this uses up none of the free money);
 2. bills due in the next 14 days that are short;
 3. spending jobs that are short this month;
-4. later bills, goals and debts with a date, earliest first;
-5. debts without a date, highest interest rate first if entered; then goals without a date.
+4. when next month starts within 14 days: bills due in its first two weeks, then next month's spending targets;
+5. later bills, goals and debts with a date, earliest first;
+6. debts without a date, highest interest rate first if entered; then goals without a date.
 
 If `no_job_yet` is negative, the app instead suggests which jobs to take money back from, starting with goals.
 
