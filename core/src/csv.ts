@@ -1,0 +1,264 @@
+import Papa from 'papaparse'
+import { addDays } from './dates.js'
+import { fingerprinter, tidyMerchant, tidyText } from './dedupe.js'
+import type { Cents } from './types.js'
+
+/**
+ * Which column holds what. Map either `amount`, or `debit` and/or `credit`, never both.
+ * `flipSign` is for a single amount column where purchases are positive.
+ */
+export interface CsvMap {
+  date: string
+  description: string
+  amount?: string
+  debit?: string
+  credit?: string
+  dateFormat: 'MDY' | 'DMY' | 'YMD'
+  flipSign: boolean
+}
+
+/** A row read from a file, ready to import. `merchant` can be blank when the bank gave no description. */
+export interface DraftTxn {
+  date: string
+  amount: Cents
+  description: string
+  merchant: string
+  fingerprint: string
+}
+
+type DateFormat = CsvMap['dateFormat']
+
+const NUMBER = /^(\d+|[1-9]\d{0,2}(?:,\d{3})+)?(?:\.(\d{1,2}))?$/
+
+/** Cents from text such as "$1,204.00", "(45.10)", "45.10-" or "45.10 DR"; null for anything unclear. */
+export function parseAmount(raw: string): Cents | null {
+  let text = raw.trim().replace('\u2212', '-')
+  const signs: boolean[] = []
+  const strip = (pattern: RegExp, negative: boolean) => {
+    const rest = text.replace(pattern, '$1')
+    if (rest !== text) signs.push(negative)
+    text = rest
+  }
+  strip(/^\((.*)\)$/, true)
+  strip(/^(.*\S)\s*DR$/i, true)
+  strip(/^(.*\S)\s*CR$/i, false)
+  strip(/^(.*)-$/, true)
+  strip(/^(\$?)-/, true)
+  strip(/^(\$?)\+/, false)
+
+  const [, whole = '', fraction = ''] = NUMBER.exec(text.replace('$', '')) ?? []
+  if (signs.length > 1 || text.lastIndexOf('$') > 0 || whole + fraction === '') return null
+  const cents = Number(whole.replaceAll(',', '') + fraction.padEnd(2, '0'))
+  if (!Number.isSafeInteger(cents)) return null
+  return signs[0] && cents !== 0 ? -cents : cents
+}
+
+const TIME = '(?:[T\\s,]\\s*\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?\\s*(?:[AP]M)?\\s*(?:Z|[+-]\\d{2}:?\\d{2})?)?'
+const YEAR_LAST = new RegExp(`^(\\d{1,2})([/.-])(\\d{1,2})\\2(\\d{4}|\\d{2})${TIME}$`, 'i')
+const YEAR_FIRST = new RegExp(`^(\\d{4}|\\d{2})([/.-])(\\d{1,2})\\2(\\d{1,2})${TIME}$`, 'i')
+
+function parseDate(raw: string, format: DateFormat): string | null {
+  const found = (format === 'YMD' ? YEAR_FIRST : YEAR_LAST).exec(raw.trim())
+  if (!found) return null
+  const [first, second, third] = [found[1]!, found[3]!, found[4]!]
+  const [year, month, day] = {
+    MDY: [third, first, second],
+    DMY: [third, second, first],
+    YMD: [first, second, third],
+  }[format] as [string, string, string]
+  const date = `${year.padStart(4, '20')}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
+  // Feb 30 rolls over to March, so it doesn't come back the same.
+  return addDays(date, 0) === date ? date : null
+}
+
+/** The format that reads the most samples; month first when several read as many. */
+export function guessDateFormat(samples: string[]): DateFormat {
+  const read = (format: DateFormat) => samples.filter((s) => parseDate(s, format) !== null).length
+  return (['MDY', 'DMY', 'YMD'] as const).reduce((best, format) => (read(format) > read(best) ? format : best))
+}
+
+/** Usual column names, best first. Whole names only, so "Credit Card" is never a credit. */
+const NAMES = {
+  date: [
+    'transaction date', 'trans date', 'date',
+    'posted date', 'posting date', 'post date', 'date posted',
+  ],
+  description: ['description', 'transaction description', 'payee', 'merchant', 'merchant name', 'name', 'memo'],
+  amount: ['amount', 'transaction amount', 'amount usd'],
+  debit: ['debit', 'debits', 'debit amount', 'withdrawal', 'withdrawals', 'withdrawal amount'],
+  credit: ['credit', 'credits', 'credit amount', 'deposit', 'deposits', 'deposit amount'],
+}
+
+const plain = (header: string): string => header.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+const findName = (headers: string[], names: string[]): string | undefined =>
+  names.map((name) => headers.find((h) => plain(h) === name)).find((h) => h !== undefined)
+
+/** The columns it recognises. Debit and credit together say which way money went, so they beat an amount. */
+export function guessMap(headers: string[]): Partial<CsvMap> {
+  const date = findName(headers, NAMES.date)
+  const description = findName(headers, NAMES.description)
+  const amount = findName(headers, NAMES.amount)
+  const debit = findName(headers, NAMES.debit)
+  const credit = findName(headers, NAMES.credit)
+  const useAmount = amount !== undefined && (debit === undefined || credit === undefined)
+  return {
+    ...(date !== undefined && { date }),
+    ...(description !== undefined && { description }),
+    ...(useAmount && { amount }),
+    ...(!useAmount && debit !== undefined && { debit }),
+    ...(!useAmount && credit !== undefined && { credit }),
+  }
+}
+
+const DELIMITERS = [',', ';', '\t']
+/** More lines than any real cell has, so an unclosed quote can't swallow the file. */
+const MAX_ROW_LINES = 20
+
+const toLines = (text: string): string[] => text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)
+
+interface Row {
+  cells: string[]
+  /** Index of its first line, and of the line after its last. */
+  start: number
+  end: number
+  /** Its quotes don't match, so the cells can't be trusted. */
+  broken: boolean
+}
+
+/** One row at a time, so that a stray quote spoils only the line it is on. */
+function readRow(lines: string[], start: number, delimiter: string): Row {
+  const text = lines.slice(start, start + MAX_ROW_LINES).join('\n')
+  const { data, errors } = Papa.parse(text, { delimiter, newline: '\n', preview: 1 })
+  const cells = data[0] ?? []
+  const broken = errors.some((e) => e.type === 'Quotes')
+  const breaks = broken ? 0 : cells.join('').split('\n').length - 1
+  return { cells: cells.map((c) => c.trim()), start, end: start + breaks + 1, broken }
+}
+
+const isBlank = (row: Row): boolean => !row.broken && row.cells.every((c) => c === '')
+
+function findRow(lines: string[], delimiter: string, matches: (row: Row) => boolean): Row | null {
+  for (let at = 0; at < lines.length; ) {
+    const row = readRow(lines, at, delimiter)
+    if (!row.broken && matches(row)) return row
+    at = row.end
+  }
+  return null
+}
+
+/** The column names: the first row that looks like a header, or else the first row that isn't empty. */
+export function readHeaders(text: string): string[] {
+  const lines = toLines(text)
+  const looksRight = ({ cells }: Row) => {
+    const { date, ...others } = guessMap(cells)
+    return date !== undefined && Object.keys(others).length > 0
+  }
+  const firstOf = (matches: (row: Row) => boolean) =>
+    DELIMITERS.map((d) => findRow(lines, d, matches)?.cells.filter((c) => c !== '') ?? [])
+      .reduce((best, cells) => (cells.length > best.length ? cells : best))
+  const header = firstOf(looksRight)
+  return header.length > 0 ? header : firstOf((row) => !isBlank(row))
+}
+
+interface Columns {
+  date: number
+  description: number
+  amount: number
+  debit: number
+  credit: number
+}
+
+interface Header {
+  row: Row
+  delimiter: string
+  columns: Columns
+}
+
+/** The first row that has every mapped column, or null. */
+function findHeader(lines: string[], map: CsvMap): Header | null {
+  if ((map.amount === undefined) === (map.debit === undefined && map.credit === undefined)) return null
+  const { date, description, amount, debit, credit } = map
+  const wanted = Object.entries({ date, description, amount, debit, credit })
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  for (const delimiter of DELIMITERS) {
+    const place = ({ cells }: Row, name: string | undefined) =>
+      name === undefined ? -1 : cells.findIndex((c) => same(c, name))
+    const row = findRow(lines, delimiter, (r) => wanted.every(([, name]) => name === undefined || place(r, name) >= 0))
+    if (row) {
+      const columns = Object.fromEntries(wanted.map(([key, name]) => [key, place(row, name)])) as unknown as Columns
+      return { row, delimiter, columns }
+    }
+  }
+  return null
+}
+
+/** The signed amount of a row, or why it has none. */
+function readAmount(cells: string[], columns: Columns, flipSign: boolean): Cents | string {
+  const cellAt = (index: number) => cells[index] ?? ''
+  if (columns.amount >= 0) {
+    if (cellAt(columns.amount) === '') return 'amount is missing'
+    const amount = parseAmount(cellAt(columns.amount))
+    if (amount === null) return "amount can't be read"
+    if (amount === 0) return 'amount is zero'
+    return flipSign ? -amount : amount
+  }
+  const [debit, credit] = [columns.debit, columns.credit].map((i) => (cellAt(i) === '' ? 0 : parseAmount(cellAt(i))))
+  if (debit == null || credit == null) return "amount can't be read"
+  if (debit !== 0 && credit !== 0) return 'debit and credit are both filled'
+  if (debit === 0 && credit === 0) return 'amount is missing'
+  return debit !== 0 ? -Math.abs(debit) : Math.abs(credit)
+}
+
+/**
+ * Every row below the header that isn't blank becomes either a row or an error, never neither.
+ * `line` counts from 1 in the file as downloaded. Reasons never repeat what the file says.
+ */
+export function parseCsv(
+  text: string,
+  map: CsvMap,
+  accountId: string,
+): { rows: DraftTxn[]; errors: { line: number; reason: string }[] } {
+  const lines = toLines(text)
+  const header = findHeader(lines, map)
+  if (!header) return { rows: [], errors: [{ line: 1, reason: "the chosen columns aren't in this file" }] }
+
+  const { delimiter, columns } = header
+  const width = header.row.cells.findLastIndex((c) => c !== '') + 1
+  const fingerprint = fingerprinter(accountId)
+  const rows: DraftTxn[] = []
+  const errors: { line: number; reason: string }[] = []
+
+  const readDate = (cells: string[]) => parseDate(cells[columns.date] ?? '', map.dateFormat)
+  /** Two stray quotes can pair up and hide the rows between them inside one cell. */
+  const hidesRows = (row: Row) =>
+    lines.slice(row.start + 1, row.end).some((line) => {
+      const cells = line.split(delimiter).map((c) => c.replaceAll('"', ''))
+      return cells.length >= width && readDate(cells) !== null
+    })
+
+  /** Adds the row, or says why it can't. */
+  const addRow = ({ cells }: Row): string | null => {
+    if (cells.slice(width).some((c) => c !== '')) return 'more cells than the header'
+    const date = readDate(cells)
+    if (date === null) return "date can't be read"
+    const amount = readAmount(cells, columns, map.flipSign)
+    if (typeof amount === 'string') return amount
+    const raw = cells[columns.description] ?? ''
+    const description = tidyText(raw)
+    rows.push({ date, amount, description, merchant: tidyMerchant(raw), fingerprint: fingerprint(date, amount, description) })
+    return null
+  }
+
+  if (readDate(header.row.cells) !== null) {
+    errors.push({ line: header.row.start + 1, reason: 'used as the column names, but looks like a transaction' })
+  }
+  for (let at = header.row.end; at < lines.length; ) {
+    const row = readRow(lines, at, delimiter)
+    const broken = row.broken || hidesRows(row)
+    const reason = broken ? "quotes don't match" : isBlank(row) ? null : addRow(row)
+    if (reason !== null) errors.push({ line: at + 1, reason })
+    at = broken ? at + 1 : row.end
+  }
+  return { rows, errors }
+}

@@ -1,0 +1,11 @@
+Description,,Summary Amt.
+Beginning balance as of 01/01/2026,,"1,000.00"
+Total credits,,"500.00"
+Total debits,,"-92.50"
+Ending balance as of 01/31/2026,,"1,407.50"
+
+Date,Description,Amount,Running Bal.
+01/01/2026,Beginning balance as of 01/01/2026,,"1,000.00"
+01/12/2026,"Paper Lantern Books","-17.50","982.50"
+01/15/2026,"PAYMENT FROM ROWAN PELL","500.00","1,482.50"
+01/20/2026,"CEDAR GYM MONTHLY DUES","-75.00","1,407.50"

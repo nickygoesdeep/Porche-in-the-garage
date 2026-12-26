@@ -5,7 +5,7 @@ import type { Cents, Job, Ledger, Repeat } from './types.js'
 const DUE_SOON_DAYS = 14
 
 /** The due date `cycles` after the first. Always worked out from the first, so a due day of 31 comes back. */
-function dueDateAfter(first: string, repeat: Repeat, cycles: number): string {
+export function dueDateAfter(first: string, repeat: Repeat, cycles: number): string {
   switch (repeat) {
     case 'weekly':
       return addDays(first, 7 * cycles)
