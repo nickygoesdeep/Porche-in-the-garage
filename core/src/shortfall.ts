@@ -1,4 +1,4 @@
-import { addDays, addMonths, monthsBetween } from './dates.js'
+import { addDays, addMonths, daysBetween, monthsBetween } from './dates.js'
 import { accountBalance, carriedDebt, jobAvailable } from './ledger.js'
 import type { Cents, Job, Ledger, Repeat } from './types.js'
 
@@ -30,37 +30,45 @@ function paymentsFrom(l: Ledger, jobId: string): { date: string; amount: Cents }
 
 /**
  * Where a bill stands. `nextDue` is its first unpaid due date, which may have passed, or null once
- * a one-off is paid. `paidToward` is what has been paid toward that date so far. Payments fill due
- * dates in order, each settling one at most, and 90% of the amount counts as paid.
- * `settled` is worth saving before the amount changes: past payments are then never judged against
- * the new amount.
+ * a one-off is paid; `paidToward` is what that date has received; `lastSettled` is the one before it.
+ *
+ * Each payment belongs to the earliest unpaid due date up to the one nearest the payment, never a
+ * later one. If those are all paid it changes nothing: it is the last part of a bill, or the bank
+ * row for one already marked paid. A date is paid once it has received 90% of the amount, and one
+ * payment settles at most one date.
  */
 export function billStatus(
   job: Job,
   l: Ledger,
-): { nextDue: string | null; paidToward: Cents; settled: Job['settled'] } {
-  const { target, dueDate, repeat } = job
-  let settled = job.settled
-  if (job.kind !== 'bill' || dueDate === null) return { nextDue: null, paidToward: 0, settled }
+): { nextDue: string | null; paidToward: Cents; lastSettled: string | null } {
+  const { target, dueDate, repeat, paidThrough } = job
+  if (job.kind !== 'bill' || dueDate === null) return { nextDue: null, paidToward: 0, lastSettled: null }
 
-  const dueAt = (cycle: number): string => (repeat ? dueDateAfter(dueDate, repeat, cycle) : dueDate)
-  let cycle = 0
-  if (repeat && settled) while (dueAt(cycle) <= settled.through) cycle++
-  if (!repeat && settled && dueDate <= settled.through) return { nextDue: null, paidToward: 0, settled }
+  const settles = (paid: Cents): boolean => target !== null && paid * 10 >= target * 9
+  const saysPaid = (due: string): boolean => paidThrough !== null && due <= paidThrough
+  const payments = paymentsFrom(l, job.id)
 
-  // Before anything is settled, a repeating bill counts payments from one cycle before its first due date.
-  const countAfter = settled?.on ?? (repeat ? dueAt(-1) : '')
-  let paidToward = 0
-  for (const payment of paymentsFrom(l, job.id)) {
-    if (payment.date <= countAfter) continue
-    paidToward += payment.amount
-    if (target === null || paidToward * 10 < target * 9) continue
-    settled = { through: dueAt(cycle), on: payment.date }
-    paidToward = 0
-    if (!repeat) return { nextDue: null, paidToward, settled }
-    cycle++
+  if (repeat === null) {
+    const paidToward = payments.reduce((sum, p) => sum + p.amount, 0)
+    if (saysPaid(dueDate) || (paidToward > 0 && settles(paidToward))) {
+      return { nextDue: null, paidToward: 0, lastSettled: dueDate }
+    }
+    return { nextDue: dueDate, paidToward, lastSettled: null }
   }
-  return { nextDue: dueAt(cycle), paidToward, settled }
+
+  const dueAt = (cycle: number): string => dueDateAfter(dueDate, repeat, cycle)
+  let cycle = 0 // the first unpaid due date; every one before it is settled
+  while (saysPaid(dueAt(cycle))) cycle++
+  let paidToward = 0
+  for (const { date, amount } of payments) {
+    // Nearer the due date before (or exactly between the two): everything up to there is paid already.
+    if (daysBetween(dueAt(cycle - 1), date) <= daysBetween(date, dueAt(cycle))) continue
+    paidToward += amount
+    if (!settles(paidToward)) continue
+    cycle++
+    paidToward = 0
+  }
+  return { nextDue: dueAt(cycle), paidToward, lastSettled: cycle > 0 ? dueAt(cycle - 1) : null }
 }
 
 /** A bill's first unpaid due date; for goals and debts, the date they are meant to be done by. */

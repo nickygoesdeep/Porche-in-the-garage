@@ -32,6 +32,7 @@ describe('nextDue', () => {
 
   it('moves one cycle only when paid late', () => {
     expect(dueAfter(rent(), [2000, '2026-01-03'])).toBe('2026-02-01')
+    expect(dueAfter(rent(), [2000, '2026-01-20'])).toBe('2026-02-01')
   })
 
   it('counts 90% as paid, and a cent less as unpaid', () => {
@@ -45,9 +46,15 @@ describe('nextDue', () => {
     expect(dueAfter(rent(), [2000, '2026-02-01'], [2000, '2025-12-29'])).toBe('2026-03-01')
   })
 
-  it('ignores payments from an earlier cycle, history, refunds and other jobs', () => {
-    expect(dueAfter(rent(), [2000, '2025-12-01'])).toBe('2026-01-01')
-    expect(dueAfter(rent(), [2000, '2025-12-02'])).toBe('2026-02-01')
+  it('ignores payments nearer the due date before the first one', () => {
+    expect(dueAfter(rent(), [2000, '2025-12-16'])).toBe('2026-01-01')
+    expect(dueAfter(rent(), [2000, '2025-12-17'])).toBe('2026-02-01')
+    // Exactly halfway belongs to the earlier date.
+    expect(dueAfter(rent({ repeat: 'biweekly' }), [2000, '2025-12-25'])).toBe('2026-01-01')
+    expect(dueAfter(rent({ repeat: 'biweekly' }), [2000, '2025-12-26'])).toBe('2026-01-15')
+  })
+
+  it('ignores history, refunds and other jobs', () => {
     const txns = [
       { ...pay('rent', 2000, '2025-12-29'), counted: false },
       pay('rent', -2000, '2025-12-29'),
@@ -57,10 +64,10 @@ describe('nextDue', () => {
   })
 
   it('gives the same answer whatever order one day of payments is listed in', () => {
-    const sameDay: [number, string][] = [[200, '2025-12-29'], [1800, '2025-12-29']]
-    const later: [number, string] = [1600, '2026-01-20']
-    expect(dueAfter(rent(), ...sameDay, later)).toBe('2026-03-01')
-    expect(dueAfter(rent(), ...sameDay.toReversed(), later)).toBe('2026-03-01')
+    // January and February are both open, so which payment comes first decides what February gets.
+    const sameDay: [number, string][] = [[200, '2026-01-20'], [1800, '2026-01-20'], [1700, '2026-01-20']]
+    expect(dueAfter(rent(), ...sameDay)).toBe('2026-03-01')
+    expect(dueAfter(rent(), ...sameDay.toReversed())).toBe('2026-03-01')
   })
 
   it('a due day of 31 falls on the last day of short months, then returns', () => {
@@ -95,59 +102,96 @@ describe('nextDue', () => {
 })
 
 describe('billStatus', () => {
-  const status = (j: Job, ...payments: [dollars: number, date: string][]) =>
+  type Payment = [dollars: number, date: string]
+  const status = (j: Job, ...payments: Payment[]) =>
     billStatus(...only(j, { txns: payments.map(([dollars, date]) => pay(j.id, dollars, date)) }))
+  /** The bill as saved just before its amount changes. */
+  const changedTo = (dollars: number, j: Job, ...payments: Payment[]): Job => ({
+    ...j,
+    target: usd(dollars),
+    paidThrough: status(j, ...payments).lastSettled,
+  })
 
-  it('reports what was paid toward the next due date, and what is worth saving', () => {
-    expect(status(rent())).toEqual({ nextDue: '2026-01-01', paidToward: 0, settled: null })
-    expect(status(rent(), [1000, '2025-12-20'])).toEqual({ nextDue: '2026-01-01', paidToward: usd(1000), settled: null })
+  it('reports what was paid toward the next due date, and the last one settled', () => {
+    expect(status(rent())).toEqual({ nextDue: '2026-01-01', paidToward: 0, lastSettled: null })
+    expect(status(rent(), [1000, '2025-12-20'])).toEqual({ nextDue: '2026-01-01', paidToward: usd(1000), lastSettled: null })
     expect(status(rent(), [1000, '2025-12-20'], [1000, '2025-12-29'], [500, '2026-01-20'])).toEqual({
       nextDue: '2026-02-01',
       paidToward: usd(500),
-      settled: { through: '2026-01-01', on: '2025-12-29' },
+      lastSettled: '2026-01-01',
     })
   })
 
+  it('a bank row that arrives after the bill was marked paid settles nothing more', () => {
+    const marked = rent({ paidThrough: '2026-01-01' })
+    expect(status(marked, [2000, '2026-01-03'])).toEqual({ nextDue: '2026-02-01', paidToward: 0, lastSettled: '2026-01-01' })
+  })
+
+  it('the last part of a bill does not count toward the next one', () => {
+    expect(status(rent(), [1800, '2026-01-01'], [200, '2026-01-05'])).toMatchObject({ nextDue: '2026-02-01', paidToward: 0 })
+  })
+
+  it('two payments on one day give the same answer before and after saving', () => {
+    const paid: Payment[] = [[2000, '2025-12-29'], [1000, '2025-12-29']]
+    const expected = { nextDue: '2026-02-01', paidToward: 0, lastSettled: '2026-01-01' }
+    expect(status(rent(), ...paid)).toEqual(expected)
+    expect(status(rent({ paidThrough: '2026-01-01' }), ...paid)).toEqual(expected)
+  })
+
+  it('a due date is due again once the payment behind it is deleted', () => {
+    expect(status(rent(), [2000, '2026-01-01'], [2000, '2026-02-01']).nextDue).toBe('2026-03-01')
+    expect(status(rent(), [2000, '2026-01-01'])).toMatchObject({ nextDue: '2026-02-01', lastSettled: '2026-01-01' })
+    expect(status(rent())).toMatchObject({ nextDue: '2026-01-01', lastSettled: null })
+  })
+
+  it('a payment early for the next date counts toward it once this one is settled', () => {
+    const paid: Payment[] = [[2000, '2026-01-01'], [2000, '2026-01-25']]
+    expect(status(rent(), ...paid)).toMatchObject({ nextDue: '2026-03-01', lastSettled: '2026-02-01' })
+  })
+
+  it('a late payment goes to the earliest unpaid date, and settles only that one', () => {
+    expect(status(rent(), [4000, '2026-02-01'])).toMatchObject({ nextDue: '2026-02-01', paidToward: 0 })
+  })
+
   it('a rent increase after twelve paid months leaves them paid', () => {
-    const paid = Array.from({ length: 12 }, (_, i): [number, string] => [2000, `2026-${String(i + 1).padStart(2, '0')}-01`])
-    const { settled } = status(rent(), ...paid)
-    expect(settled).toEqual({ through: '2026-12-01', on: '2026-12-01' })
-    expect(status(rent({ target: usd(2300), settled }), ...paid)).toEqual({ nextDue: '2027-01-01', paidToward: 0, settled })
+    const paid = Array.from({ length: 12 }, (_, i): Payment => [2000, `2026-${String(i + 1).padStart(2, '0')}-01`])
+    const raised = changedTo(2300, rent(), ...paid)
+    expect(status(raised, ...paid)).toEqual({ nextDue: '2027-01-01', paidToward: 0, lastSettled: '2026-12-01' })
   })
 
   it('a half payment made before the amount changed still counts', () => {
-    const paid: [number, string][] = [[2000, '2026-01-01'], [1000, '2026-01-20']]
-    const { settled } = status(rent(), ...paid)
-    expect(status(rent({ target: usd(2300), settled }), ...paid)).toMatchObject({ nextDue: '2026-02-01', paidToward: usd(1000) })
-    expect(status(rent({ target: usd(2300) }), [1000, '2025-12-20'])).toMatchObject({ nextDue: '2026-01-01', paidToward: usd(1000) })
+    const paid: Payment[] = [[2000, '2026-01-01'], [1000, '2026-01-20']]
+    expect(status(changedTo(2300, rent(), ...paid), ...paid)).toMatchObject({ nextDue: '2026-02-01', paidToward: usd(1000) })
+    const first: Payment = [1000, '2025-12-20']
+    expect(status(changedTo(2300, rent(), first), first)).toMatchObject({ nextDue: '2026-01-01', paidToward: usd(1000) })
   })
 
   it('a bill marked paid moves on, and what was paid before does not count again', () => {
-    const settled = { through: '2026-01-01', on: '2026-01-15' }
-    const electric = rent({ target: usd(150), settled })
-    expect(status(electric, [120, '2026-01-01'])).toEqual({ nextDue: '2026-02-01', paidToward: 0, settled })
+    const electric = rent({ target: usd(150), paidThrough: '2026-01-01' })
+    expect(status(electric, [120, '2026-01-01'])).toMatchObject({ nextDue: '2026-02-01', paidToward: 0 })
     expect(status(electric, [120, '2026-01-01'], [150, '2026-02-01'])).toEqual({
       nextDue: '2026-03-01',
       paidToward: 0,
-      settled: { through: '2026-02-01', on: '2026-02-01' },
+      lastSettled: '2026-02-01',
     })
   })
 
   it('a due day of 31 survives being marked paid in February', () => {
-    const j = rent({ dueDate: '2026-01-31', settled: { through: '2026-02-28', on: '2026-02-20' } })
-    expect(status(j).nextDue).toBe('2026-03-31')
-    expect(status(j, [2000, '2026-03-31'])).toMatchObject({ nextDue: '2026-04-30', settled: { through: '2026-03-31' } })
+    const j = rent({ dueDate: '2026-01-31', paidThrough: '2026-02-28' })
+    expect(status(j)).toMatchObject({ nextDue: '2026-03-31', lastSettled: '2026-02-28' })
+    expect(status(j, [2000, '2026-03-31'])).toMatchObject({ nextDue: '2026-04-30', lastSettled: '2026-03-31' })
   })
 
   it('a settled one-off has no next date, even if its amount goes up', () => {
     const j = rent({ repeat: null })
-    const done = { nextDue: null, paidToward: 0, settled: { through: '2026-01-01', on: '2025-12-20' } }
-    expect(status(j, [2000, '2025-12-20'])).toEqual(done)
-    expect(status({ ...j, target: usd(3000), settled: done.settled }, [2000, '2025-12-20'])).toEqual(done)
+    const done = { nextDue: null, paidToward: 0, lastSettled: '2026-01-01' }
+    expect(status(j, [2000, '2025-06-20'])).toEqual(done)
+    expect(status(changedTo(3000, j, [2000, '2025-06-20']), [2000, '2025-06-20'])).toEqual(done)
+    expect(status(j, [500, '2025-06-20'])).toEqual({ nextDue: '2026-01-01', paidToward: usd(500), lastSettled: null })
   })
 
   it('has nothing to say about other kinds of job, or a bill with no date', () => {
-    const none = { nextDue: null, paidToward: 0, settled: null }
+    const none = { nextDue: null, paidToward: 0, lastSettled: null }
     expect(status(job('trip', { kind: 'goal', dueDate: '2026-04-26' }))).toEqual(none)
     expect(status(rent({ dueDate: null }), [5, '2026-01-01'])).toEqual(none)
   })
@@ -177,10 +221,20 @@ describe('shortfall', () => {
     expect(short(rent(), { ...half, assignments: [put('rent', 1300, '2025-12-02')] })).toBe(usd(700))
   })
 
+  it('needs the rest of the new amount after a part payment', () => {
+    const raised = rent({ target: usd(2300), paidThrough: '2026-01-01' })
+    const paid = {
+      assignments: [put('rent', 3000, '2025-12-02')],
+      txns: [pay('rent', 2000, '2026-01-01'), pay('rent', 1000, '2026-01-20')],
+    }
+    expect(short(raised, paid, '2026-01-21')).toBe(usd(1300))
+  })
+
   it('a bill marked paid needs next month in full, less what its job still holds', () => {
-    const electric = rent({ target: usd(150), settled: { through: '2026-01-01', on: '2026-01-15' } })
+    const electric = rent({ target: usd(150), paidThrough: '2026-01-01' })
     const paid = { assignments: [put('rent', 150, '2025-12-20')], txns: [pay('rent', 120, '2026-01-01')] }
     expect(short(electric, paid, '2026-01-15')).toBe(usd(120))
+    expect(short(electric, { ...paid, assignments: [put('rent', 120, '2025-12-20')] }, '2026-01-15')).toBe(usd(150))
   })
 
   it('a part payment on a yearly bill lowers the share that is spread', () => {

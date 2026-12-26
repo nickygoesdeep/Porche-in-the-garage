@@ -60,10 +60,7 @@ export interface Assignment {
 
 export type Repeat = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly'
 
-/**
- * `settled` is for bills: due dates up to and including `through` are settled, and only payments
- * dated after `on` count toward later ones.
- */
+/** `paidThrough` is for bills: the user says every due date up to and including it is paid. */
 export interface Job {
   id: string
   name: string
@@ -73,7 +70,7 @@ export interface Job {
   repeat: Repeat | null
   accountId: string | null
   archived: boolean
-  settled: { through: string; on: string } | null
+  paidThrough: string | null
 }
 
 export interface Ledger {

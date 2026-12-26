@@ -14,6 +14,11 @@ export function addDays(date: string, days: number): string {
   return fromUtc(Date.UTC(year, month - 1, day + days))
 }
 
+/** Days from one date to another; negative when the second is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return (Date.parse(to) - Date.parse(from)) / 86_400_000
+}
+
 /** The same day of the month, or the last day of a month too short to have it. */
 export function addMonths(date: string, months: number): string {
   const { year, month, day } = parts(date)

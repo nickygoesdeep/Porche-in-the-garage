@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addMonths, formatDay, monthsBetween } from '../../core/src/dates.js'
+import { addDays, addMonths, daysBetween, formatDay, monthsBetween } from '../../core/src/dates.js'
 import { formatCents } from '../../core/src/money.js'
 
 describe('dates', () => {
@@ -17,6 +17,12 @@ describe('dates', () => {
     expect(addMonths('2026-01-31', 2)).toBe('2026-03-31')
     expect(addMonths('2026-01-15', -1)).toBe('2025-12-15')
     expect(addMonths('2028-02-29', 12)).toBe('2029-02-28')
+  })
+
+  it('counts days, whatever the clocks do', () => {
+    expect(daysBetween('2025-12-29', '2026-01-01')).toBe(3)
+    expect(daysBetween('2026-03-01', '2026-04-01')).toBe(31)
+    expect(daysBetween('2026-01-03', '2026-01-01')).toBe(-2)
   })
 
   it('counts calendar months', () => {
