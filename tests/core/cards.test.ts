@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { balanceTransferPortion, carriedDebtRepair, splitCardCredit } from '../../core/src/cards.js'
+import { balanceTransferPortion, splitCardCredit } from '../../core/src/cards.js'
 import { accountBalance, carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
-import { account, assign, job, jobTxn, ledger, repaired, transfer, txn, usd, withAssignments, withTxns } from './build.js'
+import type { Ledger, Txn } from '../../core/src/types.js'
+import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withAssignments, withTxns } from './build.js'
 
 describe('splitCardCredit', () => {
   it.each([
@@ -153,59 +154,67 @@ describe('deleting a card purchase that was already paid for', () => {
   })
 })
 
-describe('carriedDebtRepair', () => {
+describe('carried debt is worked out from the rows in date order', () => {
+  const on = (day: number, ...rows: Txn[]): Txn[] => rows.map((t) => ({ ...t, date: `2026-01-0${day}` }))
+  const without = (l: Ledger, ...gone: Txn[]): Ledger => ({ ...l, txns: l.txns.filter((t) => !gone.includes(t)) })
+  const figures = (l: Ledger) => ({
+    ...summary(l),
+    cards: l.accounts.filter((a) => a.kind === 'card').map((a) => [accountBalance(l, a.id), carriedDebt(l, a.id)]),
+    jobs: l.jobs.map((j) => jobAvailable(l, j.id)),
+  })
+  const moveDebt = (day: number, from: string, to: string, dollars: number) =>
+    on(day, ...transfer(to, from, usd(dollars), { fromDebtPortion: usd(-dollars), toDebtPortion: usd(dollars) }))
+
   const start = ledger({
     accounts: [account('checking', 'checking', usd(1000)), account('visa', 'card', usd(-500), usd(500))],
     jobs: [job('dining')],
     assignments: [assign(null, 'dining', usd(100))],
   })
-  const pay = (amount: number, date: string, createdAt = `${date}T12:00:00Z`) =>
-    transfer('checking', 'visa', usd(amount)).map((t) => ({ ...t, date, createdAt }))
+  const [charge] = on(2, jobTxn('visa', 'dining', usd(-30)))
+  const payment = on(3, ...transfer('checking', 'visa', usd(30)))
+  const paid = withTxns(start, charge!, ...payment)
 
-  it('stops the next purchase from raising free money after a paid-for charge is deleted', () => {
-    // The 30 charge is already gone; its payment remains.
-    const deleted = withTxns(start, ...pay(30, '2026-01-05'))
-    const fixed = repaired(deleted, 'visa')
-    expect(summary(fixed).noJobYet).toBe(usd(870))
-    expect(carriedDebt(fixed, 'visa')).toBe(usd(470))
+  it('a purchase after deleting a paid-for charge does not raise free money', () => {
+    const deleted = without(paid, charge!)
+    expect(summary(deleted).noJobYet).toBe(usd(870))
+    expect(carriedDebt(deleted, 'visa')).toBe(usd(470))
 
-    const bought = withTxns(fixed, jobTxn('visa', 'dining', usd(-30), { date: '2026-01-06' }))
+    const bought = withTxns(deleted, ...on(4, jobTxn('visa', 'dining', usd(-30))))
     expect(summary(bought).noJobYet).toBe(usd(870))
     expect(carriedDebt(bought, 'visa')).toBe(usd(470))
   })
 
-  it('spreads the excess over payments, latest first, each up to its own amount', () => {
-    const early = pay(50, '2026-01-05', '2026-01-09T12:00:00Z')
-    const late = pay(20, '2026-01-06')
-    const sameDayLater = pay(10, '2026-01-06', '2026-01-06T13:00:00Z')
-    // 80 paid against a charge since lowered to 35, so 45 of it was really debt repayment.
-    const l = withTxns(start, ...sameDayLater, ...early, ...late, jobTxn('visa', 'dining', usd(-35)))
-    expect(carriedDebtRepair(l, 'visa')).toEqual([
-      { txnId: sameDayLater[1]!.id, debtPortion: usd(10) },
-      { txnId: late[1]!.id, debtPortion: usd(20) },
-      { txnId: early[1]!.id, debtPortion: usd(15) },
-    ])
-    const fixed = repaired(l, 'visa')
-    expect(summary(fixed)).toEqual(summary(l))
-    expect(carriedDebtRepair(fixed, 'visa')).toEqual([])
+  it('undoing an edit or a delete puts every figure back', () => {
+    const edited = (dollars: number): Ledger =>
+      withTxns(without(paid, charge!), ...on(2, jobTxn('visa', 'dining', usd(-dollars))))
+    expect(carriedDebt(edited(3), 'visa')).toBe(usd(473))
+    expect(figures(edited(3))).not.toEqual(figures(paid))
+    expect(figures(edited(30))).toEqual(figures(paid))
+    expect(figures(withTxns(without(paid, charge!), charge!))).toEqual(figures(paid))
   })
 
-  it('adds to what a payment already put towards debt, and skips one that is full', () => {
-    const full = txn('visa', usd(40), { date: '2026-01-07', debtPortion: usd(40) })
-    const partial = txn('visa', usd(30), { date: '2026-01-06', debtPortion: usd(10) })
-    const l = withTxns(start, full, partial, jobTxn('visa', 'dining', usd(-5)))
-    expect(carriedDebtRepair(l, 'visa')).toEqual([{ txnId: partial.id, debtPortion: usd(25) }])
+  it('debt moved again after the first move was deleted arrives whole', () => {
+    const twoCards = ledger({
+      accounts: [
+        account('checking', 'checking', usd(1000)),
+        account('visa', 'card', usd(-300), usd(300)),
+        account('amex', 'card', 0),
+      ],
+    })
+    const firstMove = moveDebt(2, 'visa', 'amex', 300)
+    const amexPayment = on(3, ...transfer('checking', 'amex', usd(100), { toDebtPortion: usd(100) }))
+    const purchase = on(4, jobTxn('amex', null, usd(-100)))
+    const before = without(withTxns(twoCards, ...firstMove, ...amexPayment, ...purchase), ...firstMove)
+    expect(summary(before).noJobYet).toBe(usd(900))
+
+    const after = withTxns(before, ...moveDebt(5, 'visa', 'amex', 300))
+    expect(summary(after).noJobYet).toBe(usd(900))
+    expect(carriedDebt(after, 'amex')).toBe(usd(300))
+    expect(carriedDebt(after, 'visa')).toBe(0)
   })
 
-  it('ignores uncounted rows and other accounts', () => {
-    const [cashRow, cardRow] = pay(30, '2026-01-05')
-    const history = txn('visa', usd(30), { date: '2026-01-08', counted: false })
-    const l = withTxns(start, cashRow!, cardRow!, history, txn('checking', usd(30), { date: '2026-01-08' }))
-    expect(carriedDebtRepair(l, 'visa')).toEqual([{ txnId: cardRow!.id, debtPortion: usd(30) }])
-  })
-
-  it('uses up a credit the card had at setup when debt is moved onto it', () => {
-    const before = ledger({
+  describe('debt moved onto a card in credit', () => {
+    const inCredit = ledger({
       accounts: [
         account('checking', 'checking', usd(1000)),
         account('visa', 'card', usd(-300), usd(300)),
@@ -214,38 +223,38 @@ describe('carriedDebtRepair', () => {
       jobs: [job('dining')],
       assignments: [assign(null, 'dining', usd(100))],
     })
-    const rows = transfer('amex', 'visa', usd(300), { fromDebtPortion: usd(-300), toDebtPortion: usd(300) })
-    const moved = withTxns(before, ...rows)
-    expect(carriedDebtRepair(moved, 'amex')).toEqual([{ txnId: rows[0]!.id, debtPortion: usd(-250) }])
+    const moved = withTxns(inCredit, ...moveDebt(2, 'visa', 'amex', 300))
 
-    const fixed = repaired(moved, 'amex')
-    expect(summary(fixed).noJobYet).toBe(usd(900))
-    const bought = withTxns(fixed, jobTxn('amex', 'dining', usd(-50)))
-    expect(summary(bought).noJobYet).toBe(usd(900))
-    expect(carriedDebt(bought, 'amex')).toBe(usd(250))
+    it('uses up that credit, never adding free money', () => {
+      expect(summary(inCredit).noJobYet).toBe(usd(950))
+      expect(summary(moved).noJobYet).toBe(usd(900))
+      expect(carriedDebt(moved, 'amex')).toBe(usd(250))
+    })
+
+    it.each([
+      ['the next day', 3],
+      ['the same day', 2],
+    ])('buying from a job %s leaves free money alone', (_name, day) => {
+      const bought = withTxns(moved, ...on(day, jobTxn('amex', 'dining', usd(-50))))
+      expect(summary(bought).noJobYet).toBe(usd(900))
+      expect(carriedDebt(bought, 'amex')).toBe(usd(250))
+    })
   })
 
-  it('fills payments first, then lowers transfers in, latest first and never past zero', () => {
-    const moveIn = (amount: number, date: string) => txn('amex', usd(-amount), { date, debtPortion: usd(-amount) })
-    const early = moveIn(100, '2026-01-03')
-    const late = moveIn(20, '2026-01-04')
-    const payment = txn('amex', usd(10), { date: '2026-01-02' })
-    const l = ledger({ accounts: [account('amex', 'card', usd(50))], txns: [early, late, payment] })
-    // Owed 60 with 120 recorded as carried: 60 too much.
-    expect(carriedDebtRepair(l, 'amex')).toEqual([
-      { txnId: payment.id, debtPortion: usd(10) },
-      { txnId: late.id, debtPortion: 0 },
-      { txnId: early.id, debtPortion: usd(-70) },
-    ])
-    expect(carriedDebtRepair(repaired(l, 'amex'), 'amex')).toEqual([])
-  })
-
-  it('leaves splits alone when there is no excess', () => {
-    expect(carriedDebtRepair(start, 'visa')).toEqual([])
-    const paidFor = withTxns(start, jobTxn('visa', 'dining', usd(-30)), ...pay(30, '2026-01-05'))
-    expect(carriedDebtRepair(paidFor, 'visa')).toEqual([])
-    // The user chose to count the whole payment as debt, leaving the charge still to pay.
-    const edited = withTxns(start, jobTxn('visa', 'dining', usd(-30)), txn('visa', usd(30), { debtPortion: usd(30) }))
-    expect(carriedDebtRepair(edited, 'visa')).toEqual([])
+  it('never depends on the order rows are listed in, even within one day', () => {
+    // A card in credit is where order could matter: whichever row comes first uses the credit.
+    const l = ledger({ accounts: [account('amex', 'card', usd(50))] })
+    const rows = on(
+      2,
+      txn('amex', usd(-40)),
+      txn('amex', usd(-100), { debtPortion: usd(-100) }),
+      txn('amex', usd(-100), { debtPortion: usd(-50) }),
+      txn('amex', usd(-60), { debtPortion: usd(-50) }),
+      txn('amex', usd(30), { debtPortion: usd(10) }),
+    )
+    const orders = (rest: Txn[]): Txn[][] =>
+      rest.length === 0 ? [[]] : rest.flatMap((t) => orders(rest.filter((r) => r !== t)).map((o) => [t, ...o]))
+    const answers = new Set(orders(rows).map((o) => carriedDebt(withTxns(l, ...o), 'amex')))
+    expect(answers.size).toBe(1)
   })
 })

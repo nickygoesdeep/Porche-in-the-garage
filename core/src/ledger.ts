@@ -1,4 +1,4 @@
-import type { Account, AccountKind, Assignment, Cents, Ledger, Snapshot } from './types.js'
+import type { Account, AccountKind, Assignment, Cents, Ledger, Snapshot, Txn } from './types.js'
 
 const CASH_KINDS: readonly AccountKind[] = ['checking', 'savings', 'cash']
 const TRACKED_KINDS: readonly AccountKind[] = ['loan', 'investment', 'property', 'other']
@@ -11,11 +11,10 @@ function findAccount(l: Ledger, accountId: string): Account {
   return account
 }
 
-/** The rows on an account that affect money. */
-export const countedOn = (l: Ledger, accountId: string) => l.txns.filter((t) => t.counted && t.accountId === accountId)
+const countedOn = (l: Ledger, accountId: string) => l.txns.filter((t) => t.counted && t.accountId === accountId)
 
 /** Orders entries by date, then by when they were created (timestamps may be spelled in different zones). */
-export function compareEntries(a: { date: string; createdAt: string }, b: { date: string; createdAt: string }): number {
+function compareEntries(a: { date: string; createdAt: string }, b: { date: string; createdAt: string }): number {
   if (a.date !== b.date) return a.date < b.date ? -1 : 1
   return Date.parse(a.createdAt) - Date.parse(b.createdAt)
 }
@@ -40,17 +39,33 @@ export function accountBalance(l: Ledger, accountId: string): Cents {
 /** What is owed on a card: negative when the card is in credit. */
 const owedOn = (l: Ledger, cardId: string): Cents => 0 - accountBalance(l, cardId)
 
-/** Starting carried debt less every recorded debt portion, before limiting it to what is owed. */
-export function recordedCarriedDebt(l: Ledger, cardId: string): Cents {
-  return findAccount(l, cardId).startCarriedDebt - total(countedOn(l, cardId).map((t) => t.debtPortion))
+/**
+ * The order card rows are replayed in. Dates have no time of day, so within one date what raises
+ * the balance comes before what lowers it, and debt moved in comes before purchases: a card in
+ * credit then puts that credit towards the debt, so a purchase can't raise free money.
+ * Compares only what the rows say, never when they were entered.
+ */
+function compareCardRows(a: Txn, b: Txn): number {
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1
+  return Number(a.amount > 0) - Number(b.amount > 0) || a.debtPortion - b.debtPortion || a.amount - b.amount
 }
 
 /**
  * The part of a card's balance being paid over time, which is left out of free money.
- * Never more than is owed, so editing or deleting old rows can't overstate free money.
+ * Worked out afresh from the rows, so the same rows always give the same answer however the user
+ * got there. It can never exceed what is owed at any point: a payment with no new charges left
+ * to cover has paid off carried debt, whatever was recorded on it.
  */
 export function carriedDebt(l: Ledger, cardId: string): Cents {
-  return Math.min(Math.max(0, recordedCarriedDebt(l, cardId)), Math.max(0, owedOn(l, cardId)))
+  const { startBalance, startCarriedDebt } = findAccount(l, cardId)
+  let owed = 0 - startBalance
+  const withinOwed = (amount: Cents): Cents => Math.min(Math.max(0, amount), Math.max(0, owed))
+  let carried = withinOwed(startCarriedDebt)
+  for (const row of countedOn(l, cardId).toSorted(compareCardRows)) {
+    owed -= row.amount
+    carried = withinOwed(carried - row.debtPortion)
+  }
+  return carried
 }
 
 /** Money assigned to a job less what was spent from it. Negative when overspent. */

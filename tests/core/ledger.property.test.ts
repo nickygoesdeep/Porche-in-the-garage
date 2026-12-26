@@ -1,9 +1,9 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { balanceTransferPortion, carriedDebtRepair, splitCardCredit } from '../../core/src/cards.js'
-import { accountBalance, canAssign, carriedDebt, jobAvailable, recordedCarriedDebt, summary } from '../../core/src/ledger.js'
+import { balanceTransferPortion, splitCardCredit } from '../../core/src/cards.js'
+import { accountBalance, canAssign, carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
 import type { Ledger, Split, Txn } from '../../core/src/types.js'
-import { account, assign, job, jobTxn, ledger, repaired, snapshot, transfer, txn } from './build.js'
+import { account, assign, job, ledger, snapshot, transfer, txn } from './build.js'
 
 const CASH = ['checking', 'savings'] as const
 const CARDS = ['visa', 'amex'] as const
@@ -13,82 +13,203 @@ const RUNS = { seed: 20261226, numRuns: 1000 }
 type CardId = (typeof CARDS)[number]
 type CashId = (typeof CASH)[number]
 type JobId = (typeof JOBS)[number]
+interface Share {
+  job: JobId | null
+  amount: number
+}
+
+/** What happened, as a person would say it. Amounts are positive. */
+type Entry = { seq: number; day: number; amount: number } & (
+  | { kind: 'income'; cash: CashId }
+  | { kind: 'purchase' | 'refund'; from: CashId | CardId; shares: Share[]; debt: number }
+  | { kind: 'payCard'; cash: CashId; card: CardId; debt: number }
+  | { kind: 'moveCash'; cash: CashId; to: CashId }
+  | { kind: 'moveDebt'; card: CardId; to: CardId; debt: number }
+  | { kind: 'invest'; cash: CashId; job: JobId | null }
+  | { kind: 'revalue' }
+  | { kind: 'history'; card: CardId; job: JobId | null; debt: number }
+)
+interface Move {
+  from: JobId | null
+  to: JobId | null
+  amount: number
+}
+interface World {
+  start: Start
+  entries: Entry[]
+  moves: Move[]
+  archived: JobId[]
+}
+
+const isCard = (id: string): id is CardId => (CARDS as readonly string[]).includes(id)
 
 /**
- * The same rules written the other way round: running totals changed by each event,
- * with free money tracked directly and never derived from the other numbers.
+ * The same rules written the other way round. Cards are two piles (new charges and carried debt),
+ * and free money is a running total that is never derived from the other numbers.
+ * Always built from scratch, one card at a time and one day at a time.
  */
 class Model {
   cash: Record<CashId, number>
-  fresh: Record<CardId, number> // new charges; negative when the card is in credit
+  fresh: Record<CardId, number> // negative when the card is in credit
   carried: Record<CardId, number>
   jobs: Record<JobId, number> = { rent: 0, dining: 0, 'visa-debt': 0, 'amex-debt': 0 }
   fund: number
   free: number
 
-  constructor(s: Start) {
-    this.cash = { checking: s.checking, savings: s.savings }
-    this.fresh = { visa: s.visa.now, amex: s.amex.now }
-    this.carried = { visa: s.visa.later, amex: s.amex.later }
-    this.fund = s.fund
-    this.free = s.checking + s.savings - s.visa.now - s.amex.now
+  constructor({ start, entries, moves }: World) {
+    this.cash = { checking: start.checking, savings: start.savings }
+    this.fresh = { visa: start.visa.now, amex: start.amex.now }
+    this.carried = { visa: start.visa.later, amex: start.amex.later }
+    this.free = start.checking + start.savings - start.visa.now - start.amex.now
+
+    for (const m of moves) {
+      if (m.from) this.takeFrom(m.from, m.amount)
+      if (m.to) this.putInto(m.to, m.amount)
+    }
+    for (const e of entries) this.cashAndJobs(e)
+    for (const card of CARDS) for (let day = 1; day <= DAYS; day++) this.cardDay(card, entries.filter((e) => e.day === day))
+
+    const later = (a: Entry, b: Entry) => a.day > b.day || (a.day === b.day && a.seq > b.seq)
+    const revalued = entries.filter((e) => e.kind === 'revalue').reduce<Entry | null>((a, b) => (a && later(a, b) ? a : b), null)
+    this.fund = revalued?.amount ?? start.fund
+    for (const e of entries) if (e.kind === 'invest' && (!revalued || later(e, revalued))) this.fund += e.amount
   }
 
-  /** Spend from a job; whatever its envelope can't cover comes out of free money. */
-  spend(jobId: JobId | null, amount: number) {
-    if (jobId === null) return void (this.free -= amount)
-    const covered = Math.min(amount, Math.max(this.jobs[jobId], 0))
-    this.free -= amount - covered
-    this.jobs[jobId] -= amount
+  moveCash(id: CashId, change: number) {
+    this.cash[id] += change
+    this.free += change
+  }
+  addFresh(card: CardId, change: number) {
+    this.fresh[card] += change
+    this.free -= change
+  }
+  /** What an envelope held is released to free; what it lacked leaves it overspent. */
+  takeFrom(id: JobId, amount: number) {
+    this.free += Math.min(amount, Math.max(this.jobs[id], 0))
+    this.jobs[id] -= amount
+  }
+  /** Filling an overspent hole ties up no money; the rest is held. */
+  putInto(id: JobId, amount: number) {
+    this.free -= amount - Math.min(amount, Math.max(-this.jobs[id], 0))
+    this.jobs[id] += amount
   }
 
-  /** Put money into a job. Returns how much of it filled an overspent hole, which goes back to free. */
-  fill(jobId: JobId, amount: number): number {
-    const hole = Math.max(-this.jobs[jobId], 0)
-    this.jobs[jobId] += amount
-    return Math.min(hole, amount)
+  cashAndJobs(e: Entry) {
+    switch (e.kind) {
+      case 'income':
+        return this.moveCash(e.cash, e.amount)
+      case 'purchase':
+        if (!isCard(e.from)) this.moveCash(e.from, -e.amount)
+        for (const s of e.shares) if (s.job) this.takeFrom(s.job, s.amount)
+        return
+      case 'refund':
+        if (!isCard(e.from)) this.moveCash(e.from, e.amount)
+        for (const s of e.shares) if (s.job) this.putInto(s.job, s.amount)
+        return
+      case 'payCard':
+        this.moveCash(e.cash, -e.amount)
+        return this.takeFrom(`${e.card}-debt`, e.debt)
+      case 'moveCash':
+        this.moveCash(e.cash, -e.amount)
+        return this.moveCash(e.to, e.amount)
+      case 'invest':
+        this.moveCash(e.cash, -e.amount)
+        if (e.job) this.takeFrom(e.job, e.amount)
+    }
   }
 
-  refund(jobId: JobId | null, amount: number) {
-    this.free += jobId === null ? amount : this.fill(jobId, amount)
-  }
-
-  assign(from: JobId | null, to: JobId | null, amount: number) {
-    if (from === null) this.free -= amount
-    else this.jobs[from] -= amount
-    this.free += to === null ? amount : this.fill(to, amount)
-  }
-
-  payCard(card: CardId, amount: number) {
-    const newPart = Math.min(amount, Math.max(this.fresh[card], 0))
-    const debtPart = Math.min(amount - newPart, this.carried[card])
-    const overpaid = amount - newPart - debtPart
-    this.fresh[card] -= newPart + overpaid
-    this.carried[card] -= debtPart
-    return { newPart, debtPart, overpaid }
+  cardDay(card: CardId, today: Entry[]) {
+    // Debt moved in, biggest debt first, then purchases, then whatever lowers the balance.
+    const movedIn = today.flatMap((e) => (e.kind === 'moveDebt' && e.to === card ? [e] : []))
+    movedIn.sort((a, b) => b.debt - a.debt || b.amount - a.amount)
+    for (const e of movedIn) {
+      this.addFresh(card, e.amount - e.debt)
+      this.carried[card] += e.debt
+      this.useCredit(card)
+    }
+    for (const e of today) if (e.kind === 'purchase' && e.from === card) this.addFresh(card, e.amount)
+    for (const e of today) {
+      const lowers =
+        (e.kind === 'refund' && e.from === card) || ((e.kind === 'payCard' || e.kind === 'moveDebt') && e.card === card)
+      if (!lowers) continue
+      const paid = Math.min(e.debt, this.carried[card])
+      this.carried[card] -= paid
+      this.addFresh(card, paid - e.amount)
+      this.useCredit(card)
+    }
   }
 
   /** A credit on a card that still carries debt has really paid off some of that debt. */
-  settle(card: CardId) {
-    const toDebt = Math.min(Math.max(-this.fresh[card], 0), this.carried[card])
-    this.fresh[card] += toDebt
-    this.carried[card] -= toDebt
-    this.free -= toDebt
+  useCredit(card: CardId) {
+    const paid = Math.min(Math.max(-this.fresh[card], 0), this.carried[card])
+    this.carried[card] -= paid
+    this.addFresh(card, paid)
   }
 
-  replaceCharge(card: CardId, old: Split[], next: Split[]) {
-    for (const s of old) {
-      this.fresh[card] += s.amount
-      this.refund(s.jobId as JobId | null, -s.amount)
-    }
-    for (const s of next) {
-      this.fresh[card] -= s.amount
-      this.spend(s.jobId as JobId | null, -s.amount)
-    }
-    this.settle(card)
+  /** How a payment or refund recorded now would be used. */
+  creditParts(card: CardId, amount: number) {
+    const newPart = Math.min(amount, Math.max(this.fresh[card], 0))
+    const debtPart = Math.min(amount - newPart, this.carried[card])
+    return { newPart, debtPart, overpaid: amount - newPart - debtPart }
   }
 }
 
+/** The transaction rows the app would store for one entry. */
+function rowsFor(e: Entry): Txn[] {
+  const stamp = {
+    date: `2026-01-0${e.day}`,
+    createdAt: new Date(Date.UTC(2026, 0, 10, 12, 0, e.seq)).toISOString(),
+  }
+  const shares = (sign: 1 | -1, list: Share[]): Split[] => list.map((s) => ({ jobId: s.job, amount: sign * s.amount }))
+  const rows = (): Txn[] => {
+    switch (e.kind) {
+      case 'income':
+        return [txn(e.cash, e.amount)]
+      case 'purchase':
+        return [txn(e.from, -e.amount, { splits: shares(-1, e.shares) })]
+      case 'refund':
+        return [txn(e.from, e.amount, { splits: shares(1, [...e.shares, { job: null, amount: e.debt }]), debtPortion: e.debt })]
+      case 'payCard': {
+        const fromSplits = shares(-1, [
+          { job: `${e.card}-debt`, amount: e.debt },
+          { job: null, amount: e.amount - e.debt },
+        ])
+        return transfer(e.cash, e.card, e.amount, { fromSplits, toDebtPortion: e.debt })
+      }
+      case 'moveCash':
+        return transfer(e.cash, e.to, e.amount)
+      case 'moveDebt':
+        return transfer(e.to, e.card, e.amount, { fromDebtPortion: -e.debt, toDebtPortion: e.debt })
+      case 'invest':
+        return transfer(e.cash, 'fund', e.amount, { fromSplits: shares(-1, [{ job: e.job, amount: e.amount }]) })
+      case 'history':
+        return [txn(e.card, -e.amount, { counted: false, debtPortion: e.debt, splits: shares(-1, [{ job: e.job, amount: e.amount }]) })]
+      case 'revalue':
+        return []
+    }
+  }
+  return rows().map((t) => ({ ...t, ...stamp }))
+}
+
+function ledgerFor({ start, entries, moves, archived }: World): Ledger {
+  return ledger({
+    accounts: [
+      account('checking', 'checking', start.checking),
+      account('savings', 'savings', start.savings),
+      account('visa', 'card', -(start.visa.now + start.visa.later), start.visa.later),
+      account('amex', 'card', -(start.amex.now + start.amex.later), start.amex.later),
+      account('fund', 'investment', start.fund),
+    ],
+    jobs: JOBS.map((id) => job(id, { archived: archived.includes(id) })),
+    txns: entries.flatMap(rowsFor),
+    assignments: moves.map((m) => assign(m.from, m.to, m.amount)),
+    snapshots: entries
+      .filter((e) => e.kind === 'revalue')
+      .map((e) => snapshot('fund', e.amount, `2026-01-0${e.day}`, new Date(Date.UTC(2026, 0, 10, 12, 0, e.seq)).toISOString())),
+  })
+}
+
+const DAYS = 5
 const cents = fc.integer({ min: 1, max: 60_000 })
 /** `now` below zero is a card in credit, which can't also have debt to pay over time. */
 const cardArb = fc
@@ -104,12 +225,12 @@ const startArb = fc.record({
 type Start = typeof startArb extends fc.Arbitrary<infer T> ? T : never
 
 const jobOrNone = fc.constantFrom<JobId | null>(...JOBS, null)
-const eventArb = fc.record({
+const stepArb = fc.record({
   type: fc.constantFrom(
-    'income', 'cashPurchase', 'cardPurchase', 'splitPurchase', 'cashRefund', 'cardRefund',
-    'payCard', 'moveCash', 'moveDebt', 'invest', 'revalue', 'assign', 'history', 'archive',
-    'deleteCharge', 'editCharge',
+    'income', 'cashPurchase', 'cardPurchase', 'splitPurchase', 'cashRefund', 'cardRefund', 'payCard', 'moveCash',
+    'moveDebt', 'invest', 'revalue', 'assign', 'history', 'archive', 'delete', 'delete', 'edit', 'edit',
   ),
+  day: fc.integer({ min: 1, max: DAYS }),
   amount: cents,
   part: cents,
   cash: fc.constantFrom(...CASH),
@@ -117,146 +238,84 @@ const eventArb = fc.record({
   job: jobOrNone,
   other: jobOrNone,
 })
-type Event = typeof eventArb extends fc.Arbitrary<infer T> ? T : never
+type Step = typeof stepArb extends fc.Arbitrary<infer T> ? T : never
 
-const historyArb = fc.record({ start: startArb, events: fc.array(eventArb, { maxLength: 25 }) })
-
-function begin(s: Start): Ledger {
-  return ledger({
-    accounts: [
-      account('checking', 'checking', s.checking),
-      account('savings', 'savings', s.savings),
-      account('visa', 'card', -(s.visa.now + s.visa.later), s.visa.later),
-      account('amex', 'card', -(s.amex.now + s.amex.later), s.amex.later),
-      account('fund', 'investment', s.fund),
-    ],
-    jobs: JOBS.map((id) => job(id)),
-  })
+/** An earlier entry with a new amount and day. Its recorded debt part stays, as far as the amount allows. */
+function edited(e: Entry, s: Step): Entry {
+  const next = { ...e, amount: s.amount, day: s.day }
+  if ('debt' in next) next.debt = Math.min(next.debt, s.amount)
+  if ('shares' in next) next.shares = [{ job: s.job, amount: s.amount - next.debt }]
+  return next
 }
 
-/** Records one event in the model and, as the app would, in the ledger. */
-function step(l: Ledger, m: Model, e: Event, index: number): Ledger {
-  const { amount, cash, card } = e
-  const debtJob: JobId = `${card}-debt`
-  // One second apart on one date, so snapshots order against transactions by creation time.
-  const createdAt = new Date(Date.UTC(2026, 0, 2, 12, 0, index)).toISOString()
-  const add = (...txns: Txn[]): Ledger => ({ ...l, txns: [...l.txns, ...txns.map((t) => ({ ...t, createdAt }))] })
-  const credit = () => splitCardCredit(amount, -accountBalance(l, card), carriedDebt(l, card))
+/** What the person does next, recorded the way the app would, using the figures it shows now. */
+function apply(w: World, s: Step, seq: number): World {
+  const { amount, cash, card } = s
+  const l = ledgerFor(w)
+  const m = new Model(w)
+  const other: CardId = card === 'visa' ? 'amex' : 'visa'
+  const base = { seq, day: s.day, amount }
+  const add = (e: Entry): World => ({ ...w, entries: [...w.entries, e] })
+  const parts = () => {
+    const found = splitCardCredit(amount, 0 - accountBalance(l, card), carriedDebt(l, card))
+    expect(found).toEqual(m.creditParts(card, amount))
+    return found
+  }
 
-  switch (e.type) {
+  switch (s.type) {
     case 'income':
-      m.cash[cash] += amount
-      m.free += amount
-      return add(txn(cash, amount))
+      return add({ ...base, kind: 'income', cash })
     case 'cashPurchase':
-      m.cash[cash] -= amount
-      m.spend(e.job, amount)
-      return add(jobTxn(cash, e.job, -amount))
+      return add({ ...base, kind: 'purchase', from: cash, debt: 0, shares: [{ job: s.job, amount }] })
     case 'cardPurchase':
-      m.fresh[card] += amount
-      m.spend(e.job, amount)
-      return add(jobTxn(card, e.job, -amount))
+      return add({ ...base, kind: 'purchase', from: card, debt: 0, shares: [{ job: s.job, amount }] })
     case 'splitPurchase': {
-      const total = amount + e.part
-      m.fresh[card] += total
-      m.spend(e.job, amount)
-      m.spend(e.other, e.part)
-      return add(txn(card, -total, { splits: [{ jobId: e.job, amount: -amount }, { jobId: e.other, amount: -e.part }] }))
+      const shares = [{ job: s.job, amount }, { job: s.other, amount: s.part }]
+      return add({ ...base, kind: 'purchase', from: card, debt: 0, amount: amount + s.part, shares })
     }
     case 'cashRefund':
-      m.cash[cash] += amount
-      m.refund(e.job, amount)
-      return add(jobTxn(cash, e.job, amount))
+      return add({ ...base, kind: 'refund', from: cash, debt: 0, shares: [{ job: s.job, amount }] })
     case 'cardRefund': {
-      const parts = credit()
-      expect(parts).toEqual(m.payCard(card, amount))
-      const toJob = parts.newPart + parts.overpaid
-      m.refund(e.job, toJob)
-      return add(
-        txn(card, amount, {
-          debtPortion: parts.debtPart,
-          splits: [{ jobId: e.job, amount: toJob }, { jobId: null, amount: parts.debtPart }],
-        }),
-      )
+      const { debtPart } = parts()
+      return add({ ...base, kind: 'refund', from: card, debt: debtPart, shares: [{ job: s.job, amount: amount - debtPart }] })
     }
-    case 'payCard': {
-      const parts = credit()
-      expect(parts).toEqual(m.payCard(card, amount))
-      m.cash[cash] -= amount
-      m.spend(debtJob, parts.debtPart)
-      const fromSplits: Split[] = [
-        { jobId: debtJob, amount: -parts.debtPart },
-        { jobId: null, amount: -(parts.newPart + parts.overpaid) },
-      ]
-      return add(...transfer(cash, card, amount, { fromSplits, toDebtPortion: parts.debtPart }))
-    }
+    case 'payCard':
+      return add({ ...base, kind: 'payCard', cash, card, debt: parts().debtPart })
     case 'moveCash': {
-      const to = cash === 'checking' ? 'savings' : 'checking'
-      m.cash[cash] -= amount
-      m.cash[to] += amount
-      const after = add(...transfer(cash, to, amount))
-      expect(summary(after)).toEqual(summary(l))
-      return after
+      const next = add({ ...base, kind: 'moveCash', cash, to: cash === 'checking' ? 'savings' : 'checking' })
+      expect(summary(ledgerFor(next))).toEqual(summary(l))
+      return next
     }
     case 'moveDebt': {
-      const to: CardId = card === 'visa' ? 'amex' : 'visa'
-      const moved = Math.min(amount, m.fresh[card] + m.carried[card])
-      if (moved <= 0) return l
-      const debt = Math.min(moved, m.carried[card])
-      const portion = balanceTransferPortion(moved, carriedDebt(l, card))
-      m.carried[card] -= debt
-      m.fresh[card] -= moved - debt
-      m.carried[to] += debt
-      m.fresh[to] += moved - debt
-      m.settle(to)
-      return add(...transfer(to, card, moved, { fromDebtPortion: -portion, toDebtPortion: portion }))
+      const moved = Math.min(amount, 0 - accountBalance(l, card))
+      if (moved <= 0) return w
+      const debt = balanceTransferPortion(moved, carriedDebt(l, card))
+      return add({ ...base, kind: 'moveDebt', card, to: other, amount: moved, debt })
     }
     case 'invest':
-      m.cash[cash] -= amount
-      m.fund += amount
-      m.spend(e.job, amount)
-      return add(...transfer(cash, 'fund', amount, { fromSplits: [{ jobId: e.job, amount: -amount }] }))
+      return add({ ...base, kind: 'invest', cash, job: s.job })
     case 'revalue':
-      m.fund = amount
-      return { ...l, snapshots: [...l.snapshots, snapshot('fund', amount, '2026-01-02', createdAt)] }
-    case 'assign': {
-      const { job: from, other: to } = e
-      const before = m.free
-      const trial = structuredClone({ free: m.free, jobs: m.jobs })
-      m.assign(from, to, amount)
-      const allowed =
-        from !== to && (from === null || trial.jobs[from] >= amount) && (m.free >= 0 || m.free >= before)
-      expect(canAssign(l, { fromJobId: from, toJobId: to, amount })).toBe(allowed)
-      if (allowed) return { ...l, assignments: [...l.assignments, assign(from, to, amount)] }
-      Object.assign(m, trial)
-      return l
-    }
-    case 'deleteCharge':
-    case 'editCharge': {
-      const charges = l.txns.filter((t) => t.accountId === card && t.counted && t.amount < 0 && t.transferId === null)
-      const old = charges[e.part % Math.max(1, charges.length)]
-      if (!old) return l
-      const next = e.type === 'editCharge' ? [{ jobId: e.job, amount: -amount }] : []
-      m.replaceCharge(card, old.splits, next)
-      const txns = l.txns.flatMap((t) => (t !== old ? [t] : next.map((s) => ({ ...t, amount: s.amount, splits: next }))))
-      return { ...l, txns }
-    }
+      return add({ ...base, kind: 'revalue' })
     case 'history':
-      return add(jobTxn(card, e.job, -amount, { counted: false, date: '2025-12-01', debtPortion: e.part }))
+      return add({ ...base, kind: 'history', card, job: s.job, debt: s.part })
     case 'archive':
-      return { ...l, jobs: l.jobs.map((j) => (j.id === e.job ? { ...j, archived: true } : j)) }
+      return s.job ? { ...w, archived: [...w.archived, s.job] } : w
+    case 'assign': {
+      const move = { from: s.job, to: s.other, amount }
+      const next = { ...w, moves: [...w.moves, move] }
+      const after = new Model(next).free
+      const allowed = move.from !== move.to && (!move.from || m.jobs[move.from] >= amount) && (after >= 0 || after >= m.free)
+      expect(canAssign(l, { fromJobId: move.from, toJobId: move.to, amount })).toBe(allowed)
+      return allowed ? next : w
+    }
+    case 'delete':
+    case 'edit': {
+      const target = w.entries[s.part % Math.max(1, w.entries.length)]
+      if (!target) return w
+      const changed = s.type === 'edit' ? [edited(target, s)] : []
+      return { ...w, entries: w.entries.flatMap((e) => (e === target ? changed : [e])) }
+    }
   }
-}
-
-/** Repairs both cards, checking that free money doesn't move and a second repair finds nothing. */
-function repairCards(l: Ledger): Ledger {
-  const fixed = CARDS.reduce(repaired, l)
-  expect(summary(fixed)).toEqual(summary(l))
-  for (const card of CARDS) {
-    expect(carriedDebtRepair(fixed, card)).toEqual([])
-    expect(recordedCarriedDebt(fixed, card)).toBeLessThanOrEqual(Math.max(0, 0 - accountBalance(fixed, card)))
-  }
-  return fixed
 }
 
 function expectInvariants(l: Ledger) {
@@ -269,6 +328,9 @@ function expectInvariants(l: Ledger) {
     cardCredit += Math.max(0, -owed)
     expect(carriedDebt(l, card)).toBeGreaterThanOrEqual(0)
     expect(carriedDebt(l, card)).toBeLessThanOrEqual(Math.max(0, owed))
+    // A purchase on a later day always costs its full amount.
+    const bought = { ...l, txns: [...l.txns, txn(card, -1234, { date: '2026-01-09' })] }
+    expect(summary(bought).noJobYet).toBe(s.noJobYet - 1234)
   }
   expect(s.noJobYet).toBeLessThanOrEqual(s.cash + cardCredit - held)
 }
@@ -293,54 +355,24 @@ function expectMatches(l: Ledger, m: Model) {
   })
 }
 
-describe('random histories', () => {
-  it('match an independent running model after every event', async () => {
+const orderFor = (keys: number[]) => (t: Txn, i: number) => ({ t, key: keys[i % keys.length]! * (i + 1) % 101 })
+
+describe('random histories, with earlier entries deleted, edited and backdated', () => {
+  it('match an independent model rebuilt from what remains, in any row order', async () => {
+    const keysArb = fc.array(fc.integer({ min: 1, max: 100 }), { minLength: 5, maxLength: 5 })
     await fc.assert(
-      fc.property(historyArb, ({ start, events }) => {
-        const m = new Model(start)
-        let l = begin(start)
-        expectMatches(l, m)
-        events.forEach((e, i) => {
-          const changed = step(l, m, e, i)
-          l = repairCards(changed)
-          // Only taking back a charge, or moving debt onto a card in credit, can need a repair.
-          if (!['deleteCharge', 'editCharge', 'moveDebt'].includes(e.type)) expect(l).toEqual(changed)
-          expectMatches(l, m)
+      fc.property(startArb, fc.array(stepArb, { maxLength: 25 }), keysArb, (start, steps, keys) => {
+        let w: World = { start, entries: [], moves: [], archived: [] }
+        steps.forEach((s, i) => {
+          w = apply(w, s, i)
+          const l = ledgerFor(w)
+          expectMatches(l, new Model(w))
           expectInvariants(l)
+          const shuffled = l.txns.map(orderFor(keys)).sort((a, b) => a.key - b.key).map(({ t }) => t)
+          expect(summary({ ...l, txns: shuffled })).toEqual(summary(l))
         })
       }),
       RUNS,
     )
   })
-
-  it('keep the invariants after any transaction is deleted, and the next purchase costs its full amount', async () => {
-    await fc.assert(
-      fc.property(historyArb, fc.nat(), ({ start, events }, pick) => {
-        const m = new Model(start)
-        const l = events.reduce((acc, e, i) => repairCards(step(acc, m, e, i)), begin(start))
-        const gone = l.txns[pick % Math.max(1, l.txns.length)]
-        if (!gone) return
-        const same = (t: Txn) => t.id === gone.id || (t.transferId !== null && t.transferId === gone.transferId)
-        const left = { ...l, txns: l.txns.filter((t) => !same(t)) }
-        expectInvariants(left)
-        const fixed = repairCards(left)
-        for (const card of CARDS) {
-          const bought = { ...fixed, txns: [...fixed.txns, jobTxn(card, null, -1234)] }
-          expect(summary(bought).noJobYet).toBe(summary(fixed).noJobYet - 1234)
-        }
-      }),
-      RUNS,
-    )
-  })
-})
-
-it('debt moved onto a card in credit uses up that credit, never adding free money', () => {
-  // Amex has a 50 credit; 300 of carried Visa debt moves to it, leaving 250 owed.
-  const l = ledger({
-    accounts: [account('checking', 'checking', 100_000), account('visa', 'card', -30_000, 30_000), account('amex', 'card', 5_000)],
-  })
-  expect(summary(l).noJobYet).toBe(105_000)
-  const moved = { ...l, txns: transfer('amex', 'visa', 30_000, { fromDebtPortion: -30_000, toDebtPortion: 30_000 }) }
-  expect(carriedDebt(moved, 'amex')).toBe(25_000)
-  expect(summary(moved).noJobYet).toBe(100_000)
 })
