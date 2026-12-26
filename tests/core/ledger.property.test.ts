@@ -289,8 +289,8 @@ function expectMatches(l: Ledger, m: Model) {
 }
 
 describe('random histories', () => {
-  it('match an independent running model after every event', () => {
-    fc.assert(
+  it('match an independent running model after every event', async () => {
+    await fc.assert(
       fc.property(historyArb, ({ start, events }) => {
         const m = new Model(start)
         let l = begin(start)
@@ -308,8 +308,8 @@ describe('random histories', () => {
     )
   })
 
-  it('keep the invariants after any transaction is deleted, and the next purchase costs its full amount', () => {
-    fc.assert(
+  it('keep the invariants after any transaction is deleted, and the next purchase costs its full amount', async () => {
+    await fc.assert(
       fc.property(historyArb, fc.nat(), ({ start, events }, pick) => {
         const m = new Model(start)
         const l = events.reduce((acc, e, i) => repairCards(step(acc, m, e, i)), begin(start))
