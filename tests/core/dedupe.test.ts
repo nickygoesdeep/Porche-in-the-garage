@@ -10,6 +10,14 @@ const rowsOf = (accountId: string, ...lines: string[]) =>
 const fingerprints = (rows: { fingerprint: string }[]) => new Set(rows.map((r) => r.fingerprint))
 
 describe('tidyMerchant', () => {
+  it('cuts long text on whole characters, so no half emoji is left', () => {
+    for (const padding of [198, 199, 200]) {
+      const name = tidyMerchant(`${'a'.repeat(padding)}\u{1F355}\u{1F355}\u{1F355}`)
+      expect(name).not.toMatch(/\p{Surrogate}/u)
+      expect([...name]).toHaveLength(200)
+    }
+  })
+
   it.each([
     ['SQ *TIDEPOOL COFFEE #112 HARBORVIEW OR', 'Tidepool Coffee'],
     ['TST* THE COPPER KETTLE', 'The Copper Kettle'],

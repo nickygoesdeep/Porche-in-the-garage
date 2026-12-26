@@ -26,12 +26,12 @@ const NOISE = [
   new RegExp(`\\s{2,}(?:[A-Za-z.']+(?:[ -][A-Za-z.']+){0,3},?\\s+)?(?:${STATE})(?:\\s+USA?)?\\s*$`),
 ]
 
-/** Longer than any bank's description. Some patterns above are slow on very long runs of spaces or signs. */
+/** In whole characters, longer than any bank's description. Some patterns above are slow on very long runs of spaces or signs. */
 const MAX_LENGTH = 200
 
 /** A name to show and group by, from what the bank wrote. Blank only when that is blank. */
 export function tidyMerchant(description: string): string {
-  const cleaned = NOISE.reduce((text, noise) => text.replace(noise, '  '), description.trim().slice(0, MAX_LENGTH))
+  const cleaned = NOISE.reduce((text, noise) => text.replace(noise, '  '), [...description.trim()].slice(0, MAX_LENGTH).join(''))
   const name = tidyText(cleaned.replaceAll('*', ' ')).replace(/[\s,:#-]+$/, '')
   if (!/\p{L}/u.test(name)) return tidyText(description)
   if (/\p{Ll}/u.test(name)) return name
