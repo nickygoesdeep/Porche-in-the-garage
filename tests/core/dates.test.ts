@@ -19,11 +19,17 @@ describe('dates', () => {
     expect(addMonths('2028-02-29', 12)).toBe('2029-02-28')
   })
 
-  it('counts calendar months and names a day', () => {
+  it('counts calendar months', () => {
     expect(monthsBetween('2025-12-26', '2026-04-01')).toBe(4)
     expect(monthsBetween('2026-04-01', '2026-03-31')).toBe(-1)
-    expect(formatDay('2026-01-01')).toBe('Jan 1')
-    expect(formatDay('2026-12-31')).toBe('Dec 31')
+  })
+
+  it('names a day, with the year only when it is more than 300 days away', () => {
+    expect(formatDay('2026-01-01', '2025-12-26')).toBe('Jan 1')
+    expect(formatDay('2026-10-22', '2025-12-26')).toBe('Oct 22')
+    expect(formatDay('2026-10-23', '2025-12-26')).toBe('Oct 23, 2026')
+    expect(formatDay('2025-03-01', '2025-12-26')).toBe('Mar 1')
+    expect(formatDay('2025-02-28', '2025-12-26')).toBe('Feb 28, 2025')
   })
 })
 

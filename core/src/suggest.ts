@@ -1,7 +1,7 @@
 import { formatDay } from './dates.js'
 import { jobAvailable, summary } from './ledger.js'
 import { formatCents } from './money.js'
-import { isDueSoon, nextDue, shortfall } from './shortfall.js'
+import { isDueSoon, isSpread, nextDue, shortfall } from './shortfall.js'
 import type { Cents, Job, Ledger } from './types.js'
 
 /**
@@ -36,13 +36,17 @@ function reasonFor(job: Job, short: Cents, l: Ledger, today: string): string {
   const amount = formatCents(short)
   const due = nextDue(job, l, today)
   if (kind === 'spending') return `${name} is ${amount} short this month`
-  if (kind === 'bill' && due) return `${name} ${due < today ? 'was' : 'is'} due ${formatDay(due)} and is ${amount} short`
+  const day = due && formatDay(due, today)
+  if (kind === 'bill' && due) {
+    if (isSpread(job, due, today)) return `${name} is due ${day}. Set aside ${amount} this month`
+    return `${name} ${due < today ? 'was' : 'is'} due ${day} and is ${amount} short`
+  }
   if (kind === 'debt') {
-    if (due) return `${name} needs ${amount} this month to be paid off by ${formatDay(due)}`
+    if (day) return `${name} needs ${amount} this month to be paid off by ${day}`
     const apr = aprOf(job, l)
     return `${name} has ${amount} left${apr === null ? '' : ` at ${apr}% APR`}`
   }
-  return due ? `${name} needs ${amount} this month to be ready by ${formatDay(due)}` : `${name} is ${amount} from its target`
+  return day ? `${name} needs ${amount} this month to be ready by ${day}` : `${name} is ${amount} from its target`
 }
 
 /** Jobs that need money, most pressing first: groups 2 to 5 of the design's suggestion order. */
@@ -71,13 +75,16 @@ function inNeed(l: Ledger, today: string): Job[] {
 function takeBack(l: Ledger, today: string): Suggestion[] {
   const missing = 0 - summary(l).noJobYet
   const ofKind = (kind: Job['kind']) => l.jobs.filter((j) => j.kind === kind)
-  // A bill with nothing left to pay needs its money least, so it sorts as the furthest away.
-  const dueOf = (j: Job): string => nextDue(j, l, today) ?? '9999-12-31'
+  const latestFirst =
+    (undated: string): Compare =>
+    (a, b) =>
+      compareText(nextDue(b, l, today) ?? undated, nextDue(a, l, today) ?? undated)
   const givers = [
-    ...ordered(ofKind('goal')),
+    ...ordered(ofKind('goal'), latestFirst('')),
     ...ordered(ofKind('debt')),
     ...ordered(ofKind('spending')),
-    ...ordered(ofKind('bill'), (a, b) => compareText(dueOf(b), dueOf(a))),
+    // A bill with nothing left to pay needs its money least, so it goes before the other bills.
+    ...ordered(ofKind('bill'), latestFirst('9999-12-31')),
   ]
 
   const suggestions: Suggestion[] = []

@@ -1,7 +1,7 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { canAssign, jobAvailable, summary } from '../../core/src/ledger.js'
-import { shortfall } from '../../core/src/shortfall.js'
+import { billStatus, shortfall } from '../../core/src/shortfall.js'
 import { suggest } from '../../core/src/suggest.js'
 import type { Ledger } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, withAssignments } from './build.js'
@@ -36,6 +36,7 @@ const ledgerArb: fc.Arbitrary<Ledger> = fc
             dueDate: fc.option(dateArb, { freq: 3 }),
             repeat: fc.constantFrom('weekly', 'biweekly', 'monthly', 'quarterly', 'yearly', null),
             accountId: fc.constantFrom('visa', 'loan', null),
+            settled: fc.option(fc.record({ through: dateArb, on: pastArb }), { freq: 1 }),
             archived: fc.integer({ min: 0, max: 5 }).map((n) => n === 0),
           })
           .map((over) => job(id, over)),
@@ -104,6 +105,22 @@ describe('suggestions over random ledgers', () => {
     )
     // The random ledgers must actually reach every case.
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(50)
+  })
+
+  it('saving where a bill stands changes nothing, when no two payments share a day', async () => {
+    let moved = 0
+    await fc.assert(
+      fc.property(ledgerArb, (l) => {
+        const txns = l.txns.filter((t, i) => l.txns.findIndex((other) => other.date === t.date) === i)
+        for (const j of l.jobs) {
+          const status = billStatus(j, { ...l, txns })
+          if (status.settled !== j.settled) moved++
+          expect(billStatus({ ...j, settled: status.settled }, { ...l, txns })).toEqual(status)
+        }
+      }),
+      RUNS,
+    )
+    expect(moved).toBeGreaterThan(50)
   })
 
   it('do not depend on the order anything is listed in', async () => {

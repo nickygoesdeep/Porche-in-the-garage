@@ -28,8 +28,11 @@ export function monthsBetween(from: string, to: string): number {
   return (b.year - a.year) * 12 + b.month - a.month
 }
 
-/** "Jan 1" */
-export function formatDay(date: string): string {
-  const { month, day } = parts(date)
-  return `${MONTHS[month - 1]} ${day}`
+const NEEDS_YEAR_DAYS = 300
+
+/** "Jan 1", or "Jan 1, 2028" when that is more than 300 days from today, before or after. */
+export function formatDay(date: string, today: string): string {
+  const { year, month, day } = parts(date)
+  const far = date > addDays(today, NEEDS_YEAR_DAYS) || date < addDays(today, -NEEDS_YEAR_DAYS)
+  return `${MONTHS[month - 1]} ${day}${far ? `, ${year}` : ''}`
 }

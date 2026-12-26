@@ -130,6 +130,14 @@ describe('suggest: free money to give', () => {
     ])
     expect(reasons(withJobs(1000, goal('e', { name: 'Emergency fund' })))).toEqual(['Emergency fund is $400 from its target'])
 
+    const insurance = rent({ name: 'Car insurance', target: usd(1200), dueDate: '2026-06-26', repeat: 'yearly' })
+    expect(reasons(withJobs(1000, insurance))).toEqual(['Car insurance is due Jun 26. Set aside $200 this month'])
+    expect(reasons(withJobs(1500, insurance), '2026-06-20')).toEqual(['Car insurance is due Jun 26 and is $1,200 short'])
+    expect(reasons(withJobs(1000, rent({ dueDate: '2026-01-20' })))).toEqual(['Rent is due Jan 20 and is $200 short'])
+    expect(reasons(withJobs(1000, goal('h', { name: 'House', target: usd(36000), dueDate: '2028-12-26' })))).toEqual([
+      'House needs $1,000 this month to be ready by Dec 26, 2028',
+    ])
+
     const visa = (apr: number | null, dollars: number, dueDate: string | null) =>
       ledger({
         accounts: [cash(1000), { ...account('visa', 'card', usd(-dollars), usd(dollars)), apr }],
@@ -178,6 +186,17 @@ describe('suggest: more assigned than there is', () => {
     // Each reason states the whole gap and what that one job can give.
     expect(new Set(reasons(l).map((r) => r.split('.')[0]))).toEqual(new Set(["You've assigned $65 more than you have"]))
     expect(reasons(l)[0]).toBe("You've assigned $65 more than you have. trip can give back $10")
+  })
+
+  it('takes from the goal furthest away first, and undated goals last', () => {
+    const jobs = [
+      goal('a-undated'),
+      goal('b-soon', { dueDate: '2026-02-01' }),
+      goal('z-late', { dueDate: '2027-02-01' }),
+      goal('c-late', { dueDate: '2027-02-01' }),
+    ]
+    const l = ledger({ accounts: [cash(0)], jobs, assignments: jobs.map((j) => hold(j.id, 10)) })
+    expect(names(l)).toEqual(['c-late', 'z-late', 'b-soon', 'a-undated'])
   })
 
   it('has nothing to offer when no job holds money', () => {
