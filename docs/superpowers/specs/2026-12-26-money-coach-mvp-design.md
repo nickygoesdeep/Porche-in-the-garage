@@ -113,7 +113,7 @@ Every suggestion states its reason ("Rent is due Jan 1 and is $200 short"). The 
 
 ## 4. The weekly check-in
 
-The user picks a day at setup (default Sunday). It opens on that day and stays open until done. Doing it early is allowed; a missed week is skipped, not stacked up.
+The user picks a day at setup (default Sunday). It opens on that day and stays open until done. Doing it early is allowed; a missed week is skipped, not stacked up. A new user's first check-in is at least four days after setup.
 
 1. **Catch up.** Import or add what's new; confirm each spendable balance matches the bank.
 2. **Confirm purchases.** Swipe through transactions without a confirmed job; the likely job is preselected.
@@ -137,7 +137,9 @@ Steps with nothing to do are skipped. Progress is saved, so a user can leave and
 
 **Dates [Call].** A promise runs from the day it's made for seven days, or until the day before the next check-in if that comes sooner. Someone back after three weeks away is judged on that one week only. For debt payments the review day itself also counts, up to seven days after the promise, because payments often post late.
 
-A pay-debt promise is also kept if the user paid the full amount the app told them to pay, even if new purchases used part of it, or if the debt is now fully paid off.
+A promise less than four days old isn't judged yet. If someone finishes a check-in late and the next one opens a day or two after, the promise carries over: that check-in skips both promise steps, and the promise gets its full seven days.
+
+A pay-debt promise is also kept if the user paid the full amount the app told them to pay, even if new purchases used part of it, or if the debt is now fully paid off. Moving debt between cards and loans never counts as paying it off.
 
 **The user has the last word [Call].** The app can't see a payment still in transit, or tell whether a purchase came before or after the promise that day. When it works out "missed", the user can answer "I did keep it". The result is then `kept`, marked as the user's answer, and the app's number is still shown.
 
