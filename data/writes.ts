@@ -1,0 +1,322 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Checkin } from '../core/src/checkin.js'
+import type { CsvMap, DraftTxn } from '../core/src/csv.js'
+import type { Promise_ } from '../core/src/promises.js'
+import { billStatus, dueDateAfter } from '../core/src/shortfall.js'
+import type { Assignment, Cents, Job, Split } from '../core/src/types.js'
+import { loadLedger, toAssignment, toJob } from './loadLedger.js'
+
+const MESSAGES = {
+  not_allowed: "This connection isn't allowed to do that.",
+  not_found: "That couldn't be found. It may have been deleted.",
+  not_enough_money: "There isn't enough money for that.",
+  splits_do_not_match: "The parts don't add up to the transaction.",
+  job_not_allowed: "That transaction can't be taken from that job.",
+  invalid_transfer: 'A transfer needs two accounts and the same amount out and in.',
+  invalid_debt_part: "The part paid off the old balance isn't right for that transaction.",
+  archived: 'That account is archived.',
+  balance_not_zero: 'An archived account must have a balance of zero.',
+  key_reused: 'That was already saved with different details.',
+  changed_since: 'Something has changed since, so nothing was done.',
+  in_use: "It's in use by something else, so nothing was done.",
+  too_soon: 'That promise is less than four days old.',
+  promise_open: 'There is already a promise for this week.',
+  already_settled: 'That promise already has its result.',
+  already_finished: 'That check-in is already finished.',
+  already_undone: 'That was already undone.',
+  duplicate: 'That already exists.',
+  invalid: "Some of those details aren't valid.",
+  failed: "That couldn't be saved. Try again.",
+} as const
+
+export type WriteErrorCode = keyof typeof MESSAGES
+
+/**
+ * Why a write was refused, in words a screen can show. `dbCode` is the database's error code. The
+ * database's own message is never kept: it can quote amounts and descriptions.
+ */
+export class WriteError extends Error {
+  readonly name = 'WriteError'
+  constructor(
+    readonly code: WriteErrorCode,
+    readonly dbCode: string | null = null,
+  ) {
+    super(MESSAGES[code])
+  }
+}
+
+function toWriteError({ code, message }: { code?: string; message?: string }): WriteError {
+  const known = (code === 'P0001' && message && Object.hasOwn(MESSAGES, message) ? message : null) as WriteErrorCode | null
+  const kind = code?.slice(0, 2)
+  const byCode: WriteErrorCode =
+    code === '42501' ? 'not_allowed'
+    : code === '23503' ? 'in_use'
+    : code === '23505' ? 'duplicate'
+    : kind === '22' || kind === '23' ? 'invalid'
+    : 'failed'
+  return new WriteError(known ?? byCode, code || null)
+}
+
+async function call<T>(db: SupabaseClient, name: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db.rpc(name, args)
+  if (error) throw toWriteError(error)
+  return data as T
+}
+
+const toSplitRows = (splits: Split[]) => splits.map((s) => ({ job_id: s.jobId, amount: s.amount }))
+
+/** Moves money between jobs; null is "no job yet". The same `key` again returns the first result. */
+export async function assignMoney(
+  db: SupabaseClient,
+  a: { fromJobId: string | null; toJobId: string | null; amount: Cents; date: string; key: string },
+): Promise<Assignment> {
+  const row = await call<Record<string, unknown>>(db, 'assign_money', {
+    p_from_job_id: a.fromJobId,
+    p_to_job_id: a.toJobId,
+    p_amount: a.amount,
+    p_date: a.date,
+    p_key: a.key,
+  })
+  return toAssignment(row)
+}
+
+/** `counted` matters only on the account's start date. Without `splits` the row has no job yet. */
+export interface NewTxn {
+  accountId: string
+  date: string
+  amount: Cents
+  description: string
+  merchant: string
+  confirmed?: boolean
+  counted?: boolean
+  debtPortion?: Cents
+  splits?: Split[]
+}
+
+/** Adds ordinary transactions, all or none, and returns their ids in order. */
+export function addTxns(db: SupabaseClient, rows: NewTxn[], key: string): Promise<string[]> {
+  const p_rows = rows.map((r) => ({
+    account_id: r.accountId,
+    date: r.date,
+    amount: r.amount,
+    description: r.description,
+    merchant: r.merchant,
+    ...(r.confirmed !== undefined && { confirmed: r.confirmed }),
+    ...(r.counted !== undefined && { counted: r.counted }),
+    ...(r.debtPortion !== undefined && { debt_portion: r.debtPortion }),
+    ...(r.splits && { splits: toSplitRows(r.splits) }),
+  }))
+  return call(db, 'add_transactions', { p_rows, p_key: key })
+}
+
+export type TxnPatch = Partial<Omit<NewTxn, 'accountId'>>
+
+/** Changes the given fields in one go. A new amount needs new splits with it. */
+export async function updateTxn(db: SupabaseClient, id: string, patch: TxnPatch): Promise<void> {
+  const { splits, debtPortion, ...rest } = patch
+  const p_patch = {
+    ...rest,
+    ...(debtPortion !== undefined && { debt_portion: debtPortion }),
+    ...(splits && { splits: toSplitRows(splits) }),
+  }
+  await call(db, 'update_transaction', { p_id: id, p_patch })
+}
+
+/** Gives a transaction its jobs. `confirmed` is left alone unless given. */
+export async function saveSplits(
+  db: SupabaseClient,
+  a: { txnId: string; splits: Split[]; confirmed?: boolean },
+): Promise<void> {
+  await call(db, 'save_splits', {
+    p_transaction_id: a.txnId,
+    p_splits: toSplitRows(a.splits),
+    p_confirmed: a.confirmed ?? null,
+  })
+}
+
+/**
+ * The debt portions are for cards: positive on the card being paid, negative on a card taking debt on.
+ * `splits` belong to the money-out row and are negative; without them it has no job.
+ */
+interface TransferParts {
+  outDebtPortion?: Cents
+  inDebtPortion?: Cents
+  splits?: Split[]
+}
+export interface NewTransfer extends TransferParts {
+  fromAccountId: string
+  toAccountId: string
+  amount: Cents
+  date: string
+  description: string
+  key: string
+}
+/** Two transactions already there, such as a payment imported from both banks. */
+export interface LinkedTransfer extends TransferParts {
+  outTxnId: string
+  inTxnId: string
+}
+
+/** Records a new transfer, or joins two existing rows into one. Returns the transfer's id. */
+export function saveTransfer(db: SupabaseClient, t: NewTransfer | LinkedTransfer): Promise<string> {
+  const outDebt = t.outDebtPortion ?? 0
+  const inDebt = t.inDebtPortion ?? 0
+  const p_splits = t.splits ? toSplitRows(t.splits) : null
+  if ('outTxnId' in t) {
+    return call(db, 'link_transfer', {
+      p_out_id: t.outTxnId,
+      p_in_id: t.inTxnId,
+      p_out_debt_portion: outDebt,
+      p_in_debt_portion: inDebt,
+      p_splits,
+    })
+  }
+  return call(db, 'create_transfer', {
+    p_from_account_id: t.fromAccountId,
+    p_to_account_id: t.toAccountId,
+    p_amount: t.amount,
+    p_date: t.date,
+    p_description: t.description,
+    p_from_debt_portion: outDebt,
+    p_to_debt_portion: inDebt,
+    p_splits,
+    p_key: t.key,
+  })
+}
+
+/** Deletes both rows of a transfer, or with `keepRows` turns them back into two ordinary transactions. */
+export async function removeTransfer(db: SupabaseClient, transferId: string, a: { keepRows: boolean }): Promise<void> {
+  await call(db, 'remove_transfer', { p_transfer_id: transferId, p_keep_rows: a.keepRows })
+}
+
+/** Adds the rows not already there, all or none, and remembers the column map on the account. */
+export async function importTxns(
+  db: SupabaseClient,
+  accountId: string,
+  rows: DraftTxn[],
+  map: CsvMap,
+): Promise<{ batchId: string; added: number }> {
+  const result = await call<{ batch_id: string; added: number }>(db, 'import_transactions', {
+    p_account_id: accountId,
+    p_rows: rows,
+    p_map: map,
+  })
+  return { batchId: result.batch_id, added: result.added }
+}
+
+/** Removes everything one import added. */
+export async function undoImport(db: SupabaseClient, batchId: string): Promise<void> {
+  await call(db, 'undo_import', { p_batch_id: batchId })
+}
+
+export interface FinishCheckin {
+  dueDate: string
+  finishedOn: string
+  /** How the open promise ended. `decidedBy: 'user'` is the user's own answer; `actual` stays the app's number. */
+  settled: {
+    promiseId: string
+    result: 'kept' | 'missed'
+    actual: Cents | null
+    decidedBy: 'app' | 'user'
+  } | null
+  next: Pick<Promise_, 'kind' | 'targetId' | 'amount' | 'text'> | null
+  key: string
+}
+
+/** Finishes a check-in, settles the last promise and saves the next one, together. */
+export async function finishCheckin(db: SupabaseClient, c: FinishCheckin): Promise<Checkin> {
+  const { settled, next } = c
+  const row = await call<Record<string, any>>(db, 'finish_checkin', {
+    p_due_date: c.dueDate,
+    p_finished_on: c.finishedOn,
+    p_settled: settled && {
+      promise_id: settled.promiseId,
+      result: settled.result,
+      actual: settled.actual,
+      decided_by: settled.decidedBy,
+    },
+    p_next: next && {
+      kind: next.kind,
+      account_id: next.kind === 'pay_debt' ? next.targetId : null,
+      job_id: next.kind === 'pay_debt' ? null : next.targetId,
+      amount: next.amount,
+      text: next.text,
+    },
+    p_key: c.key,
+  })
+  return {
+    id: row.id,
+    dueDate: row.due_date,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+    finishedOn: row.finished_on,
+    unassignedAtFinish: row.unassigned_at_finish,
+  }
+}
+
+/** Undoes everything one AI call wrote, or throws and changes nothing. */
+export async function undoAgentAction(db: SupabaseClient, callId: string): Promise<void> {
+  await call(db, 'undo_agent_action', { p_call_id: callId })
+}
+
+export type JobPatch = Partial<Pick<Job, 'name' | 'target' | 'dueDate' | 'repeat' | 'archived'>>
+
+async function writeJob(db: SupabaseClient, id: string, patch: JobPatch & Pick<Partial<Job>, 'paidThrough'>): Promise<Job> {
+  const { dueDate, paidThrough, ...rest } = patch
+  const { data, error } = await db
+    .from('jobs')
+    .update({
+      ...rest,
+      ...(dueDate !== undefined && { due_date: dueDate }),
+      ...(paidThrough !== undefined && { paid_through: paidThrough }),
+    })
+    .eq('id', id)
+    .select('*')
+  if (error) throw toWriteError(error)
+  const row = (data as Record<string, unknown>[])[0]
+  // Row security hides what a caller may not change, so a refusal looks like no row at all.
+  if (!row) throw new WriteError('not_allowed')
+  return toJob(row)
+}
+
+async function findJob(db: SupabaseClient, jobId: string) {
+  const ledger = await loadLedger(db)
+  const job = ledger.jobs.find((j) => j.id === jobId)
+  if (!job) throw new WriteError('not_found')
+  return { job, ledger }
+}
+
+const later = (a: string | null, b: string | null): string | null => ((a ?? '') > (b ?? '') ? a : b)
+
+/**
+ * Changes a job. A bill's past due dates are judged by its amount and schedule, so before those change,
+ * the ones already paid are saved as paid. Otherwise a price rise would make old months look unpaid.
+ */
+export async function updateJob(db: SupabaseClient, jobId: string, patch: JobPatch): Promise<Job> {
+  const { job, ledger } = await findJob(db, jobId)
+  const reschedules = (['target', 'dueDate', 'repeat'] as const).some(
+    (field) => patch[field] !== undefined && patch[field] !== job[field],
+  )
+  if (job.kind !== 'bill' || !reschedules) return writeJob(db, jobId, patch)
+  return writeJob(db, jobId, { ...patch, paidThrough: later(job.paidThrough, billStatus(job, ledger).lastSettled) })
+}
+
+/** Marks a bill paid up to and including `dueDate`. Doing it twice changes nothing more. */
+export async function markBillPaid(db: SupabaseClient, jobId: string, dueDate: string): Promise<Job> {
+  const { job } = await findJob(db, jobId)
+  if (job.kind !== 'bill') throw new WriteError('invalid')
+  if (job.paidThrough !== null && job.paidThrough >= dueDate) return job
+  return writeJob(db, jobId, { paidThrough: dueDate })
+}
+
+/** Takes that back for `dueDate` and later ones. A date that payments cover still counts as paid. */
+export async function markBillUnpaid(db: SupabaseClient, jobId: string, dueDate: string): Promise<Job> {
+  const { job } = await findJob(db, jobId)
+  if (job.kind !== 'bill') throw new WriteError('invalid')
+  if (job.paidThrough === null || job.paidThrough < dueDate) return job
+  let before: string | null = null
+  if (job.dueDate !== null && job.repeat !== null) {
+    for (let cycle = 0, due = job.dueDate; due < dueDate; due = dueDateAfter(job.dueDate, job.repeat, ++cycle)) before = due
+  }
+  return writeJob(db, jobId, { paidThrough: before })
+}

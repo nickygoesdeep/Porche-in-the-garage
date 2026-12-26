@@ -1,0 +1,126 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Account, Assignment, Job, Ledger, Snapshot, Split, Txn } from '../core/src/types.js'
+
+/** Asked for per page. The server may send fewer, so only an empty page is the end. */
+const PAGE_SIZE = 1000
+
+/** Nothing was loaded. `code` is the database's own error code, never its message, which can quote rows. */
+export class LoadError extends Error {
+  readonly name = 'LoadError'
+  constructor(readonly code: string) {
+    super('Could not load your data. Try again.')
+  }
+}
+
+type Row = Record<string, any>
+
+async function readAll(db: SupabaseClient, table: string, columns: string): Promise<Row[]> {
+  const rows: Row[] = []
+  for (;;) {
+    let query = db.from(table).select(columns).order('id').limit(PAGE_SIZE)
+    const last = rows.at(-1)
+    if (last) query = query.gt('id', last.id)
+    const { data, error } = await query
+    if (error) throw new LoadError(error.code || 'network')
+    if (!Array.isArray(data)) throw new LoadError('no_data')
+    if (data.length === 0) return rows
+    rows.push(...(data as Row[]))
+  }
+}
+
+export const toAccount = (r: Row): Account => ({
+  id: r.id,
+  name: r.name,
+  kind: r.kind,
+  startDate: r.start_date,
+  startBalance: r.start_balance,
+  startCarriedDebt: r.start_carried_debt,
+  apr: r.apr,
+  archived: r.archived,
+})
+
+const toSnapshot = (r: Row): Snapshot => ({
+  accountId: r.account_id,
+  date: r.date,
+  balance: r.balance,
+  createdAt: r.created_at,
+})
+
+const toTxn = (r: Row): Txn => ({
+  id: r.id,
+  accountId: r.account_id,
+  date: r.date,
+  amount: r.amount,
+  description: r.description,
+  merchant: r.merchant,
+  confirmed: r.confirmed,
+  counted: r.counted,
+  transferId: r.transfer_id,
+  debtPortion: r.debt_portion,
+  splits: (r.transaction_splits as Row[]).map((s): Split => ({ jobId: s.job_id, amount: s.amount })),
+  createdAt: r.created_at,
+})
+
+export const toJob = (r: Row): Job => ({
+  id: r.id,
+  name: r.name,
+  kind: r.kind,
+  target: r.target,
+  dueDate: r.due_date,
+  repeat: r.repeat,
+  accountId: r.account_id,
+  archived: r.archived,
+  paidThrough: r.paid_through,
+})
+
+export const toAssignment = (r: Row): Assignment => ({
+  id: r.id,
+  fromJobId: r.from_job_id,
+  toJobId: r.to_job_id,
+  amount: r.amount,
+  date: r.date,
+  createdAt: r.created_at,
+})
+
+/** Whether every transaction has its splits and every transfer both its rows. */
+function isWhole(txns: Txn[]): boolean {
+  const halves = new Map<string, number>()
+  for (const { transferId } of txns) if (transferId !== null) halves.set(transferId, (halves.get(transferId) ?? 0) + 1)
+  const hasSplits = (t: Txn) => t.splits.reduce((sum, s) => sum + s.amount, 0) === t.amount
+  return (
+    txns.every((t) => (t.transferId !== null && t.amount > 0 ? t.splits.length === 0 : t.splits.length > 0 && hasSplits(t))) &&
+    [...halves.values()].every((count) => count === 2)
+  )
+}
+
+/**
+ * Everything the money rules need, archived accounts and jobs included. All of it or an error: a
+ * ledger with rows missing would show wrong figures. Transactions come first and what they point at
+ * last, so something added meanwhile can't leave a row pointing at nothing.
+ */
+export async function loadLedger(db: SupabaseClient): Promise<Ledger> {
+  const txns = await readAll(
+    db,
+    'transactions',
+    'id,account_id,date,amount,description,merchant,confirmed,counted,transfer_id,debt_portion,created_at,' +
+      'transaction_splits(job_id,amount)',
+  )
+  const assignments = await readAll(db, 'assignments', 'id,from_job_id,to_job_id,amount,date,created_at')
+  const snapshots = await readAll(db, 'balance_snapshots', 'id,account_id,date,balance,created_at')
+  const jobs = await readAll(db, 'jobs', 'id,name,kind,target,due_date,repeat,account_id,archived,paid_through')
+  const accounts = await readAll(
+    db,
+    'accounts',
+    'id,name,kind,start_date,start_balance,start_carried_debt,apr,archived',
+  )
+  const ledger: Ledger = {
+    accounts: accounts.map(toAccount),
+    snapshots: snapshots.map(toSnapshot),
+    txns: txns.map(toTxn),
+    jobs: jobs.map(toJob),
+    assignments: assignments.map(toAssignment),
+  }
+  // A transfer or edit saved between two pages can arrive half done.
+  if (!isWhole(ledger.txns)) throw new LoadError('changed_while_loading')
+  return ledger
+}
