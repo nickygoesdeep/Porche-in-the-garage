@@ -190,6 +190,43 @@ describe('pay_debt on a card: other ways to keep it', () => {
     })
   })
 
+  describe('debt moved to another card is not paid off', () => {
+    const move = (dollars: number, date: string): Txn[] =>
+      transfer('amex', 'visa', usd(dollars), { toDebtPortion: usd(dollars), fromDebtPortion: usd(-dollars) }).map((t) => ({
+        ...t,
+        ...at(date),
+      }))
+
+    it.each([MADE_ON, '2026-01-08', '2026-01-20'])('is not kept by clearing the card with a move on %s', (date) => {
+      const l = withTxns(owing(2000, 2000), ...pay(20, 20), ...move(1980, date))
+      expect(promiseProgress(p, l, '2026-01-25', true)).toEqual({ actual: usd(20), result: 'missed' })
+    })
+
+    it('is still kept by clearing the card when the move was between other cards, or was a refund', () => {
+      const l = { ...owing(20, 20), accounts: [...owing(20, 20).accounts, account('store', 'card', usd(-500), usd(500))] }
+      const others = transfer('amex', 'store', usd(500), { toDebtPortion: usd(500), fromDebtPortion: usd(-500) })
+      const cleared = withTxns(l, ...pay(20, 20), ...others.map((t) => ({ ...t, ...during })))
+      expect(promiseProgress(p, cleared, REVIEW, true)).toEqual({ actual: usd(20), result: 'kept' })
+      const refund = txn('visa', usd(5), { ...during, debtPortion: usd(5) })
+      const refunded = withTxns(owing(25, 25), ...pay(20, 20), refund, jobTxn('amex', 'dining', usd(-9), during))
+      expect(promiseProgress(p, refunded, REVIEW, true)).toEqual({ actual: usd(20), result: 'kept' })
+    })
+
+    it('is still kept by paying the amount', () => {
+      const l = withTxns(owing(2000, 2000), ...pay(150, 150), ...move(1850, '2026-01-08'))
+      expect(promiseProgress(p, l, REVIEW, true)).toEqual({ actual: usd(150), result: 'kept' })
+    })
+
+    it('does not matter when the move came before the promise, was history, or moved only new charges', () => {
+      const before = withTxns(owing(2000, 2000), ...move(1980, '2026-01-03'), ...pay(20, 20))
+      expect(promiseProgress(p, before, REVIEW, true)).toEqual({ actual: usd(20), result: 'kept' })
+      const history = move(1980, '2026-01-08').map((t) => ({ ...t, counted: false }))
+      expect(promiseProgress(p, withTxns(owing(20, 20), ...pay(20, 20), ...history), REVIEW, true).result).toBe('kept')
+      const onlyNewCharges = move(30, '2026-01-08').map((t) => ({ ...t, debtPortion: 0 }))
+      expect(promiseProgress(p, withTxns(owing(50, 20), ...pay(20, 20), ...onlyNewCharges), REVIEW, true).result).toBe('kept')
+    })
+  })
+
   describe('paying what the app said to pay', () => {
     // 200 of new charges when promising, and 45 more afterwards.
     const told = { ...p, payTold: payNeeded(p, owing(5200, 5000)) }

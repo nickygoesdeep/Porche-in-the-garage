@@ -40,16 +40,23 @@ function spent(p: Promise_, l: Ledger, reviewDate: string): Cents {
   return Math.max(0, 0 - total(splits.filter((s) => s.jobId === p.targetId).map((s) => s.amount)))
 }
 
+/** Whether the other side of a transfer is a card. */
+const isFromCard = (t: Txn, l: Ledger): boolean =>
+  l.txns.some(
+    (other) =>
+      other.transferId === t.transferId &&
+      other.id !== t.id &&
+      l.accounts.some((a) => a.id === other.accountId && a.kind === 'card'),
+  )
+
 /**
  * The payments into a card or loan that can count toward a promise. Unlike a limit, the review day
  * counts. Refunds and balance transfers are not payments.
  */
 function paymentsTo(account: Account, p: Promise_, l: Ledger, reviewDate: string): Txn[] {
-  const isCard = (id: string) => l.accounts.some((a) => a.id === id && a.kind === 'card')
-  const fromCard = (t: Txn) =>
-    l.txns.some((other) => other.transferId === t.transferId && other.id !== t.id && isCard(other.accountId))
   return txnsSince(p, l, earlier(reviewDate, addDays(p.madeOn, 7))).filter(
-    (t) => t.accountId === account.id && t.transferId !== null && t.amount > 0 && !(account.kind === 'card' && fromCard(t)),
+    (t) =>
+      t.accountId === account.id && t.transferId !== null && t.amount > 0 && !(account.kind === 'card' && isFromCard(t, l)),
   )
 }
 
@@ -60,6 +67,18 @@ const paidOff = (account: Account, payments: Txn[]): Cents =>
 /** Whether there is no more to pay off: no carried debt on a card, or nothing owed on a loan. */
 const isPaidOff = (account: Account, l: Ledger): boolean =>
   account.kind === 'card' ? carriedDebt(l, account.id) === 0 : accountBalance(l, account.id) >= 0
+
+/** Whether debt was moved from this card to another since the day of the promise: it is still owed there. */
+const movedDebtAway = (account: Account, p: Promise_, l: Ledger): boolean =>
+  l.txns.some(
+    (t) =>
+      t.counted &&
+      t.accountId === account.id &&
+      t.transferId !== null &&
+      t.debtPortion > 0 &&
+      t.date >= p.madeOn &&
+      isFromCard(t, l),
+  )
 
 /** Money assigned to the job less money moved out of it, from the moment of the promise. */
 function saved(p: Promise_, l: Ledger, reviewDate: string): Cents {
@@ -83,7 +102,8 @@ function judge(p: Promise_, l: Ledger, reviewDate: string): { actual: Cents; kep
     const actual = paidOff(account, payments)
     // Paying what the app said to pay is enough, even if new purchases then used part of it.
     const paidAsTold = p.payTold !== null && total(payments.map((t) => t.amount)) >= p.payTold
-    return { actual, kept: actual >= p.amount || paidAsTold || (actual > 0 && isPaidOff(account, l)) }
+    const cleared = actual > 0 && isPaidOff(account, l) && !movedDebtAway(account, p, l)
+    return { actual, kept: actual >= p.amount || paidAsTold || cleared }
   }
   if (!l.jobs.some((j) => j.id === p.targetId)) return null
   if (p.kind === 'save') {
