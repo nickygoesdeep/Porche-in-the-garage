@@ -76,7 +76,7 @@ no_job_yet  = spendable - sum(max(0, available)) over all jobs
 
 - **Card balances at setup [Call].** For each card, setup asks how much the user is paying off now and how much over time. The *over time* part is `carried_debt` and is left out of the equation, otherwise a new user with $5,000 of old card debt would start deep in the red. The *paying now* part counts immediately, so cash needed for this month's card bill is never called free.
 - A card purchase counts against its job immediately. Paying the card for it later changes nothing, because the money was already spent.
-- A card payment covers new charges first; anything beyond that reduces `carried_debt` and is spending from that card's `debt` job. The split is fixed when the payment is recorded, and the user can edit it.
+- A card payment covers new charges first; anything beyond that reduces `carried_debt` and is spending from that card's `debt` job. The split is fixed when the payment is recorded, and the user can edit it. `carried_debt` itself is never stored: it is worked out by replaying the card's transactions in date order (within a day: debt moved in, then charges, then credits) and keeping it between zero and what is owed after each one. The same transactions therefore always give the same answer, and undoing a mistake fully undoes it.
 - A card refund works the same way: it reduces new charges and goes back to its job; any part beyond new charges reduces `carried_debt` and does not add money to a job.
 - Moving a balance from one card to another moves `carried_debt` with it, carried debt first. Only the fee is spending.
 - An overspent job (`available < 0`) has already eaten into `no_job_yet`. That is why it is clipped at zero: the free number is never overstated. Covering it from another job gives that money back. Covering it from "no job yet" costs nothing further, because it has already been taken out.
@@ -91,7 +91,7 @@ Worked example, which must be a test: cash $1,000, Dining $100, so $900 free. Sp
 Other cases that must be tests: the setup card balance paid now and paid over time; a refund on a pre-setup purchase; a card-to-card balance transfer; importing history from before the start date; covering overspending when free money is zero.
 
 ### When a job is short [Call]
-- **Bill:** `short = max(0, amount - available)` for the next unpaid due date. A bill counts as paid once payments from its job in this cycle reach 90% of the amount, or the user marks it paid. The due date then moves to the next cycle, so rent paid on December 29 stops asking for January 1.
+- **Bill:** `short = max(0, amount - available)` for the next unpaid due date. A bill counts as paid once payments from its job in this cycle reach 90% of the amount, or the user marks it paid. The due date then moves to the next cycle, so rent paid on December 29 stops asking for January 1. Payments fill due dates in order, so a bill paid two days late doesn't mark the next one as paid. An unpaid bill stays due, and is shown as overdue.
 - **Spending with a monthly target:** `short = max(0, target - (carried in from last month + assigned this month))`. A job that was filled and spent is not refilled in the same month.
 - **Goal, debt or yearly bill with a date:** what's left, divided evenly over the months remaining, less what was assigned this month.
 
