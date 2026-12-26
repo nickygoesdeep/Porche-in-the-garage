@@ -12,6 +12,8 @@ export interface Account {
   startBalance: Cents
   startCarriedDebt: Cents
   apr: number | null
+  /** Closed: its balance is zero and it takes no new transactions. */
+  archived: boolean
 }
 
 /** A balance the user entered for a tracked account. */

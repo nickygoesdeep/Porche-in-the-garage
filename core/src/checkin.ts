@@ -52,7 +52,7 @@ export function steps(l: Ledger, open: Promise_ | null, today: string): { name: 
   const isOpen = open?.result === 'open'
   const carriesOver = isOpen && !isReadyForReview(open, today)
   const all: { name: StepName; count: number }[] = [
-    { name: 'catch_up', count: l.accounts.filter((a) => SPENDABLE_KINDS.includes(a.kind)).length },
+    { name: 'catch_up', count: l.accounts.filter((a) => !a.archived && SPENDABLE_KINDS.includes(a.kind)).length },
     { name: 'confirm', count: l.txns.filter((t) => t.counted && !t.confirmed && t.transferId === null).length },
     { name: 'cover', count: l.jobs.filter((j) => jobAvailable(l, j.id) < 0).length },
     // Money that no suggestion would use is still shown.

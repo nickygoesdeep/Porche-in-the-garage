@@ -130,6 +130,11 @@ describe('steps', () => {
     expect(steps(l, null, today)[0]).toEqual({ name: 'catch_up', count: 4 })
   })
 
+  it('leaves out archived accounts', () => {
+    const accounts = [account('checking', 'checking', 0), { ...account('old', 'savings', 0), archived: true }]
+    expect(steps(ledger({ accounts }), null, today)[0]).toEqual({ name: 'catch_up', count: 1 })
+  })
+
   it('puts every step in order, with what each has to do', () => {
     const l = withTxns(
       start,

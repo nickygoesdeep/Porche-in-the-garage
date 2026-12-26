@@ -14,6 +14,7 @@ export const account = (id: string, kind: Account['kind'], startBalance: Cents, 
   startBalance,
   startCarriedDebt,
   apr: null,
+  archived: false,
 })
 
 export const job = (id: string, over: Partial<Job> = {}): Job => ({
