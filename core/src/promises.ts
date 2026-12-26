@@ -2,7 +2,10 @@ import { addDays } from './dates.js'
 import { accountBalance, carriedDebt } from './ledger.js'
 import type { Account, Cents, Ledger, Txn } from './types.js'
 
-/** `targetId` is a card or loan account for `pay_debt`, a job for `save` and `limit`. `amount` is positive. */
+/**
+ * `targetId` is a card or loan account for `pay_debt`, a job for `save` and `limit`. `amount` is positive.
+ * `payTold` is `payNeeded` at the moment a `pay_debt` promise was made, kept as it was; null for other kinds.
+ */
 export interface Promise_ {
   id: string
   kind: 'pay_debt' | 'save' | 'limit' | 'own_words'
@@ -11,6 +14,7 @@ export interface Promise_ {
   text: string
   madeOn: string
   madeAt: string
+  payTold: Cents | null
   result: 'open' | 'kept' | 'missed'
   actual: Cents | null
 }
@@ -37,19 +41,25 @@ function spent(p: Promise_, l: Ledger, reviewDate: string): Cents {
 }
 
 /**
- * What was paid off a card's carried debt, or into a loan. Unlike a limit, the review day counts.
- * Refunds and balance transfers are not payments.
+ * The payments into a card or loan that can count toward a promise. Unlike a limit, the review day
+ * counts. Refunds and balance transfers are not payments.
  */
-function paidOff(p: Promise_, l: Ledger, account: Account, reviewDate: string): Cents {
+function paymentsTo(account: Account, p: Promise_, l: Ledger, reviewDate: string): Txn[] {
   const isCard = (id: string) => l.accounts.some((a) => a.id === id && a.kind === 'card')
   const fromCard = (t: Txn) =>
     l.txns.some((other) => other.transferId === t.transferId && other.id !== t.id && isCard(other.accountId))
-  const rows = txnsSince(p, l, earlier(reviewDate, addDays(p.madeOn, 7))).filter(
-    (t) => t.accountId === account.id && t.transferId !== null,
+  return txnsSince(p, l, earlier(reviewDate, addDays(p.madeOn, 7))).filter(
+    (t) => t.accountId === account.id && t.transferId !== null && t.amount > 0 && !(account.kind === 'card' && fromCard(t)),
   )
-  if (account.kind !== 'card') return total(rows.map((t) => Math.max(0, t.amount)))
-  return total(rows.filter((t) => !fromCard(t)).map((t) => Math.max(0, t.debtPortion)))
 }
+
+/** What the payments took off a card's carried debt, or all of them for a loan. */
+const paidOff = (account: Account, payments: Txn[]): Cents =>
+  total(payments.map((t) => (account.kind === 'card' ? Math.max(0, t.debtPortion) : t.amount)))
+
+/** Whether there is no more to pay off: no carried debt on a card, or nothing owed on a loan. */
+const isPaidOff = (account: Account, l: Ledger): boolean =>
+  account.kind === 'card' ? carriedDebt(l, account.id) === 0 : accountBalance(l, account.id) >= 0
 
 /** Money assigned to the job less money moved out of it, from the moment of the promise. */
 function saved(p: Promise_, l: Ledger, reviewDate: string): Cents {
@@ -60,15 +70,28 @@ function saved(p: Promise_, l: Ledger, reviewDate: string): Cents {
 
 const accountOf = (p: Promise_, l: Ledger): Account | undefined => l.accounts.find((a) => a.id === p.targetId)
 
-/** The number a promise is judged by, or null when only the user can say: own words, or a target that is gone. */
-function actualFor(p: Promise_, l: Ledger, reviewDate: string): Cents | null {
-  if (p.kind === 'own_words') return null
+/**
+ * The number a promise is judged by and whether that keeps it, or null when only the user can say:
+ * own words, no amount, or a target that is gone.
+ */
+function judge(p: Promise_, l: Ledger, reviewDate: string): { actual: Cents; kept: boolean } | null {
+  if (p.kind === 'own_words' || p.amount === null) return null
   if (p.kind === 'pay_debt') {
     const account = accountOf(p, l)
-    return account ? paidOff(p, l, account, reviewDate) : null
+    if (!account) return null
+    const payments = paymentsTo(account, p, l, reviewDate)
+    const actual = paidOff(account, payments)
+    // Paying what the app said to pay is enough, even if new purchases then used part of it.
+    const paidAsTold = p.payTold !== null && total(payments.map((t) => t.amount)) >= p.payTold
+    return { actual, kept: actual >= p.amount || paidAsTold || (actual > 0 && isPaidOff(account, l)) }
   }
   if (!l.jobs.some((j) => j.id === p.targetId)) return null
-  return p.kind === 'limit' ? spent(p, l, reviewDate) : saved(p, l, reviewDate)
+  if (p.kind === 'save') {
+    const actual = saved(p, l, reviewDate)
+    return { actual, kept: actual >= p.amount }
+  }
+  const actual = spent(p, l, reviewDate)
+  return { actual, kept: actual <= p.amount }
 }
 
 /**
@@ -82,9 +105,9 @@ export function promiseProgress(
   reviewDate: string,
   final = false,
 ): { actual: Cents; result: 'open' | 'kept' | 'missed' } {
-  const actual = actualFor(p, l, reviewDate)
-  if (actual === null || p.amount === null) return { actual: 0, result: 'open' }
-  const kept = p.kind === 'limit' ? actual <= p.amount : actual >= p.amount
+  const judged = judge(p, l, reviewDate)
+  if (judged === null) return { actual: 0, result: 'open' }
+  const { actual, kept } = judged
   // A limit can only be lost before the end, the others only won.
   const decided = final || kept !== (p.kind === 'limit')
   return { actual, result: !decided ? 'open' : kept ? 'kept' : 'missed' }

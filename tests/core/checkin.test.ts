@@ -81,6 +81,7 @@ const promise = (result: Promise_['result']): Promise_ => ({
   text: 'Call about the insurance',
   madeOn: '2026-01-04',
   madeAt: '2026-01-04T18:00:00.000Z',
+  payTold: null,
   result,
   actual: null,
 })

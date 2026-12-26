@@ -16,6 +16,7 @@ const promise = (over: Partial<Promise_>): Promise_ => ({
   text: '',
   madeOn: MADE_ON,
   madeAt: MADE_AT,
+  payTold: null,
   result: 'open',
   actual: null,
   ...over,
@@ -136,6 +137,7 @@ describe('pay_debt on a card', () => {
   it('is not lowered by a cash advance added to the debt', () => {
     const advance = transfer('visa', 'checking', usd(40), { fromDebtPortion: usd(-40) }).map((t) => ({ ...t, ...at('2026-01-08') }))
     expect(result(withTxns(start, ...pay(150, 150), ...advance)).actual).toBe(usd(150))
+    expect(result(withTxns(start, ...pay(150, 150), ...pay(10, -10))).actual).toBe(usd(150))
   })
 
   it('does not count a balance transfer, a refund, another card or history', () => {
@@ -152,6 +154,75 @@ describe('pay_debt on a card', () => {
   })
 })
 
+describe('pay_debt on a card: other ways to keep it', () => {
+  const p = promise({ kind: 'pay_debt', targetId: 'visa', amount: usd(150) })
+  const during = at('2026-01-07')
+  const pay = (dollars: number, debt: number, from = 'checking'): Txn[] =>
+    transfer(from, 'visa', usd(dollars), { toDebtPortion: usd(debt) }).map((t) => ({ ...t, ...during }))
+  const owing = (owed: number, carried: number): Ledger => ({
+    ...start,
+    accounts: start.accounts.map((a) => (a.id === 'visa' ? account('visa', 'card', usd(-owed), usd(carried)) : a)),
+  })
+
+  describe('nothing left to pay off', () => {
+    it('is kept when a payment clears less debt than was promised', () => {
+      const l = withTxns(owing(100, 100), ...pay(150, 100))
+      expect(promiseProgress(p, l, REVIEW)).toEqual({ actual: usd(100), result: 'kept' })
+      expect(promiseProgress(p, l, REVIEW, true)).toEqual({ actual: usd(100), result: 'kept' })
+    })
+
+    it('is still kept when something new is bought on the card', () => {
+      const l = withTxns(owing(100, 100), ...pay(100, 100), jobTxn('visa', 'dining', usd(-30), at('2026-01-08')))
+      expect(promiseProgress(p, l, REVIEW, true)).toEqual({ actual: usd(100), result: 'kept' })
+    })
+
+    it('is not kept without a payment in its dates', () => {
+      const earlier = pay(150, 100).map((t) => ({ ...t, ...at('2026-01-03') }))
+      for (const l of [owing(0, 0), withTxns(owing(100, 100), ...earlier)]) {
+        expect(promiseProgress(p, l, REVIEW)).toEqual({ actual: 0, result: 'open' })
+        expect(promiseProgress(p, l, REVIEW, true)).toEqual({ actual: 0, result: 'missed' })
+      }
+    })
+
+    it('is not kept while a cent is left', () => {
+      const l = withTxns(owing(100, 100), ...pay(99.99, 99.99))
+      expect(promiseProgress(p, l, REVIEW, true)).toEqual({ actual: usd(99.99), result: 'missed' })
+    })
+  })
+
+  describe('paying what the app said to pay', () => {
+    // 200 of new charges when promising, and 45 more afterwards.
+    const told = { ...p, payTold: payNeeded(p, owing(5200, 5000)) }
+    const l = withTxns(owing(5200, 5000), jobTxn('visa', 'dining', usd(-45), at('2026-01-05')))
+
+    it('is kept, showing what really came off the debt', () => {
+      expect(told.payTold).toBe(usd(350))
+      expect(promiseProgress(told, withTxns(l, ...pay(350, 105)), REVIEW)).toEqual({ actual: usd(105), result: 'kept' })
+    })
+
+    it('is not kept a dollar short', () => {
+      const short = withTxns(l, ...pay(349, 104))
+      expect(promiseProgress(told, short, REVIEW)).toEqual({ actual: usd(104), result: 'open' })
+      expect(promiseProgress(told, short, REVIEW, true)).toEqual({ actual: usd(104), result: 'missed' })
+    })
+
+    it('adds up several payments', () => {
+      const both = withTxns(l, ...pay(200, 0), ...pay(150, 105))
+      expect(promiseProgress(told, both, REVIEW)).toEqual({ actual: usd(105), result: 'kept' })
+    })
+
+    it('does not count a balance transfer, a refund or a payment outside its dates', () => {
+      const others = withTxns(
+        l,
+        ...pay(350, 0, 'amex'),
+        txn('visa', usd(350), during),
+        ...pay(350, 105).map((t) => ({ ...t, ...at('2026-01-12') })),
+      )
+      expect(promiseProgress(told, others, REVIEW, true)).toEqual({ actual: 0, result: 'missed' })
+    })
+  })
+})
+
 describe('pay_debt on a loan', () => {
   const p = promise({ kind: 'pay_debt', targetId: 'car', amount: usd(300) })
   it('counts payments into the loan over the same dates', () => {
@@ -163,6 +234,18 @@ describe('pay_debt on a loan', () => {
     expect(promiseProgress(p, withTxns(l, ...drawn), '2026-01-25', true).actual).toBe(usd(300))
     const notPaid = withTxns(start, txn('car', usd(300), at('2026-01-05')), ...transfer('car', 'checking', usd(300)))
     expect(promiseProgress(p, notPaid, REVIEW, true)).toEqual({ actual: 0, result: 'missed' })
+  })
+})
+
+describe('pay_debt on a loan that is paid off', () => {
+  const p = promise({ kind: 'pay_debt', targetId: 'car', amount: usd(300), payTold: usd(300) })
+  const owing = (dollars: number): Ledger => ({ ...start, accounts: [account('checking', 'checking', usd(5000)), account('car', 'loan', usd(-dollars))] })
+  const pay = (dollars: number) => transfer('checking', 'car', usd(dollars)).map((t) => ({ ...t, ...at('2026-01-07') }))
+
+  it('is kept when the last payment is smaller than promised, but not without one', () => {
+    expect(promiseProgress(p, withTxns(owing(120), ...pay(120)), REVIEW, true)).toEqual({ actual: usd(120), result: 'kept' })
+    expect(promiseProgress(p, withTxns(owing(121), ...pay(120)), REVIEW, true)).toEqual({ actual: usd(120), result: 'missed' })
+    expect(promiseProgress(p, owing(0), REVIEW, true)).toEqual({ actual: 0, result: 'missed' })
   })
 })
 
