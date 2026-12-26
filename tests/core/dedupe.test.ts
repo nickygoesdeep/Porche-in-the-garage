@@ -34,9 +34,16 @@ describe('tidyMerchant', () => {
     expect(tidyMerchant(description)).toBe(merchant)
   })
 
-  it('always leaves something to read', () => {
+  it.each([' ', ',', '#', '-', ' #', '#1 ', 'store ', '*a', 'a'])('is quick on a long run of "%s"', (piece) => {
+    const description = `Oak${piece.repeat(200_000 / piece.length)}x`
+    const start = performance.now()
+    tidyMerchant(description)
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
+  it('always leaves something to read', async () => {
     const piece = fc.constantFrom('SQ *', 'PP*', '#12', 'STORE', ' ', '  ', 'CA', '800-555-0142', '99812', '*', 'Oak')
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(fc.string(), fc.array(piece).map((p) => p.join(' '))), (description) => {
         expect(tidyMerchant(description) === '').toBe(description.trim() === '')
       }),
@@ -58,6 +65,15 @@ describe('duplicates', () => {
     const existing = fingerprints(rowsOf('checking', coffee))
     const later = rowsOf('checking', '01/04/2026,JUNIPER BAKERY,-6.00', coffee, coffee)
     expect(withoutExisting(later, existing).map((r) => r.merchant)).toEqual(['Juniper Bakery', 'Tidepool Coffee'])
+  })
+
+  it('adds each purchase once when two exports overlap and list a day in a different order', () => {
+    const bakery = '06/20/2026,JUNIPER BAKERY,-6.00'
+    const twin = '06/20/2026,SQ *TIDEPOOL COFFEE,-4.75'
+    const june = rowsOf('checking', '06/01/2026,CEDAR GYM,-50.00', twin, bakery, twin, '06/30/2026,OAK SHOP,-9.00')
+    const later = rowsOf('checking', '07/15/2026,OAK SHOP,-9.00', '06/30/2026,OAK SHOP,-9.00', bakery, twin, twin, twin)
+    const added = withoutExisting(later, fingerprints(june))
+    expect(added.map((r) => [r.date, r.amount])).toEqual([['2026-07-15', -900], ['2026-06-20', -475]])
   })
 
   it('ignores spacing and case, but not account, date, amount or reference', () => {

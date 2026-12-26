@@ -6,8 +6,8 @@ import type { Cents } from './types.js'
 /**
  * Which column holds what. Map either `amount`, or `debit` and/or `credit`, never both.
  * `type` goes with `amount`: the column that says debit or credit, which then decides the direction.
- * `flipSign` is for an amount column where purchases are positive, and does nothing when `type` is
- * mapped.
+ * `flipSign` is for an amount column where purchases are positive. It leaves amounts marked CR or DR
+ * alone, and does nothing when `type` is mapped.
  */
 export interface CsvMap {
   date: string
@@ -143,8 +143,8 @@ function readRow(lines: string[], start: number, delimiter: string): Row {
 
 const isBlank = (row: Row): boolean => !row.broken && row.cells.every((c) => c === '')
 
-function findRow(lines: string[], delimiter: string, matches: (row: Row) => boolean): Row | null {
-  for (let at = 0; at < lines.length; ) {
+function findRow(lines: string[], delimiter: string, matches: (row: Row) => boolean, within = lines.length): Row | null {
+  for (let at = 0; at < Math.min(within, lines.length); ) {
     const row = readRow(lines, at, delimiter)
     if (!row.broken && matches(row)) return row
     at = row.end
@@ -154,18 +154,21 @@ function findRow(lines: string[], delimiter: string, matches: (row: Row) => bool
 
 const namesIn = (row: Row): string[] => row.cells.filter((c) => c !== '')
 
+/** Lines to look through for a header before trying the whole file. */
+const TOP_LINES = 50
+
 /** The first row that looks like a header, or else the first row that isn't empty. */
 function guessHeader(lines: string[]): { row: Row; delimiter: string } | null {
   const looksRight = ({ cells }: Row) => {
     const { date, ...others } = guessMap(cells)
     return date !== undefined && Object.keys(others).length > 0
   }
-  const firstOf = (matches: (row: Row) => boolean) =>
+  const firstOf = (matches: (row: Row) => boolean, within?: number) =>
     DELIMITERS.flatMap((delimiter) => {
-      const row = findRow(lines, delimiter, matches)
+      const row = findRow(lines, delimiter, matches, within)
       return row ? [{ row, delimiter }] : []
     }).toSorted((a, b) => namesIn(b.row).length - namesIn(a.row).length)[0] ?? null
-  return firstOf(looksRight) ?? firstOf((row) => !isBlank(row))
+  return firstOf(looksRight, TOP_LINES) ?? firstOf(looksRight) ?? firstOf((row) => !isBlank(row))
 }
 
 export function readHeaders(text: string): string[] {
@@ -235,53 +238,74 @@ interface Header {
   columns: Columns
 }
 
-/** The first row that has every mapped column, or null. */
-function findHeader(lines: string[], map: CsvMap): Header | null {
-  if ((map.amount === undefined) === (map.debit === undefined && map.credit === undefined)) return null
-  if (map.type !== undefined && map.amount === undefined) return null
+/** Where a name is in a header: exactly as written if possible, or else in any case. */
+function placesOf(name: string, { cells }: Row): number[] {
+  const matching = (same: (cell: string) => boolean) => cells.flatMap((cell, i) => (same(cell) ? [i] : []))
+  const exact = matching((cell) => cell === name.trim())
+  return exact.length > 0 ? exact : matching((cell) => cell.toLowerCase() === name.trim().toLowerCase())
+}
+
+/** The first row that has every mapped column, or why there is none to use. */
+function findHeader(lines: string[], map: CsvMap): Header | string {
+  const missing = "the chosen columns aren't in this file"
+  if ((map.amount === undefined) === (map.debit === undefined && map.credit === undefined)) return missing
+  if (map.type !== undefined && map.amount === undefined) return missing
   const { date, description, amount, debit, credit, type } = map
   const wanted = Object.entries({ date, description, amount, debit, credit, type })
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
   for (const delimiter of DELIMITERS) {
-    const place = ({ cells }: Row, name: string | undefined) =>
-      name === undefined ? -1 : cells.findIndex((c) => same(c, name))
-    const row = findRow(lines, delimiter, (r) => wanted.every(([, name]) => name === undefined || place(r, name) >= 0))
-    if (row) {
-      const columns = Object.fromEntries(wanted.map(([key, name]) => [key, place(row, name)])) as unknown as Columns
-      return { row, delimiter, columns }
-    }
+    const row = findRow(lines, delimiter, (r) => wanted.every(([, name]) => name === undefined || placesOf(name, r).length > 0))
+    if (!row) continue
+    const places = wanted.map(([key, name]) => [key, name === undefined ? [-1] : placesOf(name, row)] as const)
+    if (places.some(([, found]) => found.length > 1)) return 'a chosen column name appears more than once'
+    const columns = Object.fromEntries(places.map(([key, [index]]) => [key, index])) as unknown as Columns
+    return { row, delimiter, columns }
   }
-  return null
+  return missing
 }
+
+const amountColumns = ({ amount, debit, credit }: Columns): number[] => [amount, debit, credit].filter((i) => i >= 0)
 
 const NO_AMOUNT = 'no amount, so nothing to import'
 
 const NUMBER_COLUMN = /\b(?:bal|balance|amount|debit|credit|withdrawal|deposit|fee|total|check|ref|reference)s?\b/
 
-/**
- * An unquoted "1,204.00" becomes a 1 and a 204.00. The second can only belong there when the row is
- * no longer than the header and the next column holds numbers.
- */
-function isSplit(cells: string[], headers: string[], index: number): boolean {
-  if (index < 0) return false
-  const looksSplit =
-    /^[-+\u2212]?\$?[-+\u2212]?\d{1,3}$/.test(cells[index] ?? '') &&
-    /^\d{3}(?:\.\d{1,2})?\s*(?:[-\u2212]|CR|DR)?$/i.test(cells[index + 1] ?? '')
-  return looksSplit && (cells.length > headers.length || !NUMBER_COLUMN.test(plain(headers[index + 1] ?? '')))
-}
+/** Whether an unquoted "1,204.00" may have become a 1 and a 204.00. */
+const looksSplit = (cells: string[], index: number): boolean =>
+  index >= 0 &&
+  /^[-+\u2212]?\$?[-+\u2212]?\d{1,3}$/.test(cells[index] ?? '') &&
+  /^\d{3}(?:\.\d{1,2})?\s*(?:[-\u2212]|CR|DR)?$/i.test(cells[index + 1] ?? '')
 
 const SUFFIX = /(?:CR|DR)$/i
 
-/** Whether this file writes its debits as negative amounts. DR and CR say it in words, so they don't count. */
-function writesDebitsNegative(rows: Row[], { amount, type }: Columns): boolean {
-  const debits = rows
-    .filter(({ broken, cells }) => !broken && isDebit(cells[type] ?? '') && !SUFFIX.test(cells[amount] ?? ''))
-    .map(({ cells }) => parseAmount(cells[amount] ?? '') ?? 0)
-  return debits.filter((d) => d < 0).length > debits.filter((d) => d > 0).length
+/** How this file writes its amounts, learned from all its rows. */
+interface Habits {
+  /** Debits, or credits, are mostly written as negative amounts. DR and CR rows say it in words, so they don't count. */
+  negativeDebits: boolean
+  negativeCredits: boolean
+  /** Every amount has cents, leaving out any that look split. */
+  alwaysCents: boolean
+}
+
+function learnHabits(rows: Row[], columns: Columns): Habits {
+  const read = rows.filter((row) => !row.broken).map((row) => row.cells)
+  const mostlyNegative = (debit: boolean) => {
+    const amounts = read
+      .filter((cells) => isDebit(cells[columns.type] ?? '') === debit && !SUFFIX.test(cells[columns.amount] ?? ''))
+      .map((cells) => parseAmount(cells[columns.amount] ?? '') ?? 0)
+    return amounts.filter((a) => a < 0).length > amounts.filter((a) => a > 0).length
+  }
+  const whole = read
+    .flatMap((cells) => amountColumns(columns).filter((i) => !looksSplit(cells, i)).map((i) => cells[i] ?? ''))
+    .filter((raw) => parseAmount(raw) !== null)
+  return {
+    negativeDebits: mostlyNegative(true),
+    negativeCredits: mostlyNegative(false),
+    alwaysCents: whole.length > 0 && whole.every((raw) => raw.includes('.')),
+  }
 }
 
 /** The signed amount of a row, or why it has none. */
-function readAmount(cells: string[], columns: Columns, flipSign: boolean, debitsNegative: boolean): Cents | string {
+function readAmount(cells: string[], columns: Columns, flipSign: boolean, habits: Habits): Cents | string {
   const cellAt = (index: number) => cells[index] ?? ''
   if (columns.amount >= 0) {
     const raw = cellAt(columns.amount)
@@ -289,11 +313,13 @@ function readAmount(cells: string[], columns: Columns, flipSign: boolean, debits
     const amount = parseAmount(raw)
     if (amount === null) return "amount can't be read"
     if (amount === 0) return 'amount is zero'
-    if (columns.type < 0) return flipSign ? -amount : amount
+    const inWords = SUFFIX.test(raw)
+    if (columns.type < 0) return flipSign && !inWords ? -amount : amount
     const debit = isDebit(cellAt(columns.type))
     if (debit === null) return 'type is not debit or credit'
     if ((debit ? /CR$/i : /DR$/i).test(raw)) return 'amount and type disagree'
-    if (!SUFFIX.test(raw) && amount < 0 !== (debit && debitsNegative)) return 'sign and debit/credit disagree'
+    const negative = debit ? habits.negativeDebits : habits.negativeCredits
+    if (!inWords && amount < 0 !== negative) return 'sign and debit/credit disagree'
     return debit ? -Math.abs(amount) : Math.abs(amount)
   }
   const [debit, credit] = [columns.debit, columns.credit].map((i) => (cellAt(i) === '' ? 0 : parseAmount(cellAt(i))))
@@ -314,7 +340,7 @@ export function parseCsv(
 ): { rows: DraftTxn[]; errors: { line: number; reason: string }[] } {
   const lines = toLines(text)
   const header = findHeader(lines, map)
-  if (!header) return { rows: [], errors: [{ line: 1, reason: "the chosen columns aren't in this file" }] }
+  if (typeof header === 'string') return { rows: [], errors: [{ line: 1, reason: header }] }
 
   const { delimiter, columns } = header
   const width = header.row.cells.findLastIndex((c) => c !== '') + 1
@@ -323,11 +349,17 @@ export function parseCsv(
   const errors: { line: number; reason: string }[] = []
 
   const readDate = (cells: string[]) => parseDate(cells[columns.date] ?? '', map.dateFormat)
-  /** Two stray quotes can pair up and hide the rows between them inside one cell. */
+  /** The furthest column that a date or an amount can be in. */
+  const reach = Math.max(columns.date, ...amountColumns(columns))
+  /**
+   * Two stray quotes can pair up and hide the rows between them inside one cell. A line whose first
+   * cell closes the quote is the end of a real two-line cell; the cells after it are the row's own.
+   */
   const hidesRows = (row: Row) =>
     lines.slice(row.start + 1, row.end).some((line) => {
-      const cells = line.split(delimiter).map((c) => c.replaceAll('"', ''))
-      return cells.length >= width && readDate(cells) !== null
+      const raw = line.split(delimiter)
+      const cells = raw.map((c) => c.replaceAll('"', ''))
+      return readDate(cells) !== null || (cells.length > reach && !raw[0]!.trimEnd().endsWith('"'))
     })
 
   const found: Row[] = []
@@ -337,17 +369,20 @@ export function parseCsv(
     found.push({ ...row, broken })
     at = broken ? at + 1 : row.end
   }
-  const debitsNegative = columns.type >= 0 && writesDebitsNegative(found, columns)
+  const habits = learnHabits(found, columns)
 
   /** Adds the row, or says why it can't. */
   const addRow = ({ cells }: Row): string | null => {
-    if ([columns.amount, columns.debit, columns.credit].some((i) => isSplit(cells, header.row.cells, i))) {
+    // The cell after an amount belongs there only when the row isn't too long and its column holds numbers.
+    const longer = cells.length > header.row.cells.length
+    const fitsAfter = (i: number) => !longer && NUMBER_COLUMN.test(plain(header.row.cells[i + 1] ?? ''))
+    if (amountColumns(columns).some((i) => looksSplit(cells, i) && (habits.alwaysCents || !fitsAfter(i)))) {
       return 'amount may be split by a comma'
     }
     if (cells.slice(width).some((c) => c !== '')) return 'more cells than the header'
     const date = readDate(cells)
     if (date === null) return "date can't be read"
-    const amount = readAmount(cells, columns, map.flipSign, debitsNegative)
+    const amount = readAmount(cells, columns, map.flipSign, habits)
     if (typeof amount === 'string') return amount
     const raw = cells[columns.description] ?? ''
     const description = tidyText(raw)
