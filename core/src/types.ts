@@ -1,0 +1,80 @@
+/** Integer cents. Signed: money owed is negative. */
+export type Cents = number
+
+export type AccountKind = 'checking' | 'savings' | 'cash' | 'card' | 'loan' | 'investment' | 'property' | 'other'
+
+/** `startCarriedDebt` is positive: the part of a card's starting balance being paid over time. */
+export interface Account {
+  id: string
+  name: string
+  kind: AccountKind
+  startDate: string
+  startBalance: Cents
+  startCarriedDebt: Cents
+  apr: number | null
+}
+
+/** A balance the user entered for a tracked account. */
+export interface Snapshot {
+  accountId: string
+  date: string
+  balance: Cents
+  createdAt: string
+}
+
+/** Signed like its transaction: negative for a purchase, positive for a refund. */
+export interface Split {
+  jobId: string | null
+  amount: Cents
+}
+
+/**
+ * A transfer is two rows sharing `transferId`. `debtPortion` sits on card rows:
+ * positive lowers carried debt, negative raises it (a balance transfer in).
+ * Rows with `counted: false` are history and affect no balance or job.
+ */
+export interface Txn {
+  id: string
+  accountId: string
+  date: string
+  amount: Cents
+  description: string
+  merchant: string
+  confirmed: boolean
+  counted: boolean
+  transferId: string | null
+  debtPortion: Cents
+  splits: Split[]
+  createdAt: string
+}
+
+/** Money moved between jobs; `null` is "no job yet". */
+export interface Assignment {
+  id: string
+  fromJobId: string | null
+  toJobId: string | null
+  amount: Cents
+  date: string
+  createdAt: string
+}
+
+export type Repeat = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly'
+
+export interface Job {
+  id: string
+  name: string
+  kind: 'bill' | 'spending' | 'goal' | 'debt'
+  target: Cents | null
+  dueDate: string | null
+  repeat: Repeat | null
+  accountId: string | null
+  archived: boolean
+}
+
+export interface Ledger {
+  accounts: Account[]
+  snapshots: Snapshot[]
+  txns: Txn[]
+  jobs: Job[]
+  assignments: Assignment[]
+}
