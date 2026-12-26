@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { payNeeded, promiseProgress, type Promise_, promiseWindow } from '../../core/src/promises.js'
+import { isReadyForReview, payNeeded, promiseProgress, type Promise_, promiseWindow } from '../../core/src/promises.js'
 import type { Assignment, Ledger, Txn } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withAssignments, withTxns } from './build.js'
 
@@ -44,6 +44,21 @@ describe('promiseWindow', () => {
     ['the same day', '2026-01-04', '2026-01-04'],
   ])('reviewed %s', (_name, reviewDate, to) => {
     expect(promiseWindow(p, reviewDate)).toEqual({ from: MADE_ON, to })
+  })
+})
+
+describe('a promise made late on Saturday Jan 9, 2027', () => {
+  const p = promise({ madeOn: '2027-01-09', madeAt: '2027-01-09T18:00:00.000Z' })
+
+  it('is ready for review once it is 4 days old', () => {
+    expect(['2027-01-09', '2027-01-10', '2027-01-12'].map((day) => isReadyForReview(p, day))).toEqual([false, false, false])
+    expect(['2027-01-13', '2027-01-17'].map((day) => isReadyForReview(p, day))).toEqual([true, true])
+  })
+
+  it('is judged on its own seven days at the Jan 17 check-in', () => {
+    expect(promiseWindow(p, '2027-01-17')).toEqual({ from: '2027-01-09', to: '2027-01-15' })
+    const l = withTxns(start, jobTxn('checking', 'dining', usd(-300), at('2027-01-11')))
+    expect(promiseProgress(p, l, '2027-01-17', true)).toEqual({ actual: usd(300), result: 'missed' })
   })
 })
 
@@ -283,6 +298,44 @@ describe('pay_debt on a loan that is paid off', () => {
     expect(promiseProgress(p, withTxns(owing(120), ...pay(120)), REVIEW, true)).toEqual({ actual: usd(120), result: 'kept' })
     expect(promiseProgress(p, withTxns(owing(121), ...pay(120)), REVIEW, true)).toEqual({ actual: usd(120), result: 'missed' })
     expect(promiseProgress(p, owing(0), REVIEW, true)).toEqual({ actual: 0, result: 'missed' })
+  })
+})
+
+describe('debt moved between cards and loans is not paid off', () => {
+  const owed = ledger({
+    accounts: [
+      account('checking', 'checking', usd(5000)),
+      account('visa', 'card', usd(-2000), usd(2000)),
+      account('car', 'loan', usd(-9000)),
+      account('personal', 'loan', 0),
+    ],
+  })
+  const move = (from: string, to: string, dollars: number, debt = 0): Txn[] =>
+    transfer(from, to, usd(dollars), { toDebtPortion: usd(debt) }).map((t) => ({ ...t, ...at('2026-01-07') }))
+  const result = (targetId: string, ...txns: Txn[]) =>
+    promiseProgress(promise({ kind: 'pay_debt', targetId, amount: usd(150), payTold: usd(150) }), withTxns(owed, ...txns), REVIEW, true)
+
+  it('a loan that pays off the card', () => {
+    expect(result('visa', ...move('personal', 'visa', 2000, 2000))).toEqual({ actual: 0, result: 'missed' })
+    const small = move('checking', 'visa', 20, 20)
+    expect(result('visa', ...small, ...move('personal', 'visa', 1980, 1980))).toEqual({ actual: usd(20), result: 'missed' })
+  })
+
+  it('a card that pays the loan', () => {
+    expect(result('car', ...move('visa', 'car', 150))).toEqual({ actual: 0, result: 'missed' })
+  })
+
+  it('a loan that refinances another', () => {
+    expect(result('car', ...move('personal', 'car', 9000))).toEqual({ actual: 0, result: 'missed' })
+    const small = move('checking', 'car', 20)
+    expect(result('car', ...small, ...move('personal', 'car', 8980))).toEqual({ actual: usd(20), result: 'missed' })
+  })
+
+  it('money from checking still counts, for the amount and for clearing the loan', () => {
+    expect(result('car', ...move('checking', 'car', 150))).toEqual({ actual: usd(150), result: 'kept' })
+    const nearly = { ...owed, accounts: [account('checking', 'checking', usd(500)), account('car', 'loan', usd(-20))] }
+    const p = promise({ kind: 'pay_debt', targetId: 'car', amount: usd(150), payTold: usd(150) })
+    expect(promiseProgress(p, withTxns(nearly, ...move('checking', 'car', 20)), REVIEW, true).result).toBe('kept')
   })
 })
 

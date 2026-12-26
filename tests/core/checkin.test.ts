@@ -9,13 +9,17 @@ const SUNDAY = 0
 const MONDAY = 1
 const WEDNESDAY = 3
 const THURSDAY = 4
+const FRIDAY = 5
 const SATURDAY = 6
 
-const finished = (dueDate: string): Checkin => ({
+const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const
+
+const finished = (dueDate: string, finishedOn = dueDate): Checkin => ({
   id: dueDate,
   dueDate,
   startedAt: `${dueDate}T12:00:00.000Z`,
-  finishedAt: `${dueDate}T12:05:00.000Z`,
+  finishedAt: `${finishedOn}T12:05:00.000Z`,
+  finishedOn,
   unassignedAtFinish: 0,
 })
 
@@ -35,14 +39,14 @@ describe('currentDue', () => {
   })
 
   it('counts one done early for the day it was due', () => {
-    const early = [finished('2026-01-04'), finished('2026-01-11')]
+    const early = [finished('2026-01-04'), finished('2026-01-11', '2026-01-09')]
     expect(currentDue(SUNDAY, early, '2026-01-09')).toEqual({ dueDate: '2026-01-18', isOpen: false })
     expect(currentDue(SUNDAY, early, '2026-01-11')).toEqual({ dueDate: '2026-01-18', isOpen: false })
   })
 
   it('is open when nothing was ever finished', () => {
     expect(currentDue(SUNDAY, [], '2026-01-07')).toEqual({ dueDate: '2026-01-04', isOpen: true })
-    expect(currentDue(SUNDAY, [{ ...finished('2026-01-04'), finishedAt: null }], '2026-01-07').isOpen).toBe(true)
+    expect(currentDue(SUNDAY, [{ ...finished('2026-01-04'), finishedAt: null, finishedOn: null }], '2026-01-07').isOpen).toBe(true)
   })
 
   it('does not reopen within 4 days when the check-in day changes', () => {
@@ -54,21 +58,43 @@ describe('currentDue', () => {
     expect(currentDue(SATURDAY, last, '2026-01-04')).toEqual({ dueDate: '2026-01-10', isOpen: false })
   })
 
-  it('always names the check-in day, open only once it has come, and finishing it closes it', async () => {
+  // 2027-01-03 and 2027-01-10 are Sundays.
+  it('one finished late covers every day up to then, but not the next Sunday', () => {
+    const late = [finished('2027-01-03', '2027-01-09')]
+    expect(currentDue(FRIDAY, late, '2027-01-09')).toEqual({ dueDate: '2027-01-15', isOpen: false })
+    expect(currentDue(SATURDAY, late, '2027-01-09')).toEqual({ dueDate: '2027-01-16', isOpen: false })
+    expect(currentDue(SUNDAY, late, '2027-01-09')).toEqual({ dueDate: '2027-01-10', isOpen: false })
+    expect(currentDue(SUNDAY, late, '2027-01-10')).toEqual({ dueDate: '2027-01-10', isOpen: true })
+  })
+
+  it('gives a new user at least 4 days before the first check-in', () => {
+    const setup = [finished('2027-01-09')]
+    expect(currentDue(SUNDAY, setup, '2027-01-09')).toEqual({ dueDate: '2027-01-17', isOpen: false })
+    expect(currentDue(SUNDAY, setup, '2027-01-10')).toEqual({ dueDate: '2027-01-17', isOpen: false })
+  })
+
+  it('whatever was finished early, on time or late, finishing closes it, even if the day then changes', async () => {
     const day = fc.integer({ min: 0, max: 60 }).map((n) => addDays('2026-01-01', n))
-    const weekday = fc.constantFrom(0 as const, 1 as const, 2 as const, 3 as const, 4 as const, 5 as const, 6 as const)
+    const past = fc.record({ due: day, late: fc.integer({ min: -6, max: 20 }) })
+    const weekday = fc.constantFrom(...WEEKDAYS)
     await fc.assert(
-      fc.property(weekday, fc.array(day, { maxLength: 6 }), day, (checkinDay, dates, today) => {
-        const done = dates.map(finished)
+      fc.property(weekday, weekday, fc.array(past, { maxLength: 6 }), day, fc.nat(30), (checkinDay, changed, pasts, today, wait) => {
+        const done = pasts.map(({ due, late }) => finished(due, addDays(due, late)))
         const { dueDate, isOpen } = currentDue(checkinDay, done, today)
         expect(new Date(dueDate).getUTCDay()).toBe(checkinDay)
         expect(dueDate <= today).toBe(isOpen)
         if (isOpen) expect(dueDate > addDays(today, -7)).toBe(true)
-        const after = currentDue(checkinDay, [...done, finished(dueDate)], today)
-        expect(after.isOpen).toBe(false)
-        expect(after.dueDate > dueDate).toBe(true)
+
+        const after = [...done, finished(dueDate, today)]
+        const next = currentDue(checkinDay, after, today)
+        expect(next.isOpen).toBe(false)
+        expect(next.dueDate > dueDate).toBe(true)
+        expect(currentDue(changed, after, today).isOpen).toBe(false)
+
+        const later = currentDue(changed, after, addDays(today, wait))
+        for (const c of after) expect(later.isOpen && later.dueDate <= c.finishedOn!).toBe(false)
       }),
-      { seed: 20261226, numRuns: 1000 },
+      { seed: 20261226, numRuns: 2000 },
     )
   })
 })
@@ -142,6 +168,17 @@ describe('steps', () => {
     expect(assignStep(l)).toEqual({ name: 'assign', count: 1 })
     const spent = withTxns(l, jobTxn('checking', null, usd(-40)))
     expect(assignStep(spent)).toEqual({ name: 'assign', count: 2 })
+  })
+
+  it('carries over a promise less than 4 days old, with no review and no new promise', () => {
+    // Finished late on Saturday Jan 9; the next check-in opens on Sunday Jan 10.
+    const young = { ...promise('open'), madeOn: '2027-01-09', madeAt: '2027-01-09T18:00:00.000Z' }
+    const names = (today: string, p = young) => steps(allGiven, p, today).map((s) => s.name)
+    expect(names('2027-01-10')).toEqual(['catch_up'])
+    expect(names('2027-01-12')).toEqual(['catch_up'])
+    expect(names('2027-01-13')).toEqual(['catch_up', 'review_promise', 'make_promise'])
+    expect(names('2027-01-17')).toEqual(['catch_up', 'review_promise', 'make_promise'])
+    expect(names('2027-01-10', { ...young, result: 'kept' })).toEqual(['catch_up', 'make_promise'])
   })
 
   it('does not ask about a promise already answered', () => {

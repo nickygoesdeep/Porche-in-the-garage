@@ -1,4 +1,4 @@
-import { addDays } from './dates.js'
+import { addDays, daysBetween } from './dates.js'
 import { accountBalance, carriedDebt } from './ledger.js'
 import type { Account, Cents, Ledger, Txn } from './types.js'
 
@@ -22,6 +22,12 @@ export interface Promise_ {
 const total = (amounts: Cents[]): Cents => amounts.reduce((sum, amount) => sum + amount, 0)
 const earlier = (a: string, b: string): string => (a < b ? a : b)
 
+/** The fewest days from one check-in's due date to the next, and from a promise to its review. */
+export const MIN_DAYS_APART = 4
+
+/** Whether a promise is old enough to judge. A younger one carries over to the next check-in. */
+export const isReadyForReview = (p: Promise_, today: string): boolean => daysBetween(p.madeOn, today) >= MIN_DAYS_APART
+
 /** The week a promise covers: 7 days from the day it was made, or up to the day before the review if sooner. */
 export function promiseWindow(p: Promise_, reviewDate: string): { from: string; to: string } {
   const to = earlier(addDays(p.madeOn, 6), addDays(reviewDate, -1))
@@ -40,23 +46,22 @@ function spent(p: Promise_, l: Ledger, reviewDate: string): Cents {
   return Math.max(0, 0 - total(splits.filter((s) => s.jobId === p.targetId).map((s) => s.amount)))
 }
 
-/** Whether the other side of a transfer is a card. */
-const isFromCard = (t: Txn, l: Ledger): boolean =>
+/** Whether the other side of a transfer is a card or loan: then the debt has moved, not gone. */
+const isFromDebt = (t: Txn, l: Ledger): boolean =>
   l.txns.some(
     (other) =>
       other.transferId === t.transferId &&
       other.id !== t.id &&
-      l.accounts.some((a) => a.id === other.accountId && a.kind === 'card'),
+      l.accounts.some((a) => a.id === other.accountId && (a.kind === 'card' || a.kind === 'loan')),
   )
 
 /**
  * The payments into a card or loan that can count toward a promise. Unlike a limit, the review day
- * counts. Refunds and balance transfers are not payments.
+ * counts. Refunds and money from another card or loan are not payments.
  */
 function paymentsTo(account: Account, p: Promise_, l: Ledger, reviewDate: string): Txn[] {
   return txnsSince(p, l, earlier(reviewDate, addDays(p.madeOn, 7))).filter(
-    (t) =>
-      t.accountId === account.id && t.transferId !== null && t.amount > 0 && !(account.kind === 'card' && isFromCard(t, l)),
+    (t) => t.accountId === account.id && t.transferId !== null && t.amount > 0 && !isFromDebt(t, l),
   )
 }
 
@@ -68,16 +73,16 @@ const paidOff = (account: Account, payments: Txn[]): Cents =>
 const isPaidOff = (account: Account, l: Ledger): boolean =>
   account.kind === 'card' ? carriedDebt(l, account.id) === 0 : accountBalance(l, account.id) >= 0
 
-/** Whether debt was moved from this card to another since the day of the promise: it is still owed there. */
+/** Whether debt was moved to another card or loan since the day of the promise: it is still owed there. */
 const movedDebtAway = (account: Account, p: Promise_, l: Ledger): boolean =>
   l.txns.some(
     (t) =>
       t.counted &&
       t.accountId === account.id &&
       t.transferId !== null &&
-      t.debtPortion > 0 &&
+      (account.kind === 'card' ? t.debtPortion : t.amount) > 0 &&
       t.date >= p.madeOn &&
-      isFromCard(t, l),
+      isFromDebt(t, l),
   )
 
 /** Money assigned to the job less money moved out of it, from the moment of the promise. */
@@ -115,9 +120,9 @@ function judge(p: Promise_, l: Ledger, reviewDate: string): { actual: Cents; kep
 }
 
 /**
- * How a promise stands. `reviewDate` is the day it is reviewed; until then, the day the next
- * check-in is due (passing today would leave out today's spending). `final` is for finishing the
- * check-in: it settles whatever the app can judge.
+ * How a promise stands. `reviewDate` is the day it is reviewed; before that, pass the later of
+ * today and the day the next check-in is due (today alone would leave out today's spending).
+ * `final` is for finishing the check-in: it settles whatever the app can judge.
  */
 export function promiseProgress(
   p: Promise_,
