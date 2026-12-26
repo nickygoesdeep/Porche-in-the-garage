@@ -50,8 +50,8 @@ function paymentsFrom(l: Ledger, jobId: string): Payment[] {
  *
  * Each payment belongs to the earliest unpaid due date up to the one nearest the payment, never a
  * later one. If those are all paid it changes nothing: it is the last part of a bill, or the bank
- * row for one already marked paid. A date is paid once it has received 90% of the amount, and a
- * payment is never divided between dates.
+ * row for one already marked paid. A date is paid once it has received 90% of the amount, or 75%
+ * when the next payment is clearly for the following date. A payment is never divided between dates.
  */
 export function billStatus(
   job: Job,

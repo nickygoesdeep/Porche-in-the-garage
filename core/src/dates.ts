@@ -12,6 +12,16 @@ function parts(date: string): { year: number; month: number; day: number } {
 
 const fromUtc = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
 
+/** The date it is for the user at that moment. Throws if the timezone doesn't exist. */
+export function todayIn(timezone: string, now: Date): string {
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' })
+  const found = Object.fromEntries(format.formatToParts(now).map(({ type, value }) => [type, value]))
+  return `${found.year}-${found.month}-${found.day}`
+}
+
+/** 0 is Sunday. */
+export const dayOfWeek = (date: string): number => new Date(date).getUTCDay()
+
 export function addDays(date: string, days: number): string {
   const { year, month, day } = parts(date)
   return fromUtc(Date.UTC(year, month - 1, day + days))

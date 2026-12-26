@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addMonths, daysBetween, formatDay, monthsBetween } from '../../core/src/dates.js'
+import { addDays, addMonths, daysBetween, formatDay, monthsBetween, todayIn } from '../../core/src/dates.js'
 import { formatCents } from '../../core/src/money.js'
 
 describe('dates', () => {
@@ -36,6 +36,27 @@ describe('dates', () => {
     expect(formatDay('2026-10-23', '2025-12-26')).toBe('Oct 23, 2026')
     expect(formatDay('2025-03-01', '2025-12-26')).toBe('Mar 1')
     expect(formatDay('2025-02-28', '2025-12-26')).toBe('Feb 28, 2025')
+  })
+})
+
+describe('todayIn', () => {
+  it("is the user's own date, not the server's", () => {
+    const now = new Date('2026-12-27T05:00:00Z')
+    expect(todayIn('America/Los_Angeles', now)).toBe('2026-12-26')
+    expect(todayIn('UTC', now)).toBe('2026-12-27')
+    expect(todayIn('Pacific/Auckland', new Date('2026-12-31T12:00:00Z'))).toBe('2027-01-01')
+  })
+
+  it('changes at local midnight on both sides of a clock change', () => {
+    expect(todayIn('America/Los_Angeles', new Date('2026-03-08T07:59:59Z'))).toBe('2026-03-07')
+    expect(todayIn('America/Los_Angeles', new Date('2026-03-08T08:00:00Z'))).toBe('2026-03-08')
+    expect(todayIn('America/Los_Angeles', new Date('2026-03-09T06:59:59Z'))).toBe('2026-03-08')
+    expect(todayIn('America/Los_Angeles', new Date('2026-03-09T07:00:00Z'))).toBe('2026-03-09')
+  })
+
+  it('refuses a timezone that does not exist', () => {
+    expect(() => todayIn('Mars/Olympus', new Date('2026-12-27T05:00:00Z'))).toThrow(RangeError)
+    expect(() => todayIn('', new Date('2026-12-27T05:00:00Z'))).toThrow(RangeError)
   })
 })
 
