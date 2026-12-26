@@ -1,0 +1,35 @@
+/** Calendar maths on `YYYY-MM-DD` strings, in UTC so no timezone or clock change can shift a day. */
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** `month` counts from 1. */
+function parts(date: string): { year: number; month: number; day: number } {
+  return { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)), day: Number(date.slice(8, 10)) }
+}
+
+const fromUtc = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
+
+export function addDays(date: string, days: number): string {
+  const { year, month, day } = parts(date)
+  return fromUtc(Date.UTC(year, month - 1, day + days))
+}
+
+/** The same day of the month, or the last day of a month too short to have it. */
+export function addMonths(date: string, months: number): string {
+  const { year, month, day } = parts(date)
+  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate()
+  return fromUtc(Date.UTC(year, month - 1 + months, Math.min(day, lastDay)))
+}
+
+/** Calendar months from one date to another, ignoring the days: Dec 26 to Apr 1 is 4. */
+export function monthsBetween(from: string, to: string): number {
+  const a = parts(from)
+  const b = parts(to)
+  return (b.year - a.year) * 12 + b.month - a.month
+}
+
+/** "Jan 1" */
+export function formatDay(date: string): string {
+  const { month, day } = parts(date)
+  return `${MONTHS[month - 1]} ${day}`
+}

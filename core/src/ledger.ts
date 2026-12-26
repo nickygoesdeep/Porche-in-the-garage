@@ -41,8 +41,9 @@ const owedOn = (l: Ledger, cardId: string): Cents => 0 - accountBalance(l, cardI
 
 /**
  * The order card rows are replayed in. Dates have no time of day, so within one date what raises
- * the balance comes before what lowers it, and debt moved in comes before purchases: a card in
- * credit then puts that credit towards the debt, so a purchase can't raise free money.
+ * the balance comes before what lowers it, and debt moved in comes before purchases. That last
+ * part matters only for a card in credit: its credit then goes towards the debt, so a purchase
+ * the same day can't use the credit first and raise free money.
  * Compares only what the rows say, never when they were entered.
  */
 function compareCardRows(a: Txn, b: Txn): number {

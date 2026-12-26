@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest'
+import { summary } from '../../core/src/ledger.js'
+import { suggest } from '../../core/src/suggest.js'
+import type { Account, Job, Ledger } from '../../core/src/types.js'
+import { account, assign, job, jobTxn, ledger, usd } from './build.js'
+
+const TODAY = '2025-12-26'
+
+const spend = (jobId: string | null, dollars: number, date = '2025-12-20') =>
+  jobTxn('checking', jobId, usd(-dollars), { date })
+/** Assigned before this month, so it counts as carried in. */
+const hold = (jobId: string, dollars: number) => ({ ...assign(null, jobId, usd(dollars)), date: '2025-11-15' })
+const cash = (dollars: number): Account => account('checking', 'checking', usd(dollars))
+
+const rent = (over: Partial<Job> = {}) =>
+  job('rent', { name: 'Rent', kind: 'bill', target: usd(200), dueDate: '2026-01-01', repeat: 'monthly', ...over })
+const goal = (id: string, over: Partial<Job> = {}) => job(id, { kind: 'goal', target: usd(400), ...over })
+const debt = (id: string, over: Partial<Job> = {}) => job(id, { kind: 'debt', accountId: id, ...over })
+
+const names = (l: Ledger) => suggest(l, TODAY).map((s) => s.toJobId ?? s.fromJobId)
+const reasons = (l: Ledger, today = TODAY) => suggest(l, today).map((s) => s.reason)
+const withJobs = (dollars: number, ...jobs: Job[]) => ledger({ accounts: [cash(dollars)], jobs })
+
+describe('suggest: free money to give', () => {
+  it('covers overspending first, for free, then the bill due soon', () => {
+    const l = ledger({
+      accounts: [cash(238)],
+      jobs: [rent(), job('dining', { name: 'Dining' })],
+      assignments: [hold('rent', 100)],
+      txns: [spend('dining', 38)],
+    })
+    expect(summary(l).noJobYet).toBe(usd(100))
+    expect(suggest(l, TODAY)).toEqual([
+      { fromJobId: null, toJobId: 'dining', amount: usd(38), freeUsed: 0, reason: 'Dining is overspent by $38' },
+      { fromJobId: null, toJobId: 'rent', amount: usd(100), freeUsed: usd(100), reason: 'Rent is due Jan 1 and is $100 short' },
+    ])
+  })
+
+  it('offers to cover overspending when nothing is free, archived jobs included, largest gap first', () => {
+    const l = ledger({
+      accounts: [cash(60)],
+      jobs: [rent(), job('small'), job('large', { archived: true })],
+      txns: [spend('small', 10), spend('large', 50)],
+    })
+    expect(summary(l).noJobYet).toBe(0)
+    expect(suggest(l, TODAY).map((s) => [s.toJobId, s.amount, s.freeUsed])).toEqual([
+      ['large', usd(50), 0],
+      ['small', usd(10), 0],
+    ])
+  })
+
+  it('goes through the five groups in order', () => {
+    const l = ledger({
+      accounts: [
+        cash(100000),
+        { ...account('low', 'card', usd(-100), usd(100)), apr: 9.5 },
+        { ...account('high', 'card', usd(-100), usd(100)), apr: 24.99 },
+        account('unknown', 'loan', usd(-100)),
+      ],
+      jobs: [
+        goal('big-goal', { target: usd(900) }),
+        goal('small-goal', { target: usd(300) }),
+        debt('unknown'),
+        debt('low'),
+        debt('high'),
+        goal('trip', { dueDate: '2026-04-26' }),
+        rent({ id: 'later-bill', dueDate: '2026-01-20' }),
+        job('food', { target: usd(50) }),
+        job('fuel', { target: usd(80) }),
+        rent({ id: 'due-soon', dueDate: '2026-01-09' }),
+        rent({ id: 'overdue', dueDate: '2025-12-20' }),
+        job('dining'),
+      ],
+      txns: [spend('dining', 5)],
+    })
+    expect(names(l)).toEqual([
+      'dining', 'overdue', 'due-soon', 'fuel', 'food', 'later-bill', 'trip',
+      'high', 'low', 'unknown', 'small-goal', 'big-goal',
+    ])
+  })
+
+  it('breaks ties by name, then id, whatever order jobs are listed in', () => {
+    const jobs = [rent({ id: 'b', name: 'Same' }), rent({ id: 'a', name: 'Same' }), rent({ id: 'z', name: 'Early' })]
+    expect(names(withJobs(1000, ...jobs))).toEqual(['z', 'a', 'b'])
+    expect(names(withJobs(1000, ...jobs.toReversed()))).toEqual(['z', 'a', 'b'])
+  })
+
+  it('offers part of what is needed when money runs out, then stops', () => {
+    const l = withJobs(250, rent(), goal('fund'), goal('other', { target: usd(500) }))
+    expect(suggest(l, TODAY).map((s) => [s.toJobId, s.amount, s.freeUsed])).toEqual([
+      ['rent', usd(200), usd(200)],
+      ['fund', usd(50), usd(50)],
+    ])
+    expect(reasons(withJobs(50, rent()))).toEqual(['Rent is due Jan 1 and is $200 short'])
+  })
+
+  it('an overspent job that is also short appears in both groups, without counting anything twice', () => {
+    const l = ledger({
+      accounts: [cash(1000)],
+      jobs: [job('food', { name: 'Food', target: usd(400) })],
+      txns: [spend('food', 38, '2025-11-20')],
+    })
+    expect(suggest(l, TODAY).map((s) => [s.amount, s.freeUsed, s.reason])).toEqual([
+      [usd(38), 0, 'Food is overspent by $38'],
+      [usd(400), usd(400), 'Food is $400 short this month'],
+    ])
+  })
+
+  it('leaves the 14-day group alone once the bill was paid early', () => {
+    const l = ledger({
+      accounts: [cash(5000)],
+      jobs: [rent({ target: usd(2000) }), job('food', { target: usd(50) })],
+      assignments: [hold('rent', 2000)],
+      txns: [spend('rent', 2000, '2025-12-29')],
+    })
+    expect(suggest(l, '2025-12-30').map((s) => [s.toJobId, s.reason])).toEqual([
+      ['food', 'food is $50 short this month'],
+      ['rent', 'Rent is due Feb 1 and is $2,000 short'],
+    ])
+  })
+
+  it('says why, in plain words', () => {
+    expect(reasons(withJobs(1000, rent()), '2026-01-01')).toEqual(['Rent is due Jan 1 and is $200 short'])
+    expect(reasons(withJobs(1000, rent()), '2026-01-02')).toEqual(['Rent was due Jan 1 and is $200 short'])
+    expect(reasons(withJobs(1000, job('g', { name: 'Groceries', target: usd(340) })))).toEqual([
+      'Groceries is $340 short this month',
+    ])
+    expect(reasons(withJobs(1000, goal('v', { name: 'Vacation', target: usd(1200), dueDate: '2026-04-26' })))).toEqual([
+      'Vacation needs $300 this month to be ready by Apr 26',
+    ])
+    expect(reasons(withJobs(1000, goal('e', { name: 'Emergency fund' })))).toEqual(['Emergency fund is $400 from its target'])
+
+    const visa = (apr: number | null, dollars: number, dueDate: string | null) =>
+      ledger({
+        accounts: [cash(1000), { ...account('visa', 'card', usd(-dollars), usd(dollars)), apr }],
+        jobs: [debt('visa', { name: 'Visa debt', dueDate })],
+      })
+    expect(reasons(visa(24.99, 1200, '2026-04-26'))).toEqual([
+      'Visa debt needs $300 this month to be paid off by Apr 26',
+    ])
+    expect(reasons(visa(24.99, 500, null))).toEqual(['Visa debt has $500 left at 24.99% APR'])
+    expect(reasons(visa(null, 500, null))).toEqual(['Visa debt has $500 left'])
+  })
+})
+
+describe('suggest: more assigned than there is', () => {
+  it('takes back only what is missing, from goals first', () => {
+    const l = ledger({
+      accounts: [cash(350)],
+      jobs: [rent(), goal('vacation', { name: 'Vacation' })],
+      assignments: [hold('rent', 200), hold('vacation', 200)],
+    })
+    expect(suggest(l, TODAY)).toEqual([
+      {
+        fromJobId: 'vacation',
+        toJobId: null,
+        amount: usd(50),
+        freeUsed: 0,
+        reason: "You've assigned $50 more than you have. Vacation can give back $50",
+      },
+    ])
+  })
+
+  it('goes on to debts, spending, then bills with the latest due date first, skipping empty jobs', () => {
+    const jobs = [
+      rent({ id: 'bill-soon' }),
+      rent({ id: 'bill-later', dueDate: '2026-01-20' }),
+      rent({ id: 'bill-undated', dueDate: null }),
+      job('food'),
+      debt('card-debt', { accountId: null }),
+      goal('trip'),
+      goal('empty'),
+      job('dining'),
+    ]
+    const held = ['bill-soon', 'bill-later', 'bill-undated', 'food', 'card-debt', 'trip']
+    const l = ledger({ accounts: [cash(0)], jobs, assignments: held.map((id) => hold(id, 10)), txns: [spend('dining', 5)] })
+    expect(names(l)).toEqual(['trip', 'card-debt', 'food', 'bill-undated', 'bill-later', 'bill-soon'])
+    // Each reason states the whole gap and what that one job can give.
+    expect(new Set(reasons(l).map((r) => r.split('.')[0]))).toEqual(new Set(["You've assigned $65 more than you have"]))
+    expect(reasons(l)[0]).toBe("You've assigned $65 more than you have. trip can give back $10")
+  })
+
+  it('has nothing to offer when no job holds money', () => {
+    expect(suggest(ledger({ accounts: [cash(-20)], jobs: [rent()] }), TODAY)).toEqual([])
+  })
+})

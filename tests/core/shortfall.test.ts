@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest'
+import { nextDue, shortfall } from '../../core/src/shortfall.js'
+import type { Cents, Job, Ledger } from '../../core/src/types.js'
+import { account, assign, job, jobTxn, ledger, usd } from './build.js'
+
+const TODAY = '2025-12-26'
+
+const put = (jobId: string, dollars: number, date: string) => ({ ...assign(null, jobId, usd(dollars)), date })
+const pay = (jobId: string, dollars: number, date: string) => jobTxn('checking', jobId, usd(-dollars), { date })
+const cash = account('checking', 'checking', usd(10000))
+
+/** A ledger holding one job, and that job. */
+function only(j: Job, over: Partial<Ledger> = {}): [Job, Ledger] {
+  return [j, ledger({ accounts: [cash], jobs: [j], ...over })]
+}
+
+const rent = (over: Partial<Job> = {}) =>
+  job('rent', { kind: 'bill', target: usd(2000), dueDate: '2026-01-01', repeat: 'monthly', ...over })
+
+describe('nextDue', () => {
+  const dueAfter = (j: Job, ...payments: [dollars: number, date: string][]) =>
+    nextDue(...only(j, { txns: payments.map(([dollars, date]) => pay(j.id, dollars, date)) }), '2025-12-30')
+
+  it('stays on the first due date until it is paid, even when overdue', () => {
+    expect(dueAfter(rent())).toBe('2026-01-01')
+    expect(nextDue(...only(rent()), '2026-03-15')).toBe('2026-01-01')
+  })
+
+  it('moves on when paid early', () => {
+    expect(dueAfter(rent(), [2000, '2025-12-29'])).toBe('2026-02-01')
+  })
+
+  it('moves one cycle only when paid late', () => {
+    expect(dueAfter(rent(), [2000, '2026-01-03'])).toBe('2026-02-01')
+  })
+
+  it('counts 90% as paid, and a cent less as unpaid', () => {
+    expect(dueAfter(rent(), [1800, '2025-12-29'])).toBe('2026-02-01')
+    expect(dueAfter(rent(), [1799.99, '2025-12-29'])).toBe('2026-01-01')
+  })
+
+  it('adds up part payments, starting again at zero for the next due date', () => {
+    expect(dueAfter(rent(), [1000, '2025-12-20'], [1000, '2025-12-29'])).toBe('2026-02-01')
+    expect(dueAfter(rent(), [1900, '2025-12-29'], [1700, '2026-01-20'])).toBe('2026-02-01')
+    expect(dueAfter(rent(), [2000, '2026-02-01'], [2000, '2025-12-29'])).toBe('2026-03-01')
+  })
+
+  it('ignores payments from an earlier cycle, history, refunds and other jobs', () => {
+    expect(dueAfter(rent(), [2000, '2025-12-01'])).toBe('2026-01-01')
+    expect(dueAfter(rent(), [2000, '2025-12-02'])).toBe('2026-02-01')
+    const txns = [
+      { ...pay('rent', 2000, '2025-12-29'), counted: false },
+      pay('rent', -2000, '2025-12-29'),
+      pay('other', 2000, '2025-12-29'),
+    ]
+    expect(nextDue(...only(rent(), { txns }), TODAY)).toBe('2026-01-01')
+  })
+
+  it('gives the same answer whatever order one day of payments is listed in', () => {
+    const sameDay: [number, string][] = [[200, '2025-12-29'], [1800, '2025-12-29']]
+    const later: [number, string] = [1600, '2026-01-20']
+    expect(dueAfter(rent(), ...sameDay, later)).toBe('2026-03-01')
+    expect(dueAfter(rent(), ...sameDay.toReversed(), later)).toBe('2026-03-01')
+  })
+
+  it('a due day of 31 falls on the last day of short months, then returns', () => {
+    const j = rent({ dueDate: '2026-01-31' })
+    expect(dueAfter(j, [2000, '2026-01-31'])).toBe('2026-02-28')
+    expect(dueAfter(j, [2000, '2026-01-31'], [2000, '2026-02-28'])).toBe('2026-03-31')
+    expect(dueAfter(rent({ dueDate: '2028-01-31' }), [2000, '2028-01-31'])).toBe('2028-02-29')
+  })
+
+  it.each([
+    ['weekly', '2026-01-08'],
+    ['biweekly', '2026-01-15'],
+    ['monthly', '2026-02-01'],
+    ['quarterly', '2026-04-01'],
+    ['yearly', '2027-01-01'],
+  ] as const)('steps a %s bill to %s', (repeat, next) => {
+    expect(dueAfter(rent({ repeat }), [2000, '2026-01-01'])).toBe(next)
+  })
+
+  it('a one-off counts every payment and ends when settled', () => {
+    const j = rent({ repeat: null })
+    expect(dueAfter(j, [1000, '2025-06-01'])).toBe('2026-01-01')
+    expect(dueAfter(j, [1000, '2025-06-01'], [1000, '2025-12-01'])).toBeNull()
+  })
+
+  it('is the date itself for goals and debts, and null where there is none', () => {
+    expect(nextDue(...only(job('trip', { kind: 'goal', dueDate: '2026-04-26' })), TODAY)).toBe('2026-04-26')
+    expect(nextDue(...only(job('debt', { kind: 'debt', dueDate: '2026-04-26' })), TODAY)).toBe('2026-04-26')
+    expect(nextDue(...only(rent({ dueDate: null })), TODAY)).toBeNull()
+    expect(nextDue(...only(job('food', { dueDate: '2026-04-26' })), TODAY)).toBeNull()
+  })
+})
+
+describe('shortfall', () => {
+  const short = (j: Job, over: Partial<Ledger> = {}, today = TODAY): Cents => shortfall(...only(j, over), today)
+
+  it('is zero for an archived job, or one with no amount', () => {
+    expect(short(rent({ archived: true }))).toBe(0)
+    expect(short(rent({ target: null }))).toBe(0)
+    expect(short(job('food'))).toBe(0)
+    expect(short(job('trip', { kind: 'goal' }))).toBe(0)
+    expect(short(job('debt', { kind: 'debt' }))).toBe(0)
+  })
+
+  it('a bill needs what its job does not hold yet', () => {
+    expect(short(rent())).toBe(usd(2000))
+    expect(short(rent(), { assignments: [put('rent', 1800, '2025-12-02')] })).toBe(usd(200))
+    expect(short(rent(), { assignments: [put('rent', 2500, '2025-12-02')] })).toBe(0)
+    expect(short(rent(), { txns: [pay('rent', 50, '2025-11-01')] })).toBe(usd(2000))
+  })
+
+  it('a settled one-off bill needs nothing', () => {
+    expect(short(rent({ repeat: null }), { txns: [pay('rent', 2000, '2025-12-20')] })).toBe(0)
+  })
+
+  it('a yearly bill is spread until it is 14 days away, then needed in full', () => {
+    const insurance = rent({ target: usd(1200), dueDate: '2026-04-26', repeat: 'yearly' })
+    expect(short(insurance)).toBe(usd(300))
+    expect(short(insurance, {}, '2026-04-11')).toBe(usd(1200))
+    expect(short({ ...insurance, dueDate: '2026-05-01' }, {}, '2026-04-16')).toBe(usd(1200))
+    expect(short({ ...insurance, dueDate: '2026-06-15' }, {}, '2026-04-16')).toBe(usd(600))
+    expect(short({ ...insurance, dueDate: '2026-06-15' }, {}, '2026-06-01')).toBe(usd(1200))
+    expect(short(insurance, {}, '2026-05-10')).toBe(usd(1200))
+  })
+
+  describe('spending with a monthly target', () => {
+    const groceries = job('groceries', { target: usd(400) })
+
+    it('is not refilled in the month it was filled and spent', () => {
+      const filled = { assignments: [put('groceries', 400, '2025-12-01')], txns: [pay('groceries', 400, '2025-12-20')] }
+      expect(short(groceries, filled)).toBe(0)
+      expect(short(groceries, filled, '2026-01-01')).toBe(usd(400))
+    })
+
+    it('counts what was carried in', () => {
+      expect(short(groceries, { assignments: [put('groceries', 60, '2025-11-30')] })).toBe(usd(340))
+    })
+
+    it("needs last month's overspending covered on top", () => {
+      const overspent = { txns: [pay('groceries', 38, '2025-11-30')] }
+      expect(short(groceries, overspent)).toBe(usd(438))
+      expect(short(groceries, { ...overspent, assignments: [put('groceries', 38, '2025-12-01')] })).toBe(usd(400))
+    })
+
+    it('counts money moved out again this month', () => {
+      const back = { ...assign('groceries', null, usd(100)), date: '2025-12-10' }
+      expect(short(groceries, { assignments: [put('groceries', 400, '2025-12-01'), back] })).toBe(usd(100))
+    })
+  })
+
+  describe('goals', () => {
+    const trip = job('trip', { kind: 'goal', target: usd(1200), dueDate: '2026-04-26' })
+
+    it('with a date: an even share each month, less what was assigned this month', () => {
+      expect(short(trip)).toBe(usd(300))
+      expect(short(trip, { assignments: [put('trip', 100, '2025-12-05')] })).toBe(usd(200))
+      expect(short(trip, { assignments: [put('trip', 300, '2025-12-05')] })).toBe(0)
+      expect(short(trip, { assignments: [put('trip', 300, '2025-12-05')] }, '2026-01-05')).toBe(usd(300))
+    })
+
+    it('rounds the share up to a whole cent, and never asks for more than is left', () => {
+      const three = { ...trip, target: usd(100), dueDate: '2026-03-01' }
+      expect(short(three)).toBe(3334)
+      // The share alone would be (1200 - 1190) / 4 + 50 = 52.50.
+      const pulled = { ...assign('trip', null, usd(50)), date: '2025-12-10' }
+      expect(short(trip, { assignments: [put('trip', 1190, '2025-11-01'), pulled] })).toBe(5250)
+      // Ahead of target when the month began, then 60 taken out: only the last 10 is missing.
+      const taken = { ...assign('trip', null, usd(60)), date: '2025-12-10' }
+      expect(short(trip, { assignments: [put('trip', 1250, '2025-11-01'), taken] })).toBe(usd(10))
+    })
+
+    it('needs everything left in the last month or once the date has passed', () => {
+      expect(short(trip, {}, '2026-04-02')).toBe(usd(1200))
+      expect(short(trip, {}, '2026-06-02')).toBe(usd(1200))
+    })
+
+    it('without a date: everything left', () => {
+      const fund = { ...trip, dueDate: null }
+      expect(short(fund, { assignments: [put('trip', 800, '2025-11-01')] })).toBe(usd(400))
+      expect(short(fund, { assignments: [put('trip', 1300, '2025-11-01')] })).toBe(0)
+    })
+  })
+
+  describe('debts', () => {
+    const visa = account('visa', 'card', usd(-1500), usd(1200))
+    const loan = account('loan', 'loan', usd(-900))
+    const debt = job('debt', { kind: 'debt', accountId: 'visa', target: usd(1) })
+    const accounts = [cash, visa, loan]
+
+    it('without a date: the carried debt of a card, or what is owed on a loan', () => {
+      expect(short(debt, { accounts })).toBe(usd(1200))
+      expect(short(debt, { accounts, assignments: [put('debt', 200, '2025-12-05')] })).toBe(usd(1000))
+      expect(short({ ...debt, accountId: 'loan', target: null }, { accounts })).toBe(usd(900))
+      expect(short(debt, { accounts: [cash, account('visa', 'card', usd(50))] })).toBe(0)
+      expect(short({ ...debt, accountId: 'loan' }, { accounts: [cash, account('loan', 'loan', usd(50))] })).toBe(0)
+    })
+
+    it('with a date: spread over the months left', () => {
+      expect(short({ ...debt, dueDate: '2026-04-26' }, { accounts })).toBe(usd(300))
+    })
+  })
+})
