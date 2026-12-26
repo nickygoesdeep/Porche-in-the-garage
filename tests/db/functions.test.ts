@@ -221,6 +221,12 @@ describe('importTxns', () => {
     expect(saved[0]!.csv_map).toEqual(map)
   })
 
+  it('takes a row of zero from a merchant with a rule', async () => {
+    await mine((sql) => insert(sql, 'merchant_rules', { merchant: 'Corner Cafe', job_id: w.dining }))
+    const zero = { ...file(COFFEE)[0]!, amount: 0 }
+    expect(await importTxns(me, w.checking, [zero], map)).toMatchObject({ added: 1 })
+  })
+
   it('adds nothing when it fails midway', async () => {
     const rows = file(COFFEE, '01/06/2026,BOOKS,-9.00')
     await fails(importTxns(me, w.checking, [...rows, { ...rows[0]!, fingerprint: 'x', date: '2026-02-30' }], map), 'invalid')
