@@ -135,7 +135,11 @@ Steps with nothing to do are skipped. Progress is saved, so a user can leave and
 | Limit | "Dining under $80" | Spending from that job |
 | Own words | "Call about the insurance" | The user says yes or no |
 
-**Dates [Call].** A promise runs from the day it's made for seven days, or until the day before the next check-in if that comes sooner. Someone back after three weeks away is judged on that one week only.
+**Dates [Call].** A promise runs from the day it's made for seven days, or until the day before the next check-in if that comes sooner. Someone back after three weeks away is judged on that one week only. For debt payments the review day itself also counts, up to seven days after the promise, because payments often post late.
+
+A pay-debt promise is also kept if the user paid the full amount the app told them to pay, even if new purchases used part of it, or if the debt is now fully paid off.
+
+**The user has the last word [Call].** The app can't see a payment still in transit, or tell whether a purchase came before or after the promise that day. When it works out "missed", the user can answer "I did keep it". The result is then `kept`, marked as the user's answer, and the app's number is still shown.
 
 If a card has unpaid new charges, a pay-debt promise says so up front: "$150 off the old balance means paying $350, because $200 is this month's purchases."
 
