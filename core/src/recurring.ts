@@ -1,8 +1,10 @@
-import { daysBetween } from './dates.js'
+import { addDays, daysBetween } from './dates.js'
 import { dueDateAfter } from './shortfall.js'
 import type { Cents, Repeat, Txn } from './types.js'
 
 const MIN_CHARGES = 3
+/** How late the next charge can be before we take it that they stopped. */
+const LATE_DAYS = 10
 
 /** The days that may pass between two charges. */
 const GAPS: [repeat: Repeat, min: number, max: number][] = [
@@ -30,8 +32,11 @@ function steadyRepeat(dates: string[]): Repeat | null {
   return GAPS.find(([, min, max]) => gaps.every((gap) => gap >= min && gap <= max))?.[0] ?? null
 }
 
-/** Charges that look like a bill, by merchant then amount. `nextDate` may have passed if they stopped. */
-export function findRepeats(txns: Txn[]): { merchant: string; amount: Cents; repeat: Repeat; nextDate: string }[] {
+/** Charges that look like a bill still being paid, by merchant then amount. `nextDate` can be a few days ago. */
+export function findRepeats(
+  txns: Txn[],
+  today: string,
+): { merchant: string; amount: Cents; repeat: Repeat; nextDate: string }[] {
   const charges = txns.filter((t) => t.amount < 0 && t.transferId === null && t.merchant.trim() !== '')
   const merchants = new Map<string, Txn[]>()
   for (const charge of charges) {
@@ -49,4 +54,5 @@ export function findRepeats(txns: Txn[]): { merchant: string; amount: Cents; rep
       if (!repeat) return []
       return [{ merchant: latest.merchant, amount: -latest.amount, repeat, nextDate: dueDateAfter(latest.date, repeat, 1) }]
     })
+    .filter(({ nextDate }) => nextDate >= addDays(today, -LATE_DAYS))
 }

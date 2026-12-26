@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { findRepeats } from '../../core/src/recurring.js'
+import { findRepeats as findRepeatsAsOf } from '../../core/src/recurring.js'
 import type { Txn } from '../../core/src/types.js'
 import { txn } from './build.js'
+
+/** On the day of the last charge, so nothing is stale. */
+const findRepeats = (txns: Txn[]) => findRepeatsAsOf(txns, txns.map((t) => t.date).toSorted().at(-1)!)
 
 const charges = (merchant: string, ...list: [date: string, cents: number][]): Txn[] =>
   list.map(([date, cents]) => txn('checking', -cents, { merchant, date }))
@@ -55,5 +58,11 @@ describe('findRepeats', () => {
     expect(findRepeats(rows.map((t) => ({ ...t, amount: -t.amount })))).toEqual([])
     expect(findRepeats(rows.map((t) => ({ ...t, transferId: 'x' })))).toEqual([])
     expect(findRepeats(rows.map((t) => ({ ...t, merchant: '' })))).toEqual([])
+  })
+
+  it('leaves out a bill that should have come more than 10 days ago', () => {
+    const rows = same('Cedar Gym', 5000, '2026-01-15', '2026-02-15', '2026-03-15')
+    expect(findRepeatsAsOf(rows, '2026-04-25')).toMatchObject([{ nextDate: '2026-04-15' }])
+    expect(findRepeatsAsOf(rows, '2026-04-26')).toEqual([])
   })
 })

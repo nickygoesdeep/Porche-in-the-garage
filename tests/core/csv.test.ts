@@ -1,16 +1,20 @@
 import { readFileSync } from 'node:fs'
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { type CsvMap, guessDateFormat, guessMap, parseAmount, parseCsv, readHeaders } from '../../core/src/csv.js'
+import { type CsvMap, guessDateFormat, guessFromFile, guessMap, parseAmount, parseCsv, readHeaders } from '../../core/src/csv.js'
 import { withoutExisting } from '../../core/src/dedupe.js'
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}.csv`, import.meta.url), 'utf8')
 
 const SIGNED: CsvMap = { date: 'Date', description: 'Description', amount: 'Amount', dateFormat: 'MDY', flipSign: false }
+const TYPED: CsvMap = { ...SIGNED, type: 'Type' }
+const NO_AMOUNT = 'no amount, so nothing to import'
 const COLUMNS: CsvMap = { date: 'Date', description: 'Description', debit: 'Debit', credit: 'Credit', dateFormat: 'MDY', flipSign: false }
 
 const signed = (lines: string[], over: Partial<CsvMap> = {}) =>
   parseCsv(['Date,Description,Amount', ...lines].join('\n'), { ...SIGNED, ...over }, 'checking')
+const typed = (lines: string[], over: Partial<CsvMap> = {}) =>
+  parseCsv(['Date,Description,Amount,Type', ...lines].join('\n'), { ...TYPED, ...over }, 'checking')
 const columns = (...lines: string[]) => parseCsv(['Date,Description,Debit,Credit', ...lines].join('\n'), COLUMNS, 'checking')
 const summary = ({ rows }: ReturnType<typeof parseCsv>) => rows.map((r) => [r.date, r.amount, r.merchant])
 
@@ -77,6 +81,47 @@ describe('guessDateFormat', () => {
   })
 })
 
+describe('guessFromFile', () => {
+  const file = (header: string, ...lines: string[]) => guessFromFile([header, ...lines].join('\n'))
+  const typeOf = (...rows: [type: string, amount: string][]) =>
+    file('Date,Description,Type,Amount', ...rows.map(([type, amount]) => `01/02/2026,Shop,${type},${amount}`)).type
+
+  it.each([
+    ['type-column', { date: 'Date', description: 'Description', amount: 'Amount', type: 'Transaction Type', dateFormat: 'MDY' }],
+    ['summary-above', { date: 'Date', description: 'Description', amount: 'Amount', dateFormat: 'MDY' }],
+    ['semicolon-bom', { date: 'Posted Date', description: 'Payee', amount: 'Amount', dateFormat: 'DMY' }],
+    ['tab-withdrawals', { date: 'Date', description: 'Merchant', debit: 'Withdrawals', credit: 'Deposits', dateFormat: 'YMD' }],
+    ['card-positive', { date: 'Transaction Date', description: 'Description', amount: 'Amount', dateFormat: 'YMD' }],
+  ])('%s', (name, expected) => {
+    expect(guessFromFile(fixture(name))).toEqual(expected)
+  })
+
+  it('picks a type column only when every value says debit or credit and no amount is negative', () => {
+    expect(typeOf(['DR', '1.00'], ['', '2.00'], [' credit ', '3.00'])).toBe('Type')
+    expect(typeOf(['Debit', '1.00'], ['ACH', '2.00'])).toBeUndefined()
+    expect(typeOf(['Sale', '1.00'])).toBeUndefined()
+    expect(typeOf(['', '1.00'])).toBeUndefined()
+    expect(typeOf(['Debit', '-1.00'], ['Credit', '2.00'])).toBeUndefined()
+    expect(typeOf(['Debit', '(1.00)'], ['Credit', '2.00'])).toBeUndefined()
+  })
+
+  it('never picks a type from a mapped column, or beside debit and credit columns', () => {
+    expect(file('Date,Description,Amount', '01/02/2026,Deposit,1.00').type).toBeUndefined()
+    expect(file('Date,Description,Debit,Credit,Type', '01/02/2026,Shop,1.00,,Debit').type).toBeUndefined()
+  })
+
+  it('looks at 50 rows', () => {
+    const debits = Array.from({ length: 50 }, (): [string, string] => ['Debit', '1.00'])
+    expect(typeOf(...debits, ['ACH', '1.00'])).toBe('Type')
+    expect(typeOf(...debits.slice(1), ['ACH', '1.00'])).toBeUndefined()
+  })
+
+  it('leaves out what it cannot find', () => {
+    expect(guessFromFile('')).toEqual({})
+    expect(file('When,What', '1,2')).toEqual({})
+  })
+})
+
 describe('readHeaders', () => {
   it('skips summary lines above the header', () => {
     expect(readHeaders(fixture('summary-above'))).toEqual(['Date', 'Description', 'Amount', 'Running Bal.'])
@@ -135,9 +180,21 @@ describe('parseCsv: bank files', () => {
     ])
   })
 
+  it('an unsigned amount with a debit or credit column', () => {
+    const text = fixture('type-column')
+    const result = parseCsv(text, { ...(guessFromFile(text) as CsvMap), flipSign: false }, 'a')
+    expect(result.errors).toEqual([])
+    expect(summary(result)).toEqual([
+      ['2026-01-02', -4500, 'Nimbus Mobile'],
+      ['2026-01-05', 198000, 'Riverbend Payroll'],
+      ['2026-01-14', -620, 'Juniper Bakery'],
+      ['2026-01-16', 620, 'Juniper Bakery Refund'],
+    ])
+  })
+
   it('summary lines above the header', () => {
     const result = read('summary-above', 'MDY')
-    expect(result.errors).toEqual([{ line: 8, reason: 'amount is missing' }])
+    expect(result.errors).toEqual([{ line: 8, reason: NO_AMOUNT }])
     expect(summary(result)).toEqual([
       ['2026-01-12', -1750, 'Paper Lantern Books'],
       ['2026-01-15', 50000, 'Payment From Rowan Pell'],
@@ -211,7 +268,7 @@ describe('parseCsv: rows it cannot read', () => {
   it('names what is wrong with an amount', () => {
     const { rows, errors } = signed(['01/02/2026,Shop,', '01/02/2026,Shop,0.00', '01/02/2026,Shop,"1,20"', '01/02/2026,Shop'])
     expect(rows).toEqual([])
-    expect(errors.map((e) => e.reason)).toEqual(['amount is missing', 'amount is zero', "amount can't be read", 'amount is missing'])
+    expect(errors.map((e) => e.reason)).toEqual([NO_AMOUNT, 'amount is zero', "amount can't be read", NO_AMOUNT])
   })
 
   it('takes direction from the debit and credit columns, not the sign', () => {
@@ -226,7 +283,7 @@ describe('parseCsv: rows it cannot read', () => {
     const { rows, errors } = columns('01/02/2026,Shop,5.00,5.00', '01/02/2026,Shop,,', '01/02/2026,Shop,0.00,0.00', '01/02/2026,Shop,5.00,n/a')
     expect(rows).toEqual([])
     expect(errors.map((e) => e.reason)).toEqual([
-      'debit and credit are both filled', 'amount is missing', 'amount is missing', "amount can't be read",
+      'debit and credit are both filled', NO_AMOUNT, NO_AMOUNT, "amount can't be read",
     ])
   })
 
@@ -236,10 +293,60 @@ describe('parseCsv: rows it cannot read', () => {
     expect(parseCsv(text, { ...COLUMNS, flipSign: true }, 'checking').rows[0]!.amount).toBe(-500)
   })
 
-  it('refuses a row with more cells than the header, where an unquoted comma has shifted the amount', () => {
-    const { rows, errors } = signed(['01/02/2026,Shop,-1,204.00', '01/03/2026,Shop,-2.00,,'])
+  it('refuses a row with more cells than the header', () => {
+    const { rows, errors } = signed(['01/02/2026,Shop, Inc,-1.00', '01/03/2026,Shop,-2.00,,', '01/04/2026,Shop,-3.00,oops'])
     expect(rows.map((r) => r.amount)).toEqual([-200])
-    expect(errors).toEqual([{ line: 2, reason: 'more cells than the header' }])
+    expect(errors).toEqual([2, 4].map((line) => ({ line, reason: 'more cells than the header' })))
+  })
+
+  it.each([
+    ['past the last column', 'Date,Description,Amount', '01/02/2026,Shop,-1,204.00'],
+    ['under a spare column at the end', 'Date,Description,Amount,', '01/02/2026,Shop,$1,204'],
+    ['under a spare column in the middle', 'Date,Amount,,Description', '01/02/2026,-$12,204.00,Shop'],
+    ['from a credit column', 'Date,Description,Debit,Credit,', '01/02/2026,Shop,,1,204.00'],
+    ['over a million', 'Date,Description,Amount', '01/02/2026,Shop,1,204,500.00'],
+  ])('reports an amount split by its own comma: %s', (_name, head, row) => {
+    const map = head.includes('Debit') ? COLUMNS : SIGNED
+    expect(parseCsv(`${head}\n${row}`, map, 'checking')).toEqual({
+      rows: [],
+      errors: [{ line: 2, reason: 'amount may be split by a comma' }],
+    })
+  })
+
+  it.each([
+    ['a named column after it', 'Date,Description,Amount,Balance', '01/02/2026,Shop,-20,204.00', -2000],
+    ['a blank spare column', 'Date,Description,Amount,', '01/02/2026,Shop,-20,', -2000],
+    ['cents of its own', 'Date,Amount,,Description', '01/02/2026,-20.00,204,Shop', -2000],
+    ['something else in the spare column', 'Date,Amount,,Description', '01/02/2026,-20,1204,Shop', -2000],
+  ])('still reads a whole-dollar amount with %s', (_name, head, row, amount) => {
+    const { rows, errors } = parseCsv(`${head}\n${row}`, SIGNED, 'checking')
+    expect(errors).toEqual([])
+    expect(rows.map((r) => r.amount)).toEqual([amount])
+  })
+
+  it('takes direction from the type column, not the sign or flipSign', () => {
+    const out = ['Debit', ' DR ', 'd', 'WITHDRAWAL'].map((t) => `01/02/2026,Shop,5.00,${t}`)
+    const into = ['Credit', 'cr', 'C', 'deposit'].map((t) => `01/02/2026,Shop,-5.00,${t}`)
+    for (const flipSign of [false, true]) {
+      const { rows, errors } = typed([...out, '01/02/2026,Shop,-5.00,debit', ...into, '01/02/2026,Shop,5.00,credit'], { flipSign })
+      expect(errors).toEqual([])
+      expect(rows.map((r) => r.amount)).toEqual([...Array(5).fill(-500), ...Array(5).fill(500)])
+    }
+  })
+
+  it('refuses a type it does not know, or one the amount contradicts', () => {
+    const { rows, errors } = typed([
+      '01/02/2026,Shop,5.00,ACH', '01/02/2026,Shop,5.00,', '01/02/2026,Shop,5.00 CR,Debit', '01/02/2026,Shop,5.00dr,Credit',
+      '01/02/2026,Shop,5.00 DR,Debit', '01/02/2026,Shop,5.00 CR,Credit', '01/02/2026,Shop,,Debit',
+    ])
+    expect(rows.map((r) => r.amount)).toEqual([-500, 500])
+    expect(errors).toEqual([
+      { line: 2, reason: 'type is not debit or credit' },
+      { line: 3, reason: 'type is not debit or credit' },
+      { line: 4, reason: 'amount and type disagree' },
+      { line: 5, reason: 'amount and type disagree' },
+      { line: 8, reason: NO_AMOUNT },
+    ])
   })
 
   it('loses only the bad row to a stray quote', () => {
@@ -266,6 +373,7 @@ describe('parseCsv: rows it cannot read', () => {
 
   it.each([
     ['a column is not in the file', 'Date,Description,Total\n01/02/2026,Shop,-1.00', SIGNED],
+    ['the type column is not in the file', 'Date,Description,Amount\n01/02/2026,Shop,-1.00', TYPED],
     ['the file is empty', '', SIGNED],
     ['no amount column is chosen', 'Date,Description\n01/02/2026,Shop', { ...SIGNED, amount: undefined }],
     ['amount and debit are both chosen', 'Date,Description,Amount,Debit\n01/02/2026,Shop,1,1', { ...SIGNED, debit: 'Debit' }],
@@ -295,7 +403,7 @@ describe('parseCsv: any file', () => {
       fc.string({ maxLength: 12 }),
     ),
   })
-  const bad = fc.constantFrom('99/99/2026,Shop,-1.00', '01/02/2026,Shop,x', '01/02/2026,"Shop,-1.00', 'Total', '01/02/2026,Shop,0,,9')
+  const bad = fc.constantFrom('99/99/2026,Shop,-1.00', '01/02/2026,Shop,x', '01/02/2026,"Shop,-1.00', 'Total', '01/02/2026,Shop,0,,9', '01/02/2026,Shop,1.00,ACH')
   const line = fc.oneof(
     { weight: 6, arbitrary: good },
     { weight: 2, arbitrary: bad.map((text) => ({ kind: 'bad' as const, text })) },
@@ -303,23 +411,26 @@ describe('parseCsv: any file', () => {
   )
 
   /** Commas only: the bad lines above are written that way. */
-  const write = (l: typeof line extends fc.Arbitrary<infer T> ? T : never) =>
-    l.kind === 'good'
-      ? `01/${two(l.day)}/2026,"${l.text.replaceAll('"', '""')}",${(l.cents / 100).toFixed(2)}`
-      : l.text
+  const write = (l: typeof line extends fc.Arbitrary<infer T> ? T : never, hasType: boolean) => {
+    if (l.kind !== 'good') return l.text
+    const start = `01/${two(l.day)}/2026,"${l.text.replaceAll('"', '""')}"`
+    const dollars = (cents: number) => (cents / 100).toFixed(2)
+    return hasType ? `${start},${dollars(Math.abs(l.cents))},${l.cents < 0 ? 'Debit' : 'Credit'}` : `${start},${dollars(l.cents)}`
+  }
 
   it('accounts for every row, and importing it again adds nothing', () => {
     fc.assert(
-      fc.property(fc.array(line, { maxLength: 25 }), fc.constantFrom('\n', '\r\n'), (lines, eol) => {
-        const text = ['Date,Description,Amount', ...lines.map(write)].join('\n').replace(/\r\n?|\n/g, eol)
-        const { rows, errors } = parseCsv(text, SIGNED, 'checking')
+      fc.property(fc.array(line, { maxLength: 25 }), fc.constantFrom('\n', '\r\n'), fc.boolean(), (lines, eol, hasType) => {
+        const map = hasType ? TYPED : SIGNED
+        const text = [`Date,Description,Amount${hasType ? ',Type' : ''}`, ...lines.map((l) => write(l, hasType))].join('\n').replace(/\r\n?|\n/g, eol)
+        const { rows, errors } = parseCsv(text, map, 'checking')
 
         expect(rows.map((r) => r.amount)).toEqual(lines.flatMap((l) => (l.kind === 'good' ? [l.cents] : [])))
         expect(errors).toHaveLength(lines.filter((l) => l.kind === 'bad').length)
 
         const seen = new Set(rows.map((r) => r.fingerprint))
         expect(seen.size).toBe(rows.length)
-        expect(withoutExisting(parseCsv(text, SIGNED, 'checking').rows, seen)).toEqual([])
+        expect(withoutExisting(parseCsv(text, map, 'checking').rows, seen)).toEqual([])
       }),
       RUNS,
     )
@@ -329,7 +440,7 @@ describe('parseCsv: any file', () => {
     fc.assert(
       fc.property(fc.string({ unit: fc.constantFrom('"', ',', '\n', '\r', '7', '/', '.', 'z'), maxLength: 60 }), (body) => {
         const { errors } = parseCsv(`Date,Description,Amount\n${body}`, SIGNED, 'checking')
-        const reasons = ["date can't be read", "amount can't be read", 'amount is missing', 'more cells than the header', "quotes don't match"]
+        const reasons = ["date can't be read", "amount can't be read", NO_AMOUNT, 'more cells than the header', 'amount may be split by a comma', "quotes don't match"]
         for (const { reason } of errors) expect(reasons).toContain(reason)
       }),
       RUNS,

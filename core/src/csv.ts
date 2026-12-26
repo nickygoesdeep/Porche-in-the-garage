@@ -5,7 +5,9 @@ import type { Cents } from './types.js'
 
 /**
  * Which column holds what. Map either `amount`, or `debit` and/or `credit`, never both.
- * `flipSign` is for a single amount column where purchases are positive.
+ * `type` goes with `amount`: the column that says debit or credit, which then decides the direction
+ * whatever the amount's sign. `flipSign` is for an amount column where purchases are positive, and
+ * does nothing when `type` is mapped.
  */
 export interface CsvMap {
   date: string
@@ -13,6 +15,7 @@ export interface CsvMap {
   amount?: string
   debit?: string
   credit?: string
+  type?: string
   dateFormat: 'MDY' | 'DMY' | 'YMD'
   flipSign: boolean
 }
@@ -147,18 +150,63 @@ function findRow(lines: string[], delimiter: string, matches: (row: Row) => bool
   return null
 }
 
-/** The column names: the first row that looks like a header, or else the first row that isn't empty. */
-export function readHeaders(text: string): string[] {
-  const lines = toLines(text)
+const filled = (row: Row): number => row.cells.filter((c) => c !== '').length
+
+/** The first row that looks like a header, or else the first row that isn't empty. */
+function guessHeader(lines: string[]): { row: Row; delimiter: string } | null {
   const looksRight = ({ cells }: Row) => {
     const { date, ...others } = guessMap(cells)
     return date !== undefined && Object.keys(others).length > 0
   }
   const firstOf = (matches: (row: Row) => boolean) =>
-    DELIMITERS.map((d) => findRow(lines, d, matches)?.cells.filter((c) => c !== '') ?? [])
-      .reduce((best, cells) => (cells.length > best.length ? cells : best))
-  const header = firstOf(looksRight)
-  return header.length > 0 ? header : firstOf((row) => !isBlank(row))
+    DELIMITERS.flatMap((delimiter) => {
+      const row = findRow(lines, delimiter, matches)
+      return row ? [{ row, delimiter }] : []
+    }).toSorted((a, b) => filled(b.row) - filled(a.row))[0] ?? null
+  return firstOf(looksRight) ?? firstOf((row) => !isBlank(row))
+}
+
+export const readHeaders = (text: string): string[] =>
+  guessHeader(toLines(text))?.row.cells.filter((c) => c !== '') ?? []
+
+/** True for money out, false for money in, null when the word is neither. */
+function isDebit(type: string): boolean | null {
+  const word = type.toLowerCase()
+  if (['debit', 'dr', 'd', 'withdrawal'].includes(word)) return true
+  return ['credit', 'cr', 'c', 'deposit'].includes(word) ? false : null
+}
+
+const SAMPLE_ROWS = 50
+
+/**
+ * The columns and date format, judged from the names and the first rows. It picks a type column only
+ * when all its values say debit or credit and no amount is negative: a signed amount needs no help.
+ */
+export function guessFromFile(text: string): Partial<CsvMap> {
+  const lines = toLines(text)
+  const headers = readHeaders(text)
+  const map = guessMap(headers)
+  const header = guessHeader(lines)
+  if (!header) return map
+
+  const rows: string[][] = []
+  for (let at = header.row.end; at < lines.length && rows.length < SAMPLE_ROWS; ) {
+    const row = readRow(lines, at, header.delimiter)
+    if (!row.broken && !isBlank(row)) rows.push(row.cells)
+    at = row.end
+  }
+  const valuesOf = (name: string) => rows.map((cells) => cells[header.row.cells.indexOf(name)] ?? '').filter((v) => v !== '')
+
+  const { date, description, amount } = map
+  const signed = amount === undefined || valuesOf(amount).some((v) => (parseAmount(v) ?? 0) < 0)
+  const type = headers
+    .filter((name) => !signed && ![date, description, amount].includes(name))
+    .find((name) => valuesOf(name).length > 0 && valuesOf(name).every((v) => isDebit(v) !== null))
+  return {
+    ...map,
+    ...(type !== undefined && { type }),
+    ...(date !== undefined && { dateFormat: guessDateFormat(valuesOf(date)) }),
+  }
 }
 
 interface Columns {
@@ -167,6 +215,7 @@ interface Columns {
   amount: number
   debit: number
   credit: number
+  type: number
 }
 
 interface Header {
@@ -178,8 +227,9 @@ interface Header {
 /** The first row that has every mapped column, or null. */
 function findHeader(lines: string[], map: CsvMap): Header | null {
   if ((map.amount === undefined) === (map.debit === undefined && map.credit === undefined)) return null
-  const { date, description, amount, debit, credit } = map
-  const wanted = Object.entries({ date, description, amount, debit, credit })
+  if (map.type !== undefined && map.amount === undefined) return null
+  const { date, description, amount, debit, credit, type } = map
+  const wanted = Object.entries({ date, description, amount, debit, credit, type })
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
   for (const delimiter of DELIMITERS) {
     const place = ({ cells }: Row, name: string | undefined) =>
@@ -193,20 +243,38 @@ function findHeader(lines: string[], map: CsvMap): Header | null {
   return null
 }
 
+const NO_AMOUNT = 'no amount, so nothing to import'
+
+/** An unquoted "1,204.00" becomes a 1 and a 204.00, the second under no column name. */
+function isSplit(cells: string[], headers: string[], index: number): boolean {
+  const next = index + 1
+  return (
+    index >= 0 &&
+    !headers[next] &&
+    /^[-+\u2212]?\$?[-+\u2212]?\d{1,3}$/.test(cells[index] ?? '') &&
+    /^\d{3}(?:\.\d{1,2})?$/.test(cells[next] ?? '')
+  )
+}
+
 /** The signed amount of a row, or why it has none. */
 function readAmount(cells: string[], columns: Columns, flipSign: boolean): Cents | string {
   const cellAt = (index: number) => cells[index] ?? ''
   if (columns.amount >= 0) {
-    if (cellAt(columns.amount) === '') return 'amount is missing'
-    const amount = parseAmount(cellAt(columns.amount))
+    const raw = cellAt(columns.amount)
+    if (raw === '') return NO_AMOUNT
+    const amount = parseAmount(raw)
     if (amount === null) return "amount can't be read"
     if (amount === 0) return 'amount is zero'
-    return flipSign ? -amount : amount
+    if (columns.type < 0) return flipSign ? -amount : amount
+    const debit = isDebit(cellAt(columns.type))
+    if (debit === null) return 'type is not debit or credit'
+    if ((debit ? /CR$/i : /DR$/i).test(raw)) return 'amount and type disagree'
+    return debit ? -Math.abs(amount) : Math.abs(amount)
   }
   const [debit, credit] = [columns.debit, columns.credit].map((i) => (cellAt(i) === '' ? 0 : parseAmount(cellAt(i))))
   if (debit == null || credit == null) return "amount can't be read"
   if (debit !== 0 && credit !== 0) return 'debit and credit are both filled'
-  if (debit === 0 && credit === 0) return 'amount is missing'
+  if (debit === 0 && credit === 0) return NO_AMOUNT
   return debit !== 0 ? -Math.abs(debit) : Math.abs(credit)
 }
 
@@ -239,6 +307,9 @@ export function parseCsv(
 
   /** Adds the row, or says why it can't. */
   const addRow = ({ cells }: Row): string | null => {
+    if ([columns.amount, columns.debit, columns.credit].some((i) => isSplit(cells, header.row.cells, i))) {
+      return 'amount may be split by a comma'
+    }
     if (cells.slice(width).some((c) => c !== '')) return 'more cells than the header'
     const date = readDate(cells)
     if (date === null) return "date can't be read"
