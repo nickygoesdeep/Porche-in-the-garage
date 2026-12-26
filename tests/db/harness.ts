@@ -1,0 +1,205 @@
+import { randomUUID } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { PGlite, type Transaction } from '@electric-sql/pglite'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+
+const MIGRATIONS = new URL('../../supabase/migrations/', import.meta.url)
+
+/**
+ * What Supabase sets up before our migrations run. New public tables, sequences and functions are
+ * granted to every API role, so a revoke we forget fails a test. Migrations run as an owner that is
+ * not a superuser, and users are deleted by a role with no rights on our tables, as on Supabase.
+ */
+const SUPABASE = `
+  create role anon nologin;
+  create role authenticated nologin;
+  create role service_role nologin bypassrls;
+  create role supabase_auth_admin nologin;
+  create role app_owner nologin bypassrls;
+  grant anon, authenticated, service_role to app_owner;
+  grant create on database postgres to app_owner;
+  alter schema public owner to app_owner;
+  grant usage on schema public to anon, authenticated, service_role;
+
+  create schema auth authorization supabase_auth_admin;
+  grant usage on schema auth to anon, authenticated, service_role, app_owner;
+  set role supabase_auth_admin;
+  create table auth.users (id uuid primary key);
+  grant all on auth.users to app_owner;
+  create function auth.uid() returns uuid language sql stable as $$
+    select coalesce(
+      nullif(current_setting('request.jwt.claim.sub', true), ''),
+      nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
+    )::uuid
+  $$;
+  create function auth.jwt() returns jsonb language sql stable as $$
+    select coalesce(
+      nullif(current_setting('request.jwt.claim', true), ''),
+      nullif(current_setting('request.jwt.claims', true), '')
+    )::jsonb
+  $$;
+  reset role;
+
+  alter default privileges for role app_owner in schema public grant all on tables to anon, authenticated, service_role;
+  alter default privileges for role app_owner in schema public grant all on sequences to anon, authenticated, service_role;
+  alter default privileges for role app_owner in schema public grant all on functions to anon, authenticated, service_role;
+`
+
+/** Who is calling: a person, or an AI when there is a client id. */
+export interface Caller {
+  sub: string
+  client_id?: string | null
+}
+
+export type Row = Record<string, any>
+export type Sql = <T extends Row = Row>(text: string, params?: unknown[]) => Promise<T[]>
+
+const sqlOf =
+  (db: PGlite | Transaction): Sql =>
+  async (text, params) =>
+    (await db.query(text, params)).rows as never
+
+export interface TestDb {
+  /** One API request: a transaction as this caller, or signed out when null. */
+  as<T>(caller: Caller | null, run: (sql: Sql) => Promise<T>): Promise<T>
+  /** The table owner, who skips row security and grants. Triggers and checks still apply. */
+  owner: Sql
+  /** The role Supabase deletes users with. */
+  deleteUser(id: string): Promise<void>
+  /** The real client library, talking to this database. */
+  client(caller: Caller): SupabaseClient
+  person(): Promise<Caller>
+  /** An AI connected to this person. */
+  connect(person: Caller, access: 'read' | 'edit'): Promise<Caller>
+}
+
+export async function createDb(): Promise<TestDb> {
+  const pg = new PGlite()
+  await pg.exec(SUPABASE)
+  await pg.exec('set role app_owner')
+  for (const file of readdirSync(MIGRATIONS).sort()) {
+    await pg.transaction((tx) => tx.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8')))
+  }
+
+  const as: TestDb['as'] = (caller, run) =>
+    pg.transaction(async (tx) => {
+      const claims = caller && { role: 'authenticated', ...caller }
+      await tx.query("select set_config('request.jwt.claims', $1, true)", [claims ? JSON.stringify(claims) : ''])
+      await tx.exec(`set local role ${caller ? 'authenticated' : 'anon'}`)
+      return run(sqlOf(tx))
+    }) as never
+
+  const owner = sqlOf(pg)
+  return {
+    as,
+    owner,
+    async deleteUser(id) {
+      await pg.transaction(async (tx) => {
+        await tx.exec('set local role supabase_auth_admin')
+        await tx.query('delete from auth.users where id = $1', [id])
+      })
+    },
+    client: (caller) =>
+      createClient('http://localhost', 'test-key', {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { fetch: (input, init) => respond((run) => as(caller, run), new Request(input, init)) },
+      }),
+    async person() {
+      const sub = randomUUID()
+      await owner('insert into auth.users (id) values ($1)', [sub])
+      return { sub }
+    },
+    async connect(person, access) {
+      const client_id = randomUUID()
+      await as(person, (sql) =>
+        sql('insert into agent_grants (client_id, client_name, access) values ($1, $2, $3)', [client_id, 'Test AI', access]),
+      )
+      return { ...person, client_id }
+    },
+  }
+}
+
+const NAME = /^[a-z_]+$/
+const name = (text: string): string => {
+  if (!NAME.test(text)) throw new Error(`Unexpected name in request: ${text}`)
+  return text
+}
+
+/** The few requests our code makes, answered the way Supabase's API (PostgREST) does. */
+async function respond(request: (run: (sql: Sql) => Promise<unknown>) => Promise<unknown>, req: Request): Promise<Response> {
+  const url = new URL(req.url)
+  const path = url.pathname.replace('/rest/v1/', '')
+  const body = req.method === 'GET' ? null : await req.text()
+  try {
+    const result = await request((sql) =>
+      path.startsWith('rpc/') ? callFunction(sql, name(path.slice(4)), body!) : queryTable(sql, req, name(path), url, body),
+    )
+    const wantsOne = req.headers.get('accept')?.includes('pgrst.object') ?? false
+    if (wantsOne && Array.isArray(result) && result.length !== 1) {
+      return Response.json({ code: 'PGRST116', message: 'Cannot coerce the result to a single JSON object' }, { status: 406 })
+    }
+    return Response.json(wantsOne && Array.isArray(result) ? result[0] : result)
+  } catch (error) {
+    const { code, message, detail } = error as { code?: string; message: string; detail?: string }
+    if (!code) throw error
+    return Response.json({ code, message, details: detail ?? null, hint: null }, { status: 400 })
+  }
+}
+
+async function callFunction(sql: Sql, fn: string, body: string): Promise<unknown> {
+  const args = await sql<{ name: string; type: string }>(
+    `select a.name, format_type(a.type, null) as type
+     from pg_proc p, unnest(p.proargnames, p.proargtypes::oid[]) as a(name, type)
+     where p.pronamespace = 'public'::regnamespace and p.proname = $1 and a.type is not null`,
+    [fn],
+  )
+  const given = Object.keys(JSON.parse(body) as Row)
+  const list = given.map((key) => {
+    const arg = args.find((a) => a.name === key)
+    if (!arg) throw Object.assign(new Error('Could not find the function'), { code: 'PGRST202' })
+    return `${key} => ${arg.type === 'jsonb' ? `nullif($1::jsonb -> '${key}', 'null')` : `($1::jsonb ->> '${key}')::${arg.type}`}`
+  })
+  const [row] = await sql(`select to_json(public.${fn}(${list.join(', ')})) as result ${given.length ? '' : 'where $1 is not null'}`, [body])
+  return row!.result
+}
+
+/** The most rows a page can hold, whatever is asked for. */
+export const ROW_CAP = 7
+
+async function queryTable(sql: Sql, req: Request, table: string, url: URL, body: string | null): Promise<unknown> {
+  const params: unknown[] = []
+  const where: string[] = []
+  for (const [key, value] of url.searchParams) {
+    if (['select', 'order', 'limit', 'columns'].includes(key)) continue
+    const [, op, operand] = /^(eq|gt)\.(.*)$/.exec(value) ?? []
+    if (!op) throw new Error(`Unexpected filter: ${key}=${value}`)
+    params.push(operand)
+    where.push(`t.${name(key)}::text ${op === 'eq' ? '=' : '>'} $${params.length}`)
+  }
+  const filter = where.length ? `where ${where.join(' and ')}` : ''
+  const columns = (url.searchParams.get('select') ?? '*').split(/,(?![^(]*\))/).map((column) => {
+    const embedded = /^([a-z_]+)\(([a-z_,]+)\)$/.exec(column)
+    if (!embedded) return column === '*' ? 't.*' : `t.${name(column)}`
+    const inner = embedded[2]!.split(',').map((c) => `'${name(c)}', e.${c}`)
+    return `(select coalesce(json_agg(json_build_object(${inner.join(', ')})), '[]') from public.${embedded[1]} e
+      where e.transaction_id = t.id) as ${embedded[1]}`
+  })
+  const rows = async (from: string, tail = '') =>
+    (await sql(`select coalesce(json_agg(r), '[]') as result from (select ${columns.join(', ')} from ${from} t ${tail}) r`, params))[0]!.result
+
+  if (req.method === 'GET') {
+    const order = url.searchParams.get('order')?.replace('.asc', '')
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? ROW_CAP), ROW_CAP)
+    return rows(`public.${table}`, `${filter} ${order ? `order by t.${name(order)}` : ''} limit ${limit}`)
+  }
+  if (req.method !== 'PATCH') throw new Error(`Unexpected method: ${req.method}`)
+  const patch = JSON.parse(body!) as Row
+  params.push(body)
+  const set = Object.keys(patch).map((c) => `${name(c)} = (jsonb_populate_record(null::public.${table}, $${params.length}::jsonb)).${c}`)
+  const [row] = await sql(
+    `with changed as (update public.${table} t set ${set.join(', ')} ${filter} returning *)
+     select coalesce(json_agg(r), '[]') as result from (select ${columns.join(', ')} from changed t) r`,
+    params,
+  )
+  return row!.result
+}
