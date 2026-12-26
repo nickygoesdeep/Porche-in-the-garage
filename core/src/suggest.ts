@@ -1,7 +1,7 @@
 import { firstOfNextMonth, formatDay, monthName } from './dates.js'
 import { jobAvailable, summary } from './ledger.js'
 import { formatCents } from './money.js'
-import { isDueSoon, isSpread, nextDue, nextMonthShortfall, shortfall } from './shortfall.js'
+import { isDueSoon, isNextMonthSoon, isSpread, nextDue, nextMonthShortfall, shortfall } from './shortfall.js'
 import type { Cents, Job, Ledger } from './types.js'
 
 /**
@@ -84,6 +84,10 @@ const largestFirst = (a: Need, b: Need): number => b.short - a.short
 /** A debt with no rate entered comes after every debt that has one. */
 const highestRateFirst = (a: Need, b: Need, l: Ledger): number => (aprOf(b.job, l) ?? -1) - (aprOf(a.job, l) ?? -1)
 
+/** A bill due in the first two weeks of next month, once that month is close: it comes before that month's spending. */
+const isEarlyNextMonth = (job: Job, due: string | null, today: string): boolean =>
+  job.kind === 'bill' && due !== null && isNextMonthSoon(today) && isDueSoon(due, firstOfNextMonth(today))
+
 /**
  * Who gets free money once overspending is covered, most pressing first. Each group is worked out
  * after the ones before it were dealt with, so a job already looked after is no longer short.
@@ -91,6 +95,7 @@ const highestRateFirst = (a: Need, b: Need, l: Ledger): number => (aprOf(b.job, 
 const GROUPS: Group[] = [
   shortNow((job, due, today) => job.kind === 'bill' && due !== null && isDueSoon(due, today), byDate),
   shortNow((job) => job.kind === 'spending', largestFirst),
+  shortNow(isEarlyNextMonth, byDate),
   shortNextMonth,
   shortNow((_job, due) => due !== null, byDate),
   shortNow((job) => job.kind === 'debt', highestRateFirst),

@@ -174,13 +174,14 @@ describe('billStatus', () => {
       const january = { nextDue: '2026-02-01', paidToward: 0, lastSettled: '2026-01-01' }
       expect(status(rent(), [1000, '2026-01-01'], [1000, '2026-01-20'])).toEqual(january)
       expect(status(rent(), [1000, '2026-01-01'], [1050, '2026-01-20'])).toEqual(january)
-      expect(status(rent(), [1000, '2026-01-01'], [1500, '2026-01-20'])).toEqual(january)
-      expect(status(rent(), [1000, '2026-01-01'], [1500.01, '2026-01-20'])).toMatchObject({ paidToward: usd(1500.01) })
+      expect(status(rent(), [1500, '2026-01-01'], [750, '2026-01-20'])).toEqual(january)
+      expect(status(rent(), [1500, '2026-01-01'], [750.01, '2026-01-20'])).toEqual({ ...january, paidToward: usd(750.01) })
     })
 
-    it('does not hide a month that was mostly unpaid', () => {
-      const lateRent: Payment[] = [[800, '2026-01-01'], [2000, '2026-02-01']]
-      expect(status(rent(), ...lateRent)).toEqual({ nextDue: '2026-02-01', paidToward: 0, lastSettled: '2026-01-01' })
+    it('does not hide a month that was less than three quarters paid', () => {
+      const afterJanuary = (dollars: number) => status(rent(), [dollars, '2026-01-01'], [2000, '2026-02-01']).nextDue
+      expect([800, 1000, 1499.99].map(afterJanuary)).toEqual(['2026-02-01', '2026-02-01', '2026-02-01'])
+      expect(afterJanuary(1500)).toBe('2026-03-01')
     })
   })
 

@@ -143,6 +143,32 @@ describe('suggest: free money to give', () => {
     expect(summary(shopped).noJobYet).toBe(0)
   })
 
+  it('puts bills due early next month before its spending', () => {
+    const l = ledger({
+      accounts: [cash(1500)],
+      jobs: [
+        job('groceries', { name: 'Groceries', target: usd(500) }),
+        rent({ target: usd(1500), dueDate: '2026-02-03' }),
+      ],
+      assignments: [{ ...assign(null, 'groceries', usd(500)), date: '2026-01-02' }],
+      txns: [spend('groceries', 500, '2026-01-10'), jobTxn('checking', null, usd(500), { date: '2026-01-10' })],
+    })
+    expect(summary(l).noJobYet).toBe(usd(1500))
+    expect(suggest(l, '2026-01-19').map((s) => [s.amount, s.reason])).toEqual([
+      [usd(1500), 'Rent is due Feb 3 and is $1,500 short'],
+    ])
+
+    const dueOn = (dueDate: string): Ledger => ({ ...l, jobs: [l.jobs[0]!, { ...l.jobs[1]!, dueDate }] })
+    expect(suggest(dueOn('2026-02-15'), '2026-01-19').map((s) => s.toJobId)).toEqual(['rent'])
+    expect(suggest(dueOn('2026-02-16'), '2026-01-19').map((s) => s.toJobId)).toEqual(['groceries', 'rent'])
+  })
+
+  it('keeps dated jobs in date order until next month is 14 days away', () => {
+    const l = withJobs(5000, rent({ dueDate: '2026-02-10' }), goal('trip', { dueDate: '2026-02-05' }))
+    expect(suggest(l, '2026-01-17').map((s) => s.toJobId)).toEqual(['trip', 'rent'])
+    expect(suggest(l, '2026-01-18').map((s) => s.toJobId)).toEqual(['rent', 'trip'])
+  })
+
   it('a job can need money for this month and again for the next, largest first', () => {
     const l = ledger({
       accounts: [cash(5000)],

@@ -79,9 +79,9 @@ export function billStatus(
   // Whether the due date nearest to `date` is this one or later. Exactly between two, the earlier is nearest.
   const reaches = (date: string, due: number): boolean =>
     daysBetween(dueAt(due - 1), date) > daysBetween(date, dueAt(due))
-  // At least half paid, and the payment is over 1.5 times what is missing: that bill was just low.
+  // At least three quarters paid, and the payment is over 1.5 times what is missing: that bill was just low.
   const wasLow = (amount: Cents): boolean =>
-    target !== null && paidToward * 2 >= target && amount * 2 > (target - paidToward) * 3
+    target !== null && paidToward * 4 >= target * 3 && amount * 2 > (target - paidToward) * 3
   for (const { date, amount } of payments) {
     if (!reaches(date, cycle)) continue
     // One step is enough: the next date has received nothing yet, so it can't be a low bill too.
@@ -163,9 +163,12 @@ export function shortfall(job: Job, l: Ledger, today: string): Cents {
   return monthlyShare(target, progress, assigned, today, job.dueDate)
 }
 
+/** Whether next month is close enough to start setting money aside for it. */
+export const isNextMonthSoon = (today: string): boolean => isDueSoon(firstOfNextMonth(today), today)
+
 /** What a spending job lacks for next month, once that is at most 14 days away. Never negative. */
 export function nextMonthShortfall(job: Job, l: Ledger, today: string): Cents {
   if (job.kind !== 'spending' || job.archived || job.target === null) return 0
-  if (!isDueSoon(firstOfNextMonth(today), today)) return 0
+  if (!isNextMonthSoon(today)) return 0
   return Math.max(0, job.target - Math.max(0, jobAvailable(l, job.id)))
 }

@@ -49,7 +49,7 @@ function expected(first: string, repeat: keyof typeof STEP, paidThrough: string 
       const open = ours.find((d) => d.n <= nearest.n && !settled(d))
       if (!open) break
       const had = received.get(open.n) ?? 0
-      const lowBill = open.n < nearest.n && had * 100 >= TARGET * 50 && p.amount * 10 > (TARGET - had) * 15
+      const lowBill = open.n < nearest.n && had * 100 >= TARGET * 75 && p.amount * 10 > (TARGET - had) * 15
       if (!lowBill) {
         received.set(open.n, had + p.amount)
         break
@@ -64,7 +64,7 @@ function expected(first: string, repeat: keyof typeof STEP, paidThrough: string 
 
 it('bills follow the written rule, in whatever order payments are listed', async () => {
   const dateArb = fc.integer({ min: 0, max: 200 }).map((days) => addDays('2026-01-01', days))
-  const amountArb = fc.constantFrom(200, 500, 750, 751, 899, 900, 1000, 2500)
+  const amountArb = fc.constantFrom(200, 375, 376, 500, 749, 750, 751, 899, 900, 1000, 2500)
   const paymentsArb = fc.array(fc.record({ date: dateArb, amount: amountArb }), { maxLength: 14 })
   await fc.assert(
     fc.property(
