@@ -204,6 +204,42 @@ describe('carriedDebtRepair', () => {
     expect(carriedDebtRepair(l, 'visa')).toEqual([{ txnId: cardRow!.id, debtPortion: usd(30) }])
   })
 
+  it('uses up a credit the card had at setup when debt is moved onto it', () => {
+    const before = ledger({
+      accounts: [
+        account('checking', 'checking', usd(1000)),
+        account('visa', 'card', usd(-300), usd(300)),
+        account('amex', 'card', usd(50)),
+      ],
+      jobs: [job('dining')],
+      assignments: [assign(null, 'dining', usd(100))],
+    })
+    const rows = transfer('amex', 'visa', usd(300), { fromDebtPortion: usd(-300), toDebtPortion: usd(300) })
+    const moved = withTxns(before, ...rows)
+    expect(carriedDebtRepair(moved, 'amex')).toEqual([{ txnId: rows[0]!.id, debtPortion: usd(-250) }])
+
+    const fixed = repaired(moved, 'amex')
+    expect(summary(fixed).noJobYet).toBe(usd(900))
+    const bought = withTxns(fixed, jobTxn('amex', 'dining', usd(-50)))
+    expect(summary(bought).noJobYet).toBe(usd(900))
+    expect(carriedDebt(bought, 'amex')).toBe(usd(250))
+  })
+
+  it('fills payments first, then lowers transfers in, latest first and never past zero', () => {
+    const moveIn = (amount: number, date: string) => txn('amex', usd(-amount), { date, debtPortion: usd(-amount) })
+    const early = moveIn(100, '2026-01-03')
+    const late = moveIn(20, '2026-01-04')
+    const payment = txn('amex', usd(10), { date: '2026-01-02' })
+    const l = ledger({ accounts: [account('amex', 'card', usd(50))], txns: [early, late, payment] })
+    // Owed 60 with 120 recorded as carried: 60 too much.
+    expect(carriedDebtRepair(l, 'amex')).toEqual([
+      { txnId: payment.id, debtPortion: usd(10) },
+      { txnId: late.id, debtPortion: 0 },
+      { txnId: early.id, debtPortion: usd(-70) },
+    ])
+    expect(carriedDebtRepair(repaired(l, 'amex'), 'amex')).toEqual([])
+  })
+
   it('leaves splits alone when there is no excess', () => {
     expect(carriedDebtRepair(start, 'visa')).toEqual([])
     const paidFor = withTxns(start, jobTxn('visa', 'dining', usd(-30)), ...pay(30, '2026-01-05'))

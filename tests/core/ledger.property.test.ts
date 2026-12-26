@@ -1,7 +1,7 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { balanceTransferPortion, carriedDebtRepair, splitCardCredit } from '../../core/src/cards.js'
-import { accountBalance, canAssign, carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
+import { accountBalance, canAssign, carriedDebt, jobAvailable, recordedCarriedDebt, summary } from '../../core/src/ledger.js'
 import type { Ledger, Split, Txn } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, repaired, snapshot, transfer, txn } from './build.js'
 
@@ -28,10 +28,10 @@ class Model {
 
   constructor(s: Start) {
     this.cash = { checking: s.checking, savings: s.savings }
-    this.fresh = { visa: s.visaNow, amex: s.amexNow }
-    this.carried = { visa: s.visaLater, amex: s.amexLater }
+    this.fresh = { visa: s.visa.now, amex: s.amex.now }
+    this.carried = { visa: s.visa.later, amex: s.amex.later }
     this.fund = s.fund
-    this.free = s.checking + s.savings - s.visaNow - s.amexNow
+    this.free = s.checking + s.savings - s.visa.now - s.amex.now
   }
 
   /** Spend from a job; whatever its envelope can't cover comes out of free money. */
@@ -90,13 +90,15 @@ class Model {
 }
 
 const cents = fc.integer({ min: 1, max: 60_000 })
+/** `now` below zero is a card in credit, which can't also have debt to pay over time. */
+const cardArb = fc
+  .record({ now: fc.integer({ min: -30_000, max: 40_000 }), later: fc.integer({ min: 0, max: 80_000 }) })
+  .map(({ now, later }) => ({ now, later: now < 0 ? 0 : later }))
 const startArb = fc.record({
   checking: fc.integer({ min: 0, max: 200_000 }),
   savings: fc.integer({ min: 0, max: 100_000 }),
-  visaNow: fc.integer({ min: 0, max: 40_000 }),
-  visaLater: fc.integer({ min: 0, max: 80_000 }),
-  amexNow: fc.integer({ min: 0, max: 40_000 }),
-  amexLater: fc.integer({ min: 0, max: 80_000 }),
+  visa: cardArb,
+  amex: cardArb,
   fund: fc.integer({ min: 0, max: 100_000 }),
 })
 type Start = typeof startArb extends fc.Arbitrary<infer T> ? T : never
@@ -124,8 +126,8 @@ function begin(s: Start): Ledger {
     accounts: [
       account('checking', 'checking', s.checking),
       account('savings', 'savings', s.savings),
-      account('visa', 'card', -(s.visaNow + s.visaLater), s.visaLater),
-      account('amex', 'card', -(s.amexNow + s.amexLater), s.amexLater),
+      account('visa', 'card', -(s.visa.now + s.visa.later), s.visa.later),
+      account('amex', 'card', -(s.amex.now + s.amex.later), s.amex.later),
       account('fund', 'investment', s.fund),
     ],
     jobs: JOBS.map((id) => job(id)),
@@ -250,7 +252,10 @@ function step(l: Ledger, m: Model, e: Event, index: number): Ledger {
 function repairCards(l: Ledger): Ledger {
   const fixed = CARDS.reduce(repaired, l)
   expect(summary(fixed)).toEqual(summary(l))
-  for (const card of CARDS) expect(carriedDebtRepair(fixed, card)).toEqual([])
+  for (const card of CARDS) {
+    expect(carriedDebtRepair(fixed, card)).toEqual([])
+    expect(recordedCarriedDebt(fixed, card)).toBeLessThanOrEqual(Math.max(0, 0 - accountBalance(fixed, card)))
+  }
   return fixed
 }
 
