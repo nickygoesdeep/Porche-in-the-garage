@@ -180,8 +180,8 @@ Look: calm and confident, readable at a glance, one-thumb on a phone. Not SlipTr
 ## 6. Getting data in
 
 - **By hand**: add, edit, split, transfer, refund.
-- **CSV**: pick the account, map columns (remembered per account), preview, import, undo the whole import. Supports a single signed amount or separate debit and credit columns.
-- **Duplicates**: matched by account, date, amount and tidied description, with a counter so two identical coffees on one day both survive. Re-importing the same file adds nothing.
+- **CSV**: pick the account, map columns (remembered per account), preview, import, undo the whole import. Supports a single signed amount, separate debit and credit columns, or an unsigned amount with a debit/credit type column. A row that can't be read is reported with its line number, never guessed or dropped.
+- **Duplicates**: matched by account, date, amount and the bank's own description (ignoring case and spacing, so later merchant clean-up changes can't double old rows), with a counter so two identical coffees on one day both survive. Re-importing the same file adds nothing.
 - **Transfers**: opposite amounts in two of the user's accounts within four days are suggested as a transfer, never merged silently.
 - **Merchant rules**: correcting a job offers "always do this for this merchant".
 - **Repeating bills**: three or more charges from one merchant at a steady interval and similar amount are suggested as a bill.
