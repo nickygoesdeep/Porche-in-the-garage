@@ -96,13 +96,19 @@ describe('guessFromFile', () => {
     expect(guessFromFile(fixture(name))).toEqual(expected)
   })
 
-  it('picks a type column only when every value says debit or credit and no amount is negative', () => {
+  it('picks a type column when at least half its values say debit or credit', () => {
     expect(typeOf(['DR', '1.00'], ['', '2.00'], [' credit ', '3.00'])).toBe('Type')
-    expect(typeOf(['Debit', '1.00'], ['ACH', '2.00'])).toBeUndefined()
+    expect(typeOf(['Debit', '20.00'], ['Fee', '5.00'])).toBe('Type')
+    expect(typeOf(['Debit', '20.00'], ['Fee', '5.00'], ['ACH', '5.00'])).toBeUndefined()
     expect(typeOf(['Sale', '1.00'])).toBeUndefined()
     expect(typeOf(['', '1.00'])).toBeUndefined()
+  })
+
+  it('leaves the type out only when every sign already agrees with it', () => {
     expect(typeOf(['Debit', '-1.00'], ['Credit', '2.00'])).toBeUndefined()
-    expect(typeOf(['Debit', '(1.00)'], ['Credit', '2.00'])).toBeUndefined()
+    expect(typeOf(['Debit', '(1.00)'], ['Credit', '2.00'], ['Fee', '-3.00'], ['Debit', ''])).toBeUndefined()
+    expect(typeOf(['Debit', '20.00'], ['Credit', '900.00'], ['Debit', '-20.00'])).toBe('Type')
+    expect(typeOf(['Debit', '-1.00'], ['Credit', '-2.00'])).toBe('Type')
   })
 
   it('never picks a type from a mapped column, or beside debit and credit columns', () => {
@@ -110,10 +116,20 @@ describe('guessFromFile', () => {
     expect(file('Date,Description,Debit,Credit,Type', '01/02/2026,Shop,1.00,,Debit').type).toBeUndefined()
   })
 
-  it('looks at 50 rows', () => {
-    const debits = Array.from({ length: 50 }, (): [string, string] => ['Debit', '1.00'])
-    expect(typeOf(...debits, ['ACH', '1.00'])).toBe('Type')
-    expect(typeOf(...debits.slice(1), ['ACH', '1.00'])).toBeUndefined()
+  it('looks at every row for the type', () => {
+    const debits = Array.from({ length: 60 }, (): [string, string] => ['Debit', '-1.00'])
+    expect(typeOf(...debits)).toBeUndefined()
+    expect(typeOf(...debits, ['Credit', '-1.00'])).toBe('Type')
+  })
+
+  it('looks at every date, and leaves the format out when no single one fits', () => {
+    const formatOf = (...dates: string[]) => file('Date,Description,Amount', ...dates.map((d) => `"${d}",Shop,-1.00`))
+    const times = (n: number, date: string) => Array.from({ length: n }, () => date)
+    expect(formatOf(...times(30, '09/02/2026'), ...times(30, '03/02/2026'), ...times(30, '28/01/2026')).dateFormat).toBe('DMY')
+    expect(formatOf('01/02/2026', 'Total').dateFormat).toBe('MDY')
+    expect(formatOf('01/13/2026', '13/01/2026')).not.toHaveProperty('dateFormat')
+    expect(formatOf('01/02/2026', '2026-01-03')).not.toHaveProperty('dateFormat')
+    expect(formatOf('Jan 2, 2026')).not.toHaveProperty('dateFormat')
   })
 
   it('leaves out what it cannot find', () => {
@@ -304,6 +320,10 @@ describe('parseCsv: rows it cannot read', () => {
     ['under a spare column at the end', 'Date,Description,Amount,', '01/02/2026,Shop,$1,204'],
     ['under a spare column in the middle', 'Date,Amount,,Description', '01/02/2026,-$12,204.00,Shop'],
     ['from a credit column', 'Date,Description,Debit,Credit,', '01/02/2026,Shop,,1,204.00'],
+    ['beside a note', 'Date,Description,Amount,Note', '01/02/2026,Shop,-1,204.00'],
+    ['with a trailing minus', 'Date,Amount,,Description', '01/02/2026,1,204.00-,Shop'],
+    ['with a trailing DR', 'Date,Amount,,Description', '01/02/2026,1,204.00 DR,Shop'],
+    ['in a row longer than the header', 'Date,Description,Amount,Balance', '01/02/2026,Shop,-1,204.00,955.00'],
     ['over a million', 'Date,Description,Amount', '01/02/2026,Shop,1,204,500.00'],
   ])('reports an amount split by its own comma: %s', (_name, head, row) => {
     const map = head.includes('Debit') ? COLUMNS : SIGNED
@@ -315,6 +335,8 @@ describe('parseCsv: rows it cannot read', () => {
 
   it.each([
     ['a named column after it', 'Date,Description,Amount,Balance', '01/02/2026,Shop,-20,204.00', -2000],
+    ['a running balance after it', 'Date,Description,Amount,Running Bal.', '01/02/2026,Shop,-20,204.00', -2000],
+    ['a check number after it', 'Date,Description,Amount,Check Number', '01/02/2026,Shop,-20,204', -2000],
     ['a blank spare column', 'Date,Description,Amount,', '01/02/2026,Shop,-20,', -2000],
     ['cents of its own', 'Date,Amount,,Description', '01/02/2026,-20.00,204,Shop', -2000],
     ['something else in the spare column', 'Date,Amount,,Description', '01/02/2026,-20,1204,Shop', -2000],
@@ -324,14 +346,32 @@ describe('parseCsv: rows it cannot read', () => {
     expect(rows.map((r) => r.amount)).toEqual([amount])
   })
 
-  it('takes direction from the type column, not the sign or flipSign', () => {
+  it('takes direction from the type column, not flipSign', () => {
     const out = ['Debit', ' DR ', 'd', 'WITHDRAWAL'].map((t) => `01/02/2026,Shop,5.00,${t}`)
-    const into = ['Credit', 'cr', 'C', 'deposit'].map((t) => `01/02/2026,Shop,-5.00,${t}`)
+    const into = ['Credit', 'cr', 'C', 'deposit'].map((t) => `01/02/2026,Shop,5.00,${t}`)
     for (const flipSign of [false, true]) {
-      const { rows, errors } = typed([...out, '01/02/2026,Shop,-5.00,debit', ...into, '01/02/2026,Shop,5.00,credit'], { flipSign })
+      const { rows, errors } = typed([...out, ...into], { flipSign })
       expect(errors).toEqual([])
-      expect(rows.map((r) => r.amount)).toEqual([...Array(5).fill(-500), ...Array(5).fill(500)])
+      expect(rows.map((r) => r.amount)).toEqual([...Array(4).fill(-500), ...Array(4).fill(500)])
     }
+  })
+
+  it.each([
+    ['debits are positive', ['20.00,Debit', '900.00,Credit', '-20.00,Debit'], [-2000, 90000], [4]],
+    ['a tie counts as positive', ['-20.00,Debit', '20.00,Debit'], [-2000], [2]],
+    ['debits are negative', ['-20.00,Debit', '-30.00,Debit', '900.00,Credit', '20.00,Debit'], [-2000, -3000, 90000], [5]],
+    ['a credit is never negative', ['-20.00,Debit', '-900.00,Credit'], [-2000], [3]],
+    ['DR and CR say it without a sign', ['20.00,Debit', '30.00 DR,Debit', '40.00 CR,Credit'], [-2000, -3000, 4000], []],
+  ])('refuses a sign that breaks the convention of the file: %s', (_name, lines, amounts, errorLines) => {
+    const { rows, errors } = typed(lines.map((l) => `01/02/2026,Shop,${l}`))
+    expect(rows.map((r) => r.amount)).toEqual(amounts)
+    expect(errors).toEqual(errorLines.map((line) => ({ line, reason: 'sign and debit/credit disagree' })))
+  })
+
+  it('reads a signed file the same with or without its type column', () => {
+    const lines = ['01/02/2026,Shop,-20.00,Debit', '01/03/2026,Pay,900.00,Credit', '01/04/2026,Shop,-5.00,Debit']
+    expect(typed(lines)).toEqual(typed(lines, { type: undefined }))
+    expect(typed(lines).rows).toHaveLength(3)
   })
 
   it('refuses a type it does not know, or one the amount contradicts', () => {
@@ -410,19 +450,22 @@ describe('parseCsv: any file', () => {
     { weight: 1, arbitrary: fc.constantFrom('', ' ', ',,').map((text) => ({ kind: 'blank' as const, text })) },
   )
 
+  type Style = 'signed' | 'typed' | 'signed and typed'
+
   /** Commas only: the bad lines above are written that way. */
-  const write = (l: typeof line extends fc.Arbitrary<infer T> ? T : never, hasType: boolean) => {
+  const write = (l: typeof line extends fc.Arbitrary<infer T> ? T : never, style: Style) => {
     if (l.kind !== 'good') return l.text
     const start = `01/${two(l.day)}/2026,"${l.text.replaceAll('"', '""')}"`
     const dollars = (cents: number) => (cents / 100).toFixed(2)
-    return hasType ? `${start},${dollars(Math.abs(l.cents))},${l.cents < 0 ? 'Debit' : 'Credit'}` : `${start},${dollars(l.cents)}`
+    if (style === 'signed') return `${start},${dollars(l.cents)}`
+    return `${start},${dollars(style === 'typed' ? Math.abs(l.cents) : l.cents)},${l.cents < 0 ? 'Debit' : 'Credit'}`
   }
 
   it('accounts for every row, and importing it again adds nothing', () => {
     fc.assert(
-      fc.property(fc.array(line, { maxLength: 25 }), fc.constantFrom('\n', '\r\n'), fc.boolean(), (lines, eol, hasType) => {
-        const map = hasType ? TYPED : SIGNED
-        const text = [`Date,Description,Amount${hasType ? ',Type' : ''}`, ...lines.map((l) => write(l, hasType))].join('\n').replace(/\r\n?|\n/g, eol)
+      fc.property(fc.array(line, { maxLength: 25 }), fc.constantFrom('\n', '\r\n'), fc.constantFrom<Style>('signed', 'typed', 'signed and typed'), (lines, eol, style) => {
+        const map = style === 'signed' ? SIGNED : TYPED
+        const text = [`Date,Description,Amount${style === 'signed' ? '' : ',Type'}`, ...lines.map((l) => write(l, style))].join('\n').replace(/\r\n?|\n/g, eol)
         const { rows, errors } = parseCsv(text, map, 'checking')
 
         expect(rows.map((r) => r.amount)).toEqual(lines.flatMap((l) => (l.kind === 'good' ? [l.cents] : [])))

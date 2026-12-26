@@ -5,9 +5,9 @@ import type { Cents } from './types.js'
 
 /**
  * Which column holds what. Map either `amount`, or `debit` and/or `credit`, never both.
- * `type` goes with `amount`: the column that says debit or credit, which then decides the direction
- * whatever the amount's sign. `flipSign` is for an amount column where purchases are positive, and
- * does nothing when `type` is mapped.
+ * `type` goes with `amount`: the column that says debit or credit, which then decides the direction.
+ * `flipSign` is for an amount column where purchases are positive, and does nothing when `type` is
+ * mapped.
  */
 export interface CsvMap {
   date: string
@@ -74,10 +74,12 @@ function parseDate(raw: string, format: DateFormat): string | null {
   return addDays(date, 0) === date ? date : null
 }
 
+const FORMATS = ['MDY', 'DMY', 'YMD'] as const
+
 /** The format that reads the most samples; month first when several read as many. */
 export function guessDateFormat(samples: string[]): DateFormat {
   const read = (format: DateFormat) => samples.filter((s) => parseDate(s, format) !== null).length
-  return (['MDY', 'DMY', 'YMD'] as const).reduce((best, format) => (read(format) > read(best) ? format : best))
+  return FORMATS.reduce<DateFormat>((best, format) => (read(format) > read(best) ? format : best), 'MDY')
 }
 
 /** Usual column names, best first. Whole names only, so "Credit Card" is never a credit. */
@@ -150,7 +152,7 @@ function findRow(lines: string[], delimiter: string, matches: (row: Row) => bool
   return null
 }
 
-const filled = (row: Row): number => row.cells.filter((c) => c !== '').length
+const namesIn = (row: Row): string[] => row.cells.filter((c) => c !== '')
 
 /** The first row that looks like a header, or else the first row that isn't empty. */
 function guessHeader(lines: string[]): { row: Row; delimiter: string } | null {
@@ -162,12 +164,14 @@ function guessHeader(lines: string[]): { row: Row; delimiter: string } | null {
     DELIMITERS.flatMap((delimiter) => {
       const row = findRow(lines, delimiter, matches)
       return row ? [{ row, delimiter }] : []
-    }).toSorted((a, b) => filled(b.row) - filled(a.row))[0] ?? null
+    }).toSorted((a, b) => namesIn(b.row).length - namesIn(a.row).length)[0] ?? null
   return firstOf(looksRight) ?? firstOf((row) => !isBlank(row))
 }
 
-export const readHeaders = (text: string): string[] =>
-  guessHeader(toLines(text))?.row.cells.filter((c) => c !== '') ?? []
+export function readHeaders(text: string): string[] {
+  const header = guessHeader(toLines(text))
+  return header ? namesIn(header.row) : []
+}
 
 /** True for money out, false for money in, null when the word is neither. */
 function isDebit(type: string): boolean | null {
@@ -176,37 +180,44 @@ function isDebit(type: string): boolean | null {
   return ['credit', 'cr', 'c', 'deposit'].includes(word) ? false : null
 }
 
-const SAMPLE_ROWS = 50
-
 /**
- * The columns and date format, judged from the names and the first rows. It picks a type column only
- * when all its values say debit or credit and no amount is negative: a signed amount needs no help.
+ * The columns and date format, judged from the names and every row. The type column is one where at
+ * least half the values say debit or credit, unless the signs of the amounts already say the same.
+ * `dateFormat` is left out when no single format reads every date.
  */
 export function guessFromFile(text: string): Partial<CsvMap> {
   const lines = toLines(text)
-  const headers = readHeaders(text)
-  const map = guessMap(headers)
   const header = guessHeader(lines)
-  if (!header) return map
+  if (!header) return {}
+  const headers = namesIn(header.row)
+  const map = guessMap(headers)
 
   const rows: string[][] = []
-  for (let at = header.row.end; at < lines.length && rows.length < SAMPLE_ROWS; ) {
+  for (let at = header.row.end; at < lines.length; ) {
     const row = readRow(lines, at, header.delimiter)
-    if (!row.broken && !isBlank(row)) rows.push(row.cells)
+    if (!row.broken) rows.push(row.cells)
     at = row.end
   }
-  const valuesOf = (name: string) => rows.map((cells) => cells[header.row.cells.indexOf(name)] ?? '').filter((v) => v !== '')
+  const valuesOf = (name: string) => {
+    const index = header.row.cells.indexOf(name)
+    return rows.map((cells) => cells[index] ?? '')
+  }
 
   const { date, description, amount } = map
-  const signed = amount === undefined || valuesOf(amount).some((v) => (parseAmount(v) ?? 0) < 0)
-  const type = headers
-    .filter((name) => !signed && ![date, description, amount].includes(name))
-    .find((name) => valuesOf(name).length > 0 && valuesOf(name).every((v) => isDebit(v) !== null))
-  return {
-    ...map,
-    ...(type !== undefined && { type }),
-    ...(date !== undefined && { dateFormat: guessDateFormat(valuesOf(date)) }),
+  const amounts = amount === undefined ? [] : valuesOf(amount).map(parseAmount)
+  const isType = (name: string) => {
+    const values = valuesOf(name)
+    const debits = values.map(isDebit)
+    const known = debits.filter((d) => d !== null).length
+    const signsAgree = debits.every((d, i) => d === null || !amounts[i] || d === amounts[i] < 0)
+    return known > 0 && known * 2 >= values.filter((v) => v !== '').length && !signsAgree
   }
+  const type = headers.find((name) => ![date, description, amount].includes(name) && isType(name))
+
+  const dates = date === undefined ? [] : valuesOf(date).filter((d) => FORMATS.some((f) => parseDate(d, f) !== null))
+  const dateFormat = guessDateFormat(dates)
+  const oneFormat = dates.length > 0 && dates.every((d) => parseDate(d, dateFormat) !== null)
+  return { ...map, ...(type !== undefined && { type }), ...(oneFormat && { dateFormat }) }
 }
 
 interface Columns {
@@ -245,19 +256,32 @@ function findHeader(lines: string[], map: CsvMap): Header | null {
 
 const NO_AMOUNT = 'no amount, so nothing to import'
 
-/** An unquoted "1,204.00" becomes a 1 and a 204.00, the second under no column name. */
+const NUMBER_COLUMN = /\b(?:bal|balance|amount|debit|credit|withdrawal|deposit|fee|total|check|ref|reference)s?\b/
+
+/**
+ * An unquoted "1,204.00" becomes a 1 and a 204.00. The second can only belong there when the row is
+ * no longer than the header and the next column holds numbers.
+ */
 function isSplit(cells: string[], headers: string[], index: number): boolean {
-  const next = index + 1
-  return (
-    index >= 0 &&
-    !headers[next] &&
+  if (index < 0) return false
+  const looksSplit =
     /^[-+\u2212]?\$?[-+\u2212]?\d{1,3}$/.test(cells[index] ?? '') &&
-    /^\d{3}(?:\.\d{1,2})?$/.test(cells[next] ?? '')
-  )
+    /^\d{3}(?:\.\d{1,2})?\s*(?:[-\u2212]|CR|DR)?$/i.test(cells[index + 1] ?? '')
+  return looksSplit && (cells.length > headers.length || !NUMBER_COLUMN.test(plain(headers[index + 1] ?? '')))
+}
+
+const SUFFIX = /(?:CR|DR)$/i
+
+/** Whether this file writes its debits as negative amounts. DR and CR say it in words, so they don't count. */
+function writesDebitsNegative(rows: Row[], { amount, type }: Columns): boolean {
+  const debits = rows
+    .filter(({ broken, cells }) => !broken && isDebit(cells[type] ?? '') && !SUFFIX.test(cells[amount] ?? ''))
+    .map(({ cells }) => parseAmount(cells[amount] ?? '') ?? 0)
+  return debits.filter((d) => d < 0).length > debits.filter((d) => d > 0).length
 }
 
 /** The signed amount of a row, or why it has none. */
-function readAmount(cells: string[], columns: Columns, flipSign: boolean): Cents | string {
+function readAmount(cells: string[], columns: Columns, flipSign: boolean, debitsNegative: boolean): Cents | string {
   const cellAt = (index: number) => cells[index] ?? ''
   if (columns.amount >= 0) {
     const raw = cellAt(columns.amount)
@@ -269,6 +293,7 @@ function readAmount(cells: string[], columns: Columns, flipSign: boolean): Cents
     const debit = isDebit(cellAt(columns.type))
     if (debit === null) return 'type is not debit or credit'
     if ((debit ? /CR$/i : /DR$/i).test(raw)) return 'amount and type disagree'
+    if (!SUFFIX.test(raw) && amount < 0 !== (debit && debitsNegative)) return 'sign and debit/credit disagree'
     return debit ? -Math.abs(amount) : Math.abs(amount)
   }
   const [debit, credit] = [columns.debit, columns.credit].map((i) => (cellAt(i) === '' ? 0 : parseAmount(cellAt(i))))
@@ -305,6 +330,15 @@ export function parseCsv(
       return cells.length >= width && readDate(cells) !== null
     })
 
+  const found: Row[] = []
+  for (let at = header.row.end; at < lines.length; ) {
+    const row = readRow(lines, at, delimiter)
+    const broken = row.broken || hidesRows(row)
+    found.push({ ...row, broken })
+    at = broken ? at + 1 : row.end
+  }
+  const debitsNegative = columns.type >= 0 && writesDebitsNegative(found, columns)
+
   /** Adds the row, or says why it can't. */
   const addRow = ({ cells }: Row): string | null => {
     if ([columns.amount, columns.debit, columns.credit].some((i) => isSplit(cells, header.row.cells, i))) {
@@ -313,7 +347,7 @@ export function parseCsv(
     if (cells.slice(width).some((c) => c !== '')) return 'more cells than the header'
     const date = readDate(cells)
     if (date === null) return "date can't be read"
-    const amount = readAmount(cells, columns, map.flipSign)
+    const amount = readAmount(cells, columns, map.flipSign, debitsNegative)
     if (typeof amount === 'string') return amount
     const raw = cells[columns.description] ?? ''
     const description = tidyText(raw)
@@ -324,12 +358,9 @@ export function parseCsv(
   if (readDate(header.row.cells) !== null) {
     errors.push({ line: header.row.start + 1, reason: 'used as the column names, but looks like a transaction' })
   }
-  for (let at = header.row.end; at < lines.length; ) {
-    const row = readRow(lines, at, delimiter)
-    const broken = row.broken || hidesRows(row)
-    const reason = broken ? "quotes don't match" : isBlank(row) ? null : addRow(row)
-    if (reason !== null) errors.push({ line: at + 1, reason })
-    at = broken ? at + 1 : row.end
+  for (const row of found) {
+    const reason = row.broken ? "quotes don't match" : isBlank(row) ? null : addRow(row)
+    if (reason !== null) errors.push({ line: row.start + 1, reason })
   }
   return { rows, errors }
 }
