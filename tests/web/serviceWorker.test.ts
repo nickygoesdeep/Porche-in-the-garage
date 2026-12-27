@@ -19,7 +19,7 @@ function start() {
   const load = async (request: string | { url: string }) => {
     const path = pathOf(request)
     const body = site.get(path)
-    const headers = { 'content-type': path === '/' ? 'text/html' : 'text/javascript' }
+    const headers = { 'content-type': body?.startsWith('<') ? 'text/html' : 'text/javascript' }
     return new Response(body ?? '', { status: body === undefined ? 404 : 200, headers })
   }
   const cache = {
@@ -29,12 +29,6 @@ function start() {
     async put(request: string | { url: string }, response: Response) {
       if (disk.full) throw new DOMException('no room', 'QuotaExceededError')
       stored.set(pathOf(request), response)
-    },
-    async addAll(paths: string[]) {
-      const responses = await Promise.all(paths.map(load))
-      if (disk.full) throw new DOMException('no room', 'QuotaExceededError')
-      if (responses.some((r) => !r.ok)) throw new TypeError('not found')
-      for (const [i, path] of paths.entries()) stored.set(path, responses[i]!)
     },
   }
   const caches = { open: async () => cache, match: cache.match, delete: async () => stored.clear() }
@@ -60,7 +54,7 @@ function start() {
     return response
   }
   const open = (path: string) => send('fetch', { method: 'GET', url: ORIGIN + path, mode: path === '/' ? 'navigate' : 'cors' })
-  return { disk, publish, stored, install: () => send('install'), open }
+  return { disk, site, publish, stored, install: () => send('install'), open }
 }
 
 describe('the offline copy of the app', () => {
@@ -82,6 +76,17 @@ describe('the offline copy of the app', () => {
     app.disk.full = true
     expect(await (await app.open('/'))!.text()).toContain('two')
     expect(await (await app.open('/assets/two.js'))!.text()).toBe('two')
+    expect([...app.stored.keys()].toSorted()).toEqual(['/', '/assets/one.js'])
+    expect(await app.stored.get('/')!.clone().text()).toContain('one')
+  })
+
+  it('refuses a page sent in place of a built file, and keeps the last whole copy', async () => {
+    const app = start()
+    app.publish('one')
+    await app.install()
+    app.publish('two')
+    app.site.set('/assets/two.js', '<p>Not here</p>')
+    await app.open('/')
     expect([...app.stored.keys()].toSorted()).toEqual(['/', '/assets/one.js'])
     expect(await app.stored.get('/')!.clone().text()).toContain('one')
   })

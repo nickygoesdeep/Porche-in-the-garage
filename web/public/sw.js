@@ -19,7 +19,10 @@ async function keepBuild(page) {
   if (saved && (await saved.text()) === html) return
   const before = await cache.keys()
   const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((found) => found[1])
-  await cache.addAll(files)
+  const answers = await Promise.all(files.map((file) => fetch(file)))
+  // A site part way through an update can answer a missing file with the page itself.
+  if (answers.some((answer) => !answer.ok || isPage(answer))) throw new TypeError('a built file is missing')
+  await Promise.all(files.map((file, i) => cache.put(file, answers[i])))
   await cache.put(PAGE, page)
   for (const request of before) {
     const { pathname } = new URL(request.url)
