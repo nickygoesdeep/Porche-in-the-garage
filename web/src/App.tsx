@@ -4,6 +4,7 @@ import { startOfActivity } from './lib/activityView.js'
 import { AppContext, type App as AppValue } from './lib/app.js'
 import { supabase } from './lib/supabase.js'
 import { useLedger } from './lib/useLedger.js'
+import { usePlaceKeeper } from './lib/usePlaceKeeper.js'
 import { jobIdIn, txnIdIn, useRoute } from './lib/useRoute.js'
 import { useSession } from './lib/useSession.js'
 import { FocusTitle, useTitleFocus } from './lib/useTitleFocus.js'
@@ -62,6 +63,7 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   const timezone = (state.kind === 'ready' && state.data.profile?.timezone) || deviceTimezone
   const today = useToday(timezone, refresh)
   const writer = useWriter(db, userId, refresh)
+  const keepPlace = usePlaceKeeper(db, state.kind === 'ready' && state.stale === null && !writer.saving, refresh, writer)
   const route = useRoute()
   useTitleFocus(route)
   const jobId = jobIdIn(route)
@@ -73,7 +75,7 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   if (state.kind === 'failed') return <LoadFailed onRetry={() => void refresh()} />
 
   const { data, stale } = state
-  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly: stale !== null || writer.saving, writer, refresh }
+  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly: stale !== null || writer.saving, writer, keepPlace, refresh }
   const notice = (
     // Always present, so that a change in it is read out.
     <div role="status" className="notices">

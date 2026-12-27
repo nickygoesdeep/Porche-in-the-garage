@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { beforeEach, beforeAll, describe, expect, it } from 'vitest'
 import { loadCheckins } from '../../data/profile.js'
 import { loadPromises } from '../../data/promises.js'
-import { saveCheckinPlace } from '../../data/checkins.js'
-import { finishCheckin, WriteError, type FinishCheckin, type WriteErrorCode } from '../../data/writes.js'
+import { loadMark, saveCheckinPlace } from '../../data/checkins.js'
+import { loadLedger } from '../../data/loadLedger.js'
+import { deleteTxn, finishCheckin, saveSplits, updateTxn, WriteError, type FinishCheckin, type WriteErrorCode } from '../../data/writes.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { addTxn, daysAgo, insert, refused, seed, TODAY, type World } from './fixtures.js'
 import { createDb, type TestDb } from './harness.js'
@@ -35,6 +36,14 @@ describe('where a check-in was left', () => {
     expect(Date.parse(first!.startedAt!)).toBeGreaterThan(Date.now() - 60_000)
     await saveCheckinPlace(db.client(w.me), place({ step: 'review_promise', said: 'kept' }))
     expect(await loadCheckins(me)).toEqual([{ ...first, step: 'review_promise', said: 'kept' }])
+  })
+
+  it('leaves alone an answer it wasn’t told, and takes one back when told so', async () => {
+    await saveCheckinPlace(me, place({ step: 'review_promise', said: 'kept' }))
+    await saveCheckinPlace(me, { dueDate: TODAY, step: 'make_promise' })
+    expect(await loadCheckins(me)).toMatchObject([{ step: 'make_promise', said: 'kept' }])
+    await saveCheckinPlace(me, place({ step: 'review_promise', said: null }))
+    expect(await loadCheckins(me)).toMatchObject([{ said: null }])
   })
 
   it('is gone once it is finished, and can’t be set again', async () => {
@@ -71,8 +80,51 @@ describe('finishing a check-in', () => {
     await db.owner(`update promises set made_on = made_on - 4, made_at = made_at - interval '4 days' where user_id = $1`, [w.me.sub])
     await fails(finishCheckin(me, finish()), 'changed_since')
     const { id } = (await loadPromises(me))[0]!
-    await finishCheckin(me, finish({ settled: { promiseId: id, result: 'kept', actual: null, decidedBy: 'user' } }))
+    const mark = await loadMark(me)
+    await finishCheckin(me, finish({ settled: { promiseId: id, result: 'kept', actual: null, decidedBy: 'user', mark } }))
     expect(await loadPromises(me)).toMatchObject([{ result: 'kept', actual: null, decidedBy: 'user' }])
+  })
+
+  it('records a result only for the ledger it was worked out from', async () => {
+    await mine((sql) => insert(sql, 'promises', { kind: 'limit', job_id: w.dining, amount: 8_000, text: 'x', made_on: TODAY }))
+    await db.owner(`update promises set made_on = made_on - 7, made_at = made_at - interval '7 days' where user_id = $1`, [w.me.sub])
+    const { id: promiseId } = (await loadPromises(me))[0]!
+    const settled = (mark: string) => finish({ settled: { promiseId, result: 'kept', actual: 0, decidedBy: 'app', mark } })
+    const ai = await db.connect(w.me, 'edit')
+    const bought = async () => (await loadLedger(me)).txns.find((t) => t.amount === -9_500)!.id
+
+    // Every kind of change to the ledger, by the person or an AI, and each way a row can change.
+    const changes: [string, () => Promise<unknown>][] = [
+      ['a purchase', () => mine((sql) => addTxn(sql, w.checking, -9_500, {}, [[w.dining, -9_500]]))],
+      ['an AI’s purchase', () => db.as(ai, (sql) => addTxn(sql, w.checking, -100))],
+      ['its job', async () => saveSplits(me, { txnId: await bought(), splits: [{ jobId: w.rent, amount: -9_500 }] })],
+      ['its date', async () => updateTxn(me, await bought(), { date: daysAgo(1) })],
+      ['its removal', async () => deleteTxn(me, (await loadLedger(me)).txns.find((t) => t.amount === -9_500)!)],
+      ['a move', () => mine((sql) => insert(sql, 'assignments', { to_job_id: w.dining, amount: 1, date: TODAY }))],
+      ['a job', () => mine((sql) => sql("update jobs set name = 'Eating' where id = $1", [w.dining]))],
+      ['an account', () => mine((sql) => sql("update accounts set name = 'Bank' where id = $1", [w.checking]))],
+      ['a balance', () => mine((sql) => insert(sql, 'balance_snapshots', { account_id: w.fund, date: TODAY, balance: 1 }))],
+    ]
+    for (const [what, change] of changes) {
+      const mark = await loadMark(me)
+      expect(await loadMark(me), what).toBe(mark)
+      await change()
+      expect(await loadMark(me), what).not.toBe(mark)
+      await fails(finishCheckin(me, settled(mark)), 'figures_changed')
+    }
+    await fails(finishCheckin(me, settled('')), 'figures_changed')
+    expect(await loadPromises(me)).toMatchObject([{ result: 'open' }])
+
+    // Where the check-in was left, and what someone else does, change no figures.
+    const mark = await loadMark(me)
+    await saveCheckinPlace(me, place())
+    const other = await seed(db)
+    await db.as(other.me, (sql) => addTxn(sql, other.checking, -100))
+    const done = await finishCheckin(me, { ...settled(mark), key: 'one' })
+    expect(await loadPromises(me)).toMatchObject([{ result: 'kept' }])
+    // The same key again is the first answer, whatever has changed since.
+    await mine((sql) => addTxn(sql, w.checking, -100))
+    expect(await finishCheckin(me, { ...settled(await loadMark(me)), key: 'one' })).toEqual(done)
   })
 
   it('promises to pay only what the screen said, whatever was charged since', async () => {

@@ -3,6 +3,7 @@ import { placeIn, STEP_ORDER, steps, type StepName } from '../../../../core/src/
 import { settlement } from '../../../../core/src/promises.js'
 import type { PromiseIdea } from '../../../../core/src/suggestPromise.js'
 import type { Cents } from '../../../../core/src/types.js'
+import { confirmSettlement } from '../../../../data/checkins.js'
 import { finishCheckin, type FinishCheckin } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { draftFrom, noDraft } from '../../lib/promiseDraft.js'
@@ -10,7 +11,6 @@ import { useCheckinPlace } from '../../lib/useCheckinPlace.js'
 import { useSave } from '../../lib/useSave.js'
 import { useTitleFocus } from '../../lib/useTitleFocus.js'
 import { useToCheck } from '../../lib/useToCheck.js'
-import { Icon } from '../../ui/Icon.js'
 import { AssignStep } from './AssignStep.js'
 import { CatchUpStep } from './CatchUpStep.js'
 import { CheckinTop } from './CheckinTop.js'
@@ -51,7 +51,9 @@ export function CheckinSteps({ dueDate, notice, onFinished }: { dueDate: string;
     if (needed.includes('review_promise') && !settled) return place.setStep('review_promise')
     void save
       .run(async (key) => {
-        await finishCheckin(db, { dueDate, finishedOn: today, settled: settled && { promiseId: open!.id, ...settled }, next, key })
+        // What is recorded for good has to be true now, whatever was entered on another device since this was loaded.
+        const ended = settled && { promiseId: open!.id, ...(await confirmSettlement(db, open!, today, place.said, settled)) }
+        await finishCheckin(db, { dueDate, finishedOn: today, settled: ended, next, key })
         // Before the load that shows it is finished, so that this never looks like another device's.
         onFinished()
       })
@@ -72,12 +74,6 @@ export function CheckinSteps({ dueDate, notice, onFinished }: { dueDate: string;
   return (
     <>
       <CheckinTop step={index + 1} of={shown.length} notice={notice} />
-      {place.failed && (
-        <p role="alert" className="warning">
-          <Icon name="warning" />
-          <span>We couldn't keep your place. You can carry on here, but another device may start from an earlier step.</span>
-        </p>
-      )}
       {place.step === 'make_promise' && at !== 'make_promise' && at !== 'review_promise' && (
         <p className="lead">There is already a promise for this week, so there is none to make.</p>
       )}

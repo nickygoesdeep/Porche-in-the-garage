@@ -12,7 +12,7 @@ const FIXED_FORMATS =
   'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
   'accept_bill', 'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'delete_transaction', 'finish_checkin',
-  'give_jobs', 'import_transactions', 'link_transfer', 'my_access', 'remove_transfer', 'save_splits', 'settle_write', 'undo_agent_action',
+  'give_jobs', 'import_transactions', 'ledger_mark', 'link_transfer', 'my_access', 'remove_transfer', 'save_splits', 'settle_write', 'undo_agent_action',
   'undo_import', 'update_transaction', 'update_transfer',
 ]
 /** What an edit AI may do by writing straight to a table. Everything not listed is refused. */
@@ -370,6 +370,7 @@ describe('functions', () => {
     delete_transaction: `delete_transaction('{"id": "${txn}"}')`,
     give_jobs: `give_jobs('[{"id": "${txn}", "splits": []}]', '[]')`,
     update_transfer: `update_transfer('${transfer}', '{"description": "x"}', '[]')`,
+    ledger_mark: 'ledger_mark()',
     link_transfer: `link_transfer('${txn}', '${txn}', 0, 0, null)`,
     remove_transfer: `remove_transfer('${transfer}', true)`,
     undo_agent_action: `undo_agent_action('${call}')`,
@@ -403,7 +404,7 @@ describe('functions', () => {
       if (AI_CALLS.includes(fn)) expect(result, fn).toHaveLength(1)
       else expect(result, fn).toMatch('not_allowed')
       // These name nothing of mine, so another user just does their own.
-      if (['accept_bill', 'finish_checkin', 'settle_write'].includes(fn)) continue
+      if (['accept_bill', 'finish_checkin', 'ledger_mark', 'settle_write'].includes(fn)) continue
       expect(await attempt(theirs.me, `select ${text}`), fn).toMatch(/not_found|invalid/)
     }
   })

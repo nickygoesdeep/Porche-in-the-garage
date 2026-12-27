@@ -113,10 +113,10 @@ it('news of a part-saved change says why the rest was not', () => {
   expect(partly.message).toBe("Only part of that was saved. Something in the rest couldn't be found. It may have been deleted.")
   expect(failedNews(partly).text).toBe("Only part of your last change was saved. Something in the rest couldn't be found. It may have been deleted. Check what's there now.")
   expect(failedNews(missing).text).toMatch(/^Your last change wasn't saved/)
-  // "No money was moved" would be untrue of the part that was.
+  // "Nothing was done" would be untrue of the part that was.
   const changed = new WriteError('figures_changed').afterOthers()
   expect(changed.message).toContain('Only part of that was saved')
-  expect(changed.message).not.toContain('no money was moved')
+  expect(changed.message).not.toContain('nothing was done')
   for (const code of ['cancelled', 'failed'] as const) {
     expect(new WriteError(code).afterOthers().message).toContain('Only part of that was saved')
     expect(new WriteError(code).afterOthers().message).not.toContain('Nothing was saved')

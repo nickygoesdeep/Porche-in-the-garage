@@ -4,6 +4,7 @@ import { dayOfWeek, addDays, formatDay, todayIn } from '../../core/src/dates.js'
 import type { Cents } from '../../core/src/types.js'
 import { loadCheckins, saveProfile } from '../../data/profile.js'
 import { loadPromises } from '../../data/promises.js'
+import { loadMark, saveCheckinPlace } from '../../data/checkins.js'
 import { addTxns, finishCheckin, giveJobs, saveTransfer, type FinishCheckin } from '../../data/writes.js'
 import { faults } from './faults.js'
 import { expect, heading, signIn, test as base } from './fixtures.js'
@@ -181,6 +182,122 @@ test('"I did keep it" is kept beside the number, on any device, and can be taken
   await button(page, 'Finish check-in').click()
   await reaches(page, TITLES.done)
   expect(await promises(w)).toMatchObject([{ result: 'kept', actual: usd(95), decidedBy: 'user' }])
+})
+
+test.describe('keeping the place', () => {
+  const overspent = async (where: Where, clock: Clock) => {
+    const w = await promised(where, DINING_80)
+    await clock.to('2027-01-06T18:00:00Z', w)
+    await spend(w, 95)
+    await clock.to('2027-01-10T18:00:00Z', w)
+    return w
+  }
+
+  test('never holds up finishing, however slow it is', async ({ page, backend, person, clock, network }) => {
+    const w = await overspent({ backend, person }, clock)
+    await toReview(page)
+    await expect.poll(async () => (await kept(w))?.step).toBe('review_promise')
+    const release = network.hold('/checkins', 'PATCH')
+    await button(page, 'I did keep it').click()
+    await next(page)
+    await reaches(page, TITLES.promise)
+    await page.getByRole('radio', { name: 'No promise this week' }).check()
+    await expect(button(page, 'Finish check-in')).toBeEnabled({ timeout: 1000 })
+    await button(page, 'Finish check-in').click()
+    await reaches(page, TITLES.done)
+    release('sent')
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByText(/wasn't saved|couldn't/)).toHaveCount(0)
+    expect(await promises(w)).toMatchObject([{ result: 'kept', actual: usd(95), decidedBy: 'user' }])
+    expect(await kept(w)).toMatchObject({ step: null, finishedOn: '2027-01-10' })
+  })
+
+  test('still happens when they leave during another save', async ({ page, backend, person, clock, network }) => {
+    const w = await world({ backend, person })
+    await clock.to('2027-01-10T18:00:00Z', w)
+    await w.job('Fun', 'spending')
+    await w.spend('Fun', usd(38))
+    await signIn(page)
+    await openCheckin(page)
+    await next(page)
+    await reaches(page, TITLES.cover)
+    await expect.poll(async () => (await kept(w))?.step).toBe('cover')
+    const release = network.hold('/rpc/assign_money')
+    await button(page, 'Cover Fun').click()
+    await button(page, 'Move money').click()
+    await button(page, 'Leave it for later').click()
+    await page.getByRole('link', { name: 'Close the check-in' }).click()
+    release('sent')
+    await expect.poll(async () => (await kept(w))?.step).not.toBe('cover')
+  })
+
+  test('that fails is said once, and goes when the next one is kept', async ({ page, backend, person, clock, network }) => {
+    const w = await overspent({ backend, person }, clock)
+    await toReview(page)
+    await expect.poll(async () => (await kept(w))?.step).toBe('review_promise')
+    network.fail('PATCH', '/checkins', 'refused', 2)
+    const said = page.getByText("We couldn't keep your place in the check-in.")
+    await next(page)
+    await expect(said).toHaveCount(1)
+    await button(page, 'Back').click()
+    await page.waitForLoadState('networkidle')
+    await expect(said).toHaveCount(1)
+    await next(page)
+    await expect(said).toHaveCount(0)
+    expect((await kept(w))?.step).toBe('make_promise')
+  })
+
+  test('on one device never takes back what was said on another', async ({ page, backend, person, clock }) => {
+    const w = await overspent({ backend, person }, clock)
+    await toReview(page)
+    await expect.poll(async () => (await kept(w))?.step).toBe('review_promise')
+    await saveCheckinPlace(w.db, { dueDate: '2027-01-10', step: 'review_promise', said: 'kept' })
+    await next(page)
+    await expect.poll(async () => (await kept(w))?.step).toBe('make_promise')
+    expect((await kept(w))?.said).toBe('kept')
+    await expect(page.getByText('Kept, as you said')).toBeVisible()
+  })
+})
+
+test('a purchase on another device is never missed by the result that is recorded', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await toReview(page)
+  await expect(promiseEnd(page)).toContainText('Kept: $0 of $80')
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await expect.poll(async () => (await kept(w))?.step).toBe('make_promise')
+  await page.waitForLoadState('networkidle')
+  w.today = '2027-01-08'
+  await spend(w, 95)
+  await button(page, 'Finish check-in').click()
+  await expect(page.getByRole('alert')).toContainText('The figures have changed since you last saw them')
+  await expect(page.getByText('$95 of $80, $15 over')).toBeVisible()
+  expect(await promises(w)).toMatchObject([{ result: 'open' }])
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  expect(await promises(w)).toMatchObject([{ result: 'missed', actual: usd(95), decidedBy: 'app' }])
+})
+
+test('nor is one that lands between the last look and the save', async ({ page, backend, person, clock, network }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await toReview(page)
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await expect.poll(async () => (await kept(w))?.step).toBe('make_promise')
+  const release = network.hold('/rpc/finish_checkin')
+  const sent = page.waitForRequest((r) => r.url().endsWith('/rpc/finish_checkin'))
+  await button(page, 'Finish check-in').click()
+  await sent
+  w.today = '2027-01-08'
+  await spend(w, 95)
+  release('sent')
+  await expect(page.getByRole('alert')).toContainText('The figures have changed since you last saw them')
+  expect(await promises(w)).toMatchObject([{ result: 'open' }])
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  expect(await promises(w)).toMatchObject([{ result: 'missed', actual: usd(95), decidedBy: 'app' }])
 })
 
 test('paying what was planned keeps a promise, even when new purchases used it all up', async ({ page, backend, person, clock }) => {
@@ -589,7 +706,7 @@ test('a purchase entered late changes the number, not the result, and Home says 
   await spend(w, 79)
   await clock.to('2027-01-10T18:00:00Z', w)
   const [last] = await promises(w)
-  await finish(w, { settled: { promiseId: last!.id, result: 'kept', actual: usd(79), decidedBy: 'app' } })
+  await finish(w, { settled: { promiseId: last!.id, result: 'kept', actual: usd(79), decidedBy: 'app', mark: await loadMark(w.db) } })
   await signIn(page)
   await expect(page.getByText('Net worth')).toBeVisible()
   await expect(page.getByRole('note')).toHaveCount(0)

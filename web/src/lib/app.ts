@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createContext, useContext } from 'react'
+import type { Place } from '../../../data/checkins.js'
 import type { AppData } from './savedCopy.js'
 import type { Writer } from './useWriter.js'
 
@@ -16,6 +17,8 @@ export interface App {
   /** The data may be out of date, or a save is running or not settled yet, so nothing can be saved. */
   readOnly: boolean
   writer: Writer
+  /** Keeps where a check-in was left, as soon as that can be saved. Nothing waits for it. */
+  keepPlace: (place: Place) => void
   /** Loads everything again. Never throws. */
   refresh: () => Promise<void>
 }

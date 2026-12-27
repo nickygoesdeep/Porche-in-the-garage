@@ -72,13 +72,35 @@ begin
 end
 $$;
 
--- As in 0003, with two more refusals. A promise that is ready to look at can't be passed over by a screen that never
+-- What the person's ledger is like at this moment, in one word: a different one after any change to it. A screen that
+-- reads this first, then the ledger, can say later which ledger its figures came from.
+create function public.ledger_mark() returns text
+language plpgsql stable set search_path = '' as $$
+declare
+  t text;
+  rows_mark text;
+  mark text := '';
+begin
+  if not private.is_person() then raise exception 'not_allowed'; end if;
+  foreach t in array array['accounts', 'assignments', 'balance_snapshots', 'jobs', 'transaction_splits', 'transactions'] loop
+    execute format('select md5(coalesce(string_agg(md5(r::text), '''' order by r.id), '''')) from public.%I r where r.user_id = auth.uid()', t)
+      into rows_mark;
+    mark := mark || rows_mark;
+  end loop;
+  return md5(mark);
+end
+$$;
+revoke all on function public.ledger_mark() from public, anon, authenticated, service_role;
+grant execute on function public.ledger_mark() to authenticated;
+
+-- As in 0003, with three more refusals. A result is taken only with the mark of the ledger it was worked out from, and
+-- only while that is still the ledger: this call has the lock that every change to it needs, so nothing can come between. A promise that is ready to look at can't be passed over by a screen that never
 -- loaded it. And what must be paid for a debt promise (`pay_told` in `p_next`) has to be what the screen said.
 create or replace function public.finish_checkin(p_due_date date, p_finished_on date, p_settled jsonb, p_next jsonb, p_key text)
 returns public.checkins
 language plpgsql set search_path = '' as $$
 declare
-  hash text := md5(jsonb_build_array(p_due_date, p_finished_on, p_settled, p_next)::text);
+  hash text := md5(jsonb_build_array(p_due_date, p_finished_on, p_settled - 'mark', p_next)::text);
   result public.checkins;
   promise public.promises;
   told bigint;
@@ -103,6 +125,7 @@ begin
       raise exception 'changed_since';
     end if;
     if p_finished_on - promise.made_on < 4 then raise exception 'too_soon'; end if;
+    if p_settled ->> 'mark' is distinct from public.ledger_mark() then raise exception 'figures_changed'; end if;
     if coalesce(p_settled ->> 'result', 'open') not in ('kept', 'missed') then raise exception 'invalid'; end if;
     update public.promises p set result = p_settled ->> 'result', actual = (p_settled ->> 'actual')::bigint,
       decided_by = p_settled ->> 'decided_by'

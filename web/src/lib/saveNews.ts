@@ -23,6 +23,13 @@ export function failedNews(error: WriteError): SaveNews {
   return news(false, `Your last change wasn't saved. ${error.message}`)
 }
 
+/** The place in a check-in wasn't kept. It always has the same id, so that it is said once and goes when one is kept. */
+export const placeNews = (): SaveNews => ({
+  id: 'place',
+  isGood: false,
+  text: "We couldn't keep your place in the check-in. You can carry on, but another device may start from an earlier step.",
+})
+
 /** What became of the saves that were in progress when the app was last closed. */
 export function reopenedNews(outcomes: Outcome[]): SaveNews {
   if (outcomes.length === 1) return outcomes[0] === 'saved' ? savedNews() : failedNews(new WriteError('cancelled'))

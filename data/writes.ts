@@ -19,7 +19,7 @@ const MESSAGES = {
   archived: 'That account is archived.',
   balance_not_zero: 'An archived account must have a balance of zero.',
   key_reused: 'That was already saved with different details.',
-  figures_changed: 'The figures have changed since you last saw them, so no money was moved. Check them, then try again.',
+  figures_changed: 'The figures have changed since you last saw them, so nothing was done. Check them, then try again.',
   changed_since: 'Something has changed since, so nothing was done.',
   in_use: "It's in use by something else, so nothing was done.",
   too_soon: 'That promise is less than four days old.',
@@ -329,12 +329,17 @@ export async function undoImport(db: SupabaseClient, batchId: string, seen?: Txn
 export interface FinishCheckin {
   dueDate: string
   finishedOn: string
-  /** How the open promise ended. `decidedBy: 'user'` is the user's own answer; `actual` stays the app's number. */
+  /**
+   * How the open promise ended. `decidedBy: 'user'` is the user's own answer; `actual` stays the app's number. `mark` is
+   * `loadMark` from before the ledger it was worked out from was loaded: if that has changed, all of it is refused with
+   * `figures_changed`.
+   */
   settled: {
     promiseId: string
     result: 'kept' | 'missed'
     actual: Cents | null
     decidedBy: 'app' | 'user'
+    mark: string
   } | null
   /** `payTold` is what the screen says must be paid. If that has changed, all of it is refused with `figures_changed`. */
   next: Pick<Promise_, 'kind' | 'targetId' | 'amount' | 'text' | 'payTold'> | null
@@ -352,6 +357,7 @@ export async function finishCheckin(db: SupabaseClient, c: FinishCheckin): Promi
       result: settled.result,
       actual: settled.actual,
       decided_by: settled.decidedBy,
+      mark: settled.mark,
     },
     p_next: next && {
       kind: next.kind,

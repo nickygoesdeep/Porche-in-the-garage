@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { CsvMap, DraftTxn } from '../../core/src/csv.js'
+import { loadMark } from '../../data/checkins.js'
 import { parseCsv } from '../../core/src/csv.js'
 import { accountBalance, canAssign, jobAvailable, summary } from '../../core/src/ledger.js'
 import { billStatus } from '../../core/src/shortfall.js'
@@ -273,7 +274,7 @@ describe('finishCheckin', () => {
   it('records the unassigned money, settles the promise and saves the next, once', async () => {
     const promiseId = await openPromise(7)
     await mine((sql) => insert(sql, 'checkins', { due_date: TODAY, started_at: new Date().toISOString() }))
-    const c = finish({ settled: { promiseId, result: 'missed', actual: 900, decidedBy: 'app' }, next: next() })
+    const c = finish({ settled: { promiseId, result: 'missed', actual: 900, decidedBy: 'app', mark: await loadMark(me) }, next: next() })
     const done = await finishCheckin(me, c)
     expect(done).toMatchObject({ dueDate: TODAY, finishedOn: TODAY, unassignedAtFinish: 100_000 })
     expect(done.startedAt).not.toBeNull()
@@ -289,13 +290,13 @@ describe('finishCheckin', () => {
 
   it('lets the user overrule a miss, keeping the app’s number', async () => {
     const promiseId = await openPromise(7)
-    await finishCheckin(me, finish({ settled: { promiseId, result: 'kept', actual: 900, decidedBy: 'user' } }))
+    await finishCheckin(me, finish({ settled: { promiseId, result: 'kept', actual: 900, decidedBy: 'user', mark: await loadMark(me) } }))
     expect(await promises()).toMatchObject([{ result: 'kept', actual: 900, decided_by: 'user' }])
   })
 
   it('leaves a promise under four days old open, and adds no other', async () => {
     const promiseId = await openPromise(3)
-    const settled = { promiseId, result: 'kept' as const, actual: 0, decidedBy: 'app' as const }
+    const settled = { promiseId, result: 'kept' as const, actual: 0, decidedBy: 'app' as const, mark: '' }
     await fails(finishCheckin(me, finish({ settled })), 'too_soon')
     await fails(finishCheckin(me, finish({ next: next() })), 'promise_open')
     expect(await mine((sql) => sql('select 1 from checkins'))).toEqual([])
@@ -305,7 +306,7 @@ describe('finishCheckin', () => {
 
   it('saves nothing when any part fails, and is never for an AI', async () => {
     await fails(finishCheckin(me, finish({ next: { ...next(), targetId: randomUUID() } })), 'in_use')
-    await fails(finishCheckin(me, finish({ settled: { promiseId: randomUUID(), result: 'kept', actual: 0, decidedBy: 'app' } })), 'changed_since')
+    await fails(finishCheckin(me, finish({ settled: { promiseId: randomUUID(), result: 'kept', actual: 0, decidedBy: 'app', mark: '' } })), 'changed_since')
     await fails(finishCheckin(me, finish({ finishedOn: daysAgo(5) })), 'invalid')
     await fails(finishCheckin(ai, finish()), 'not_allowed')
     expect(await mine((sql) => sql('select 1 from checkins'))).toEqual([])
