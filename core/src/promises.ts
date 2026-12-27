@@ -31,14 +31,18 @@ export const MIN_DAYS_APART = 4
 /** Whether a promise is old enough to judge. A younger one carries over to the next check-in. */
 export const isReadyForReview = (p: Promise_, today: string): boolean => daysBetween(p.madeOn, today) >= MIN_DAYS_APART
 
+/** The last days that can ever count toward a limit and toward a debt. Money set aside has no such day. */
+const lastLimitDay = (p: Promise_): string => addDays(p.madeOn, 6)
+const lastDebtDay = (p: Promise_): string => addDays(p.madeOn, 7)
+
 /** The week a promise covers: 7 days from the day it was made, or up to the day before the review if sooner. */
 export function promiseWindow(p: Promise_, reviewDate: string): { from: string; to: string } {
-  const to = earlier(addDays(p.madeOn, 6), addDays(reviewDate, -1))
+  const to = earlier(lastLimitDay(p), addDays(reviewDate, -1))
   return { from: p.madeOn, to: to < p.madeOn ? p.madeOn : to }
 }
 
 /** The last day whose payments count toward a debt. Unlike a limit, the review day counts. */
-const lastPayDay = (p: Promise_, reviewDate: string): string => earlier(reviewDate, addDays(p.madeOn, 7))
+const lastPayDay = (p: Promise_, reviewDate: string): string => earlier(reviewDate, lastDebtDay(p))
 
 /** The days a promise is judged on, for showing. */
 export function judgedPeriod(p: Promise_, reviewDate: string): { from: string; to: string } {
@@ -46,16 +50,38 @@ export function judgedPeriod(p: Promise_, reviewDate: string): { from: string; t
   return { from: p.madeOn, to: p.kind === 'pay_debt' ? lastPayDay(p, reviewDate) : reviewDate }
 }
 
-/** Whether a transaction came after the promise, going by when it was entered on the day itself. */
-const isSince = (p: Promise_, t: Txn): boolean =>
-  t.date > p.madeOn || (t.date === p.madeOn && Date.parse(t.createdAt) >= Date.parse(p.madeAt))
+/** The most days that today can differ by between two timezones. A date further ahead was put right since it was entered. */
+const MOST_DAYS_MOVED = 2
 
-/** Counted transactions between two dates, without those already entered when the promise was made. */
-const txnsSince = (p: Promise_, l: Ledger, to: string): Txn[] => l.txns.filter((t) => t.counted && t.date <= to && isSince(p, t))
+/**
+ * When a promise is judged: the day, and the moment the check-in that settled it finished, or null for now. Choosing
+ * another timezone can move today back, so something entered by that moment can be dated after that day. It was done
+ * all the same, and counts. What was entered later and is dated after it doesn't.
+ */
+interface Review {
+  on: string
+  at: string | null
+}
+const isAheadOf = (review: Review, row: { date: string; createdAt: string }): boolean =>
+  row.date > review.on && row.date <= addDays(review.on, MOST_DAYS_MOVED) && (review.at === null || Date.parse(row.createdAt) <= Date.parse(review.at))
+
+/**
+ * Whether a transaction came after the promise. By when it was entered on the day itself, and on the next days, which
+ * could have been today already in another timezone.
+ */
+const isSince = (p: Promise_, t: Txn): boolean =>
+  t.date > addDays(p.madeOn, MOST_DAYS_MOVED) || (t.date >= p.madeOn && Date.parse(t.createdAt) >= Date.parse(p.madeAt))
+
+/**
+ * Counted transactions up to a day, without those already entered when the promise was made. Those dated ahead of the
+ * review count up to `last`, the promise's own last day.
+ */
+const txnsSince = (p: Promise_, l: Ledger, to: string, last: string, review: Review): Txn[] =>
+  l.txns.filter((t) => t.counted && (t.date <= to || (t.date <= last && isAheadOf(review, t))) && isSince(p, t))
 
 /** Net of refunds, but never below zero. */
-function spent(p: Promise_, l: Ledger, reviewDate: string): Cents {
-  const splits = txnsSince(p, l, promiseWindow(p, reviewDate).to).flatMap((t) => t.splits)
+function spent(p: Promise_, l: Ledger, review: Review): Cents {
+  const splits = txnsSince(p, l, promiseWindow(p, review.on).to, lastLimitDay(p), review).flatMap((t) => t.splits)
   return Math.max(0, 0 - total(splits.filter((s) => s.jobId === p.targetId).map((s) => s.amount)))
 }
 
@@ -75,8 +101,8 @@ const isSameAim = (p: Promise_, next: Promise_ | null): next is Promise_ => next
  * The payments into a card or loan that can count toward a promise. Refunds and money from another card or loan can't.
  * Nor can one that came after the `next` promise for the same debt: a payment counts toward one promise.
  */
-function paymentsTo(account: Account, p: Promise_, l: Ledger, reviewDate: string, next: Promise_ | null): Txn[] {
-  return txnsSince(p, l, lastPayDay(p, reviewDate)).filter(
+function paymentsTo(account: Account, p: Promise_, l: Ledger, review: Review, next: Promise_ | null): Txn[] {
+  return txnsSince(p, l, lastPayDay(p, review.on), lastDebtDay(p), review).filter(
     (t) =>
       t.accountId === account.id && t.transferId !== null && t.amount > 0 && !isFromDebt(t, l) && !(isSameAim(p, next) && isSince(next, t)),
   )
@@ -103,8 +129,8 @@ const movedDebtAway = (account: Account, p: Promise_, l: Ledger): boolean =>
   )
 
 /** Money assigned to the job less money moved out of it, from the moment of the promise. */
-const saved = (p: Promise_, l: Ledger, reviewDate: string): Cents =>
-  putIn(p, l.assignments.filter((a) => Date.parse(a.createdAt) > Date.parse(p.madeAt) && a.date <= reviewDate))
+const saved = (p: Promise_, l: Ledger, review: Review): Cents =>
+  putIn(p, l.assignments.filter((a) => Date.parse(a.createdAt) > Date.parse(p.madeAt) && (a.date <= review.on || isAheadOf(review, a))))
 
 /** What these moves put into the promise's job, less what they took out. */
 function putIn(p: Promise_, moves: Assignment[]): Cents {
@@ -121,12 +147,12 @@ type Because = 'amount' | 'cleared' | 'paid_as_told'
  * The number a promise is judged by and what keeps it (null for nothing), or null when only the user can say:
  * own words, no amount, or a target that is gone.
  */
-function judge(p: Promise_, l: Ledger, reviewDate: string, next: Promise_ | null = null): { actual: Cents; because: Because | null } | null {
+function judge(p: Promise_, l: Ledger, review: Review, next: Promise_ | null): { actual: Cents; because: Because | null } | null {
   if (p.kind === 'own_words' || p.amount === null) return null
   if (p.kind === 'pay_debt') {
     const account = accountOf(p, l)
     if (!account) return null
-    const payments = paymentsTo(account, p, l, reviewDate, next)
+    const payments = paymentsTo(account, p, l, review, next)
     const actual = paidOff(account, payments)
     // Paying what the app said to pay is enough, even if new purchases then used part of it.
     const paidAsTold = p.payTold !== null && total(payments.map((t) => t.amount)) >= p.payTold
@@ -135,21 +161,25 @@ function judge(p: Promise_, l: Ledger, reviewDate: string, next: Promise_ | null
   }
   if (!l.jobs.some((j) => j.id === p.targetId)) return null
   if (p.kind === 'save') {
-    const actual = saved(p, l, reviewDate)
+    const actual = saved(p, l, review)
     return { actual, because: actual >= p.amount ? 'amount' : null }
   }
-  const actual = spent(p, l, reviewDate)
+  const actual = spent(p, l, review)
   return { actual, because: actual <= p.amount ? 'amount' : null }
 }
 
-/** How a promise that is ready for review went, or null when only the user can say. Give the `next` one once there is one. */
+/**
+ * How a promise that is ready for review went, or null when only the user can say. Give the `next` one once there is
+ * one, and once a check-in has settled it, the moment that finished, so that this counts what it did.
+ */
 export function howItWent(
   p: Promise_,
   l: Ledger,
   reviewDate: string,
   next: Promise_ | null = null,
+  finishedAt: string | null = null,
 ): { actual: Cents; result: 'kept' | 'missed'; because: Because | null } | null {
-  const judged = judge(p, l, reviewDate, next)
+  const judged = judge(p, l, { on: reviewDate, at: finishedAt }, next)
   return judged && { ...judged, result: judged.because ? 'kept' : 'missed' }
 }
 
@@ -181,7 +211,7 @@ export const promiseAfter = (p: Promise_, promises: Promise_[]): Promise_ | null
  */
 export function changedSince(p: Promise_, l: Ledger, review: { on: string; at: string }, next: Promise_ | null): Cents | null {
   if (p.result === 'open' || p.actual === null) return null
-  const went = howItWent(p, l, review.on, next)
+  const went = howItWent(p, l, review.on, next, review.at)
   if (went === null) return null
   const now = p.kind === 'save' ? went.actual - sinceReview(p, l, review, next) : went.actual
   return now === p.actual ? null : now
@@ -207,7 +237,7 @@ export function promiseProgress(
   reviewDate: string,
   final = false,
 ): { actual: Cents; result: 'open' | 'kept' | 'missed' } {
-  const judged = judge(p, l, reviewDate)
+  const judged = judge(p, l, { on: reviewDate, at: null }, null)
   if (judged === null) return { actual: 0, result: 'open' }
   const { actual } = judged
   const kept = judged.because !== null

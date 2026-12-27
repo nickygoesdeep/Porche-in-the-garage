@@ -49,9 +49,11 @@ describe('endWords', () => {
 })
 
 describe('settledWords', () => {
+  const review = { on: '2026-01-11', at: '2026-01-11T18:00:00Z' }
+
   it('uses the number recorded then, not the one it would be now', () => {
-    expect(settledWords(promise({ result: 'kept', actual: usd(79), decidedBy: 'app' }), l, '2026-01-11', null).line.text).toBe('Kept: $79 of $80')
-    expect(settledWords(promise({ result: 'missed', actual: usd(95), decidedBy: 'app' }), l, '2026-01-11', null).line.text).toBe('$95 of $80, $15 over')
+    expect(settledWords(promise({ result: 'kept', actual: usd(79), decidedBy: 'app' }), l, review, null).line.text).toBe('Kept: $79 of $80')
+    expect(settledWords(promise({ result: 'missed', actual: usd(95), decidedBy: 'app' }), l, review, null).line.text).toBe('$95 of $80, $15 over')
   })
 
   it('is not changed by a payment that belongs to the next promise', () => {
@@ -61,12 +63,12 @@ describe('settledWords', () => {
     const paid = withTxns(l, ...pay('2026-01-06', 350, 0), ...pay('2026-01-11', 150, 150))
     const last = { ...debt, result: 'kept', actual: 0, decidedBy: 'app' } as const
     const next = { ...debt, id: 'next', madeOn: '2026-01-11', madeAt: '2026-01-11T18:00:00Z' }
-    expect(settledWords(last, paid, '2026-01-11', next).more).toBe('You paid the $350 you planned; new purchases used it up.')
+    expect(settledWords(last, paid, review, next).more).toBe('You paid the $350 you planned; new purchases used it up.')
   })
 
   it('claims no reason it can no longer see, when what was entered since has changed the figures', () => {
     // No payment is there now, so neither "you paid the $350" nor "it's all paid off" can be said.
-    expect(settledWords({ ...debt, result: 'kept', actual: usd(100), decidedBy: 'app' }, l, '2026-01-11', null)).toEqual({ line: { text: 'Kept', tone: 'good' } })
+    expect(settledWords({ ...debt, result: 'kept', actual: usd(100), decidedBy: 'app' }, l, review, null)).toEqual({ line: { text: 'Kept', tone: 'good' } })
   })
 })
 

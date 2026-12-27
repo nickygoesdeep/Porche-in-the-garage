@@ -38,13 +38,14 @@ export function payWords(p: Pick<Promise_, 'kind' | 'targetId' | 'amount'>, l: L
 
 /**
  * The same for one already settled: the number is the one recorded then, whatever has been entered since. Why it was
- * kept isn't recorded, so when the figures no longer show it, only the result is said. `next` is the promise after it.
+ * kept isn't recorded, so when the figures no longer show it, only the result is said. `review` is the day of the check-in
+ * that settled it and the moment that finished, and `next` is the promise after it.
  */
-export function settledWords(p: Promise_, l: Ledger, reviewDate: string, next: Promise_ | null): ReturnType<typeof endWords> {
+export function settledWords(p: Promise_, l: Ledger, review: { on: string; at: string }, next: Promise_ | null): ReturnType<typeof endWords> {
   const said = { result: p.result === 'kept' ? 'kept' : 'missed', decidedBy: p.decidedBy ?? 'app' } as const
   if (p.actual === null) return endWords(p, null, said)
   const isShort = gapOf(p, p.actual) > 0
-  const now = howItWent(p, l, reviewDate, next)
+  const now = howItWent(p, l, review.on, next, review.at)
   const because = said.result === 'missed' ? null : !isShort ? 'amount' : now?.actual === p.actual ? now.because : null
   if (said.result === 'kept' && said.decidedBy === 'app' && because === null) return endWords(p, null, said)
   return endWords(p, { actual: p.actual, result: said.result, because }, said)

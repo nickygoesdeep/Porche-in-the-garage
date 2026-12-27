@@ -32,7 +32,7 @@ export function CheckinDone({ checkin, isMine, notice, onNext }: Props) {
   const ended = promises.find((p) => reviewedIn(p, checkins)?.id === checkin.id)
   const open = promises.find((p) => p.result === 'open')
   const left = checkin.unassignedAtFinish ?? 0
-  const { line, more } = ended ? settledWords(ended, ledger, checkin.finishedOn!, promiseAfter(ended, promises)) : {}
+  const { line, more } = ended ? settledWords(ended, ledger, { on: checkin.finishedOn!, at: checkin.finishedAt! }, promiseAfter(ended, promises)) : {}
   return (
     <>
       <CheckinTop notice={notice} />

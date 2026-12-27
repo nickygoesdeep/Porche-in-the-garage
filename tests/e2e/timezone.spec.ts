@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { accountBalance } from '../../core/src/ledger.js'
-import { saveCheckinPlace } from '../../data/checkins.js'
+import { loadMark, saveCheckinPlace } from '../../data/checkins.js'
 import { loadCheckins, loadProfile, saveProfile } from '../../data/profile.js'
 import { loadPromises } from '../../data/promises.js'
 import { finishCheckin } from '../../data/writes.js'
@@ -154,4 +154,38 @@ test('today going on a day opens a check-in that is due there, at the place it w
   await expect(card(page).getByRole('status')).toHaveText('Your days now follow Tokyo time.')
   await page.goto('/check-in')
   await expect(heading(page, 'How did your promise go?')).toBeVisible()
+})
+
+test('money put toward a promise on what is now tomorrow is counted in a check-in done today', async ({ page, backend, person, clock }) => {
+  // Ten on a Sunday morning in Tokyo each time, and still Saturday evening in Chicago.
+  await clock.to('2026-12-27T01:00:00Z')
+  const w = await living({ backend, person }, TOKYO, '2026-12-27')
+  await clock.to('2027-01-03T01:00:00Z', w, TOKYO)
+  await w.job('Trip', 'goal', { target: usd(500) })
+  const [last] = await loadPromises(w.db)
+  const settled = { promiseId: last!.id, result: 'kept' as const, actual: 0, decidedBy: 'app' as const, mark: await loadMark(w.db) }
+  const next = { kind: 'save' as const, targetId: w.jobs.Trip!, amount: usd(50), text: '$50 to Trip', payTold: null }
+  await finishCheckin(w.db, { dueDate: DAY0, finishedOn: DAY0, settled, next, key: crypto.randomUUID() })
+  await clock.to('2027-01-10T01:00:00Z', w, TOKYO)
+  await w.assign('Dining', 'Trip', usd(50))
+
+  await open(page, '/settings')
+  await button(page, USE).click()
+  await expect(card(page)).toContainText("where it's Saturday, Jan 9")
+  await page.goto('/')
+  await expect(page.getByRole('region', { name: "This week's promise" })).toContainText('$50 saved')
+
+  // Their check-in day is Sunday, so this one is done a day early.
+  await saveCheckinPlace(w.db, { dueDate: '2027-01-10', step: 'review_promise' })
+  await page.goto('/check-in')
+  await expect(heading(page, 'How did your promise go?')).toBeVisible()
+  await expect(page.getByText('Kept: $50 of $50')).toBeVisible()
+  await button(page, 'Continue').click()
+  await page.getByRole('radio', { name: /^No promise/ }).check()
+  await button(page, 'Finish check-in').click()
+  await expect(heading(page, 'Your check-in is done')).toBeVisible()
+  await expect(page.getByText('Kept: $50 of $50')).toBeVisible()
+  expect((await loadPromises(w.db)).find((p) => p.kind === 'save')).toMatchObject({ result: 'kept', actual: usd(50), decidedBy: 'app' })
+  await page.goto('/')
+  await expect(page.getByText('The result stays as it was')).toHaveCount(0)
 })

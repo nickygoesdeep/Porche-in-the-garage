@@ -125,6 +125,11 @@ describe('pay_debt on a card', () => {
     expect(result(withTxns(l, ...pay(350, 150)))).toEqual({ actual: usd(150), result: 'kept' })
   })
 
+  it('leaves out a payment entered after an early review', () => {
+    const paid = withTxns(start, ...pay(150, 150, '2026-01-09'))
+    expect(howItWent(p, paid, '2026-01-08', null, '2026-01-08T18:00:00Z')).toMatchObject({ actual: 0, result: 'missed' })
+  })
+
   it('stays kept when more is charged afterwards', () => {
     const l = withTxns(start, ...pay(150, 150), charge(100, '2026-01-08'))
     expect(result(l)).toEqual({ actual: usd(150), result: 'kept' })
@@ -140,7 +145,6 @@ describe('pay_debt on a card', () => {
   it.each([
     ['the day before promising', '2026-01-03', REVIEW, 0],
     ['the review day', '2026-01-11', REVIEW, 150],
-    ['after an early review', '2026-01-09', '2026-01-08', 0],
     ['more than 7 days after promising, reviewed late', '2026-01-12', '2026-01-25', 0],
     ['7 days after promising, reviewed late', '2026-01-11', '2026-01-25', 150],
   ])('a payment dated %s', (_name, date, reviewDate, dollars) => {
@@ -369,8 +373,9 @@ describe('save', () => {
     expect(result([move(null, 'fund', 100, MADE_ON, '2026-01-04T18:00:01.000Z')]).actual).toBe(usd(100))
   })
 
-  it('stops at the review date', () => {
-    expect(result([move(null, 'fund', 100, '2026-01-12')]).actual).toBe(0)
+  it('stops at the review', () => {
+    const later = withAssignments(start, move(null, 'fund', 100, '2026-01-12'))
+    expect(howItWent(p, later, REVIEW, null, `${REVIEW}T18:00:00Z`)!.actual).toBe(0)
     expect(result([move(null, 'fund', 100, '2026-01-20')], true, '2026-01-25').result).toBe('kept')
   })
 
