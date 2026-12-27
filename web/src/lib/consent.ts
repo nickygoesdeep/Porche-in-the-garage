@@ -1,5 +1,6 @@
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import { connectAgent, disconnectAgent, type Access } from '../../../data/agents.js'
+import { WriteError } from '../../../data/writes.js'
 import { agentName } from './plainText.js'
 import { isSafeAddress } from './returnAddress.js'
 import { continueWithGoogle, signInProblem } from './signIn.js'
@@ -111,7 +112,10 @@ export async function decideConsent(db: SupabaseClient, r: ConsentRequest, acces
     await connectAgent(db, { clientId: r.clientId, name: r.name, access })
   } catch (error) {
     record('could not save access', error)
-    return (await takeBack()) ?? { problem: NOT_CONNECTED }
+    const unsure = await takeBack()
+    // Without a definite refusal it may still be on its way, and arrive after being taken back.
+    const isRefused = error instanceof WriteError && error.code !== 'failed'
+    return unsure ?? { problem: isRefused ? NOT_CONNECTED : NOT_SURE }
   }
   const goTo = await answer(db.auth, r.id, true)
   return goTo === null ? ((await takeBack()) ?? { problem: NOT_CONNECTED }) : { goTo }

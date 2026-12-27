@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => warn.mockRestore())
 
 /** `grants` are the saves to our own table, in order, and how each ends. */
-function fake(over: { init?: unknown; session?: unknown; details?: unknown; decision?: () => unknown; signIn?: () => unknown; off?: 'fails'; on?: 'fails' } = {}) {
+function fake(over: { init?: unknown; session?: unknown; details?: unknown; decision?: () => unknown; signIn?: () => unknown; off?: 'fails'; on?: 'fails' | 'refused' } = {}) {
   const happened: string[] = []
   const decision = (what: string) => async (_id: string, options: unknown) => {
     happened.push(what)
@@ -47,6 +47,7 @@ function fake(over: { init?: unknown; session?: unknown; details?: unknown; deci
       const isOff = row.revoked_at !== undefined
       const answer = async () => {
         happened.push(isOff ? 'off' : `on ${row.access}`)
+        if (!isOff && over.on === 'refused') return { data: null, error: { code: '42501', message: 'no' } }
         return (isOff ? over.off : over.on) === 'fails' ? failed : { data: [{ id: 'g' }], error: null }
       }
       return { eq: () => ({ is: () => ({ select: answer }) }) }
@@ -111,9 +112,15 @@ describe('deciding', () => {
     expect(happened).toEqual(['on read', 'approved'])
   })
 
-  it('approves nothing when the access could not be saved, and makes sure there is none', async () => {
+  it('approves nothing when the access was refused, and makes sure there is none', async () => {
+    const { db, happened } = fake({ on: 'refused' })
+    await expect(decideConsent(db, request, 'edit')).resolves.toMatchObject({ problem: expect.stringContaining('so this app has no access') })
+    expect(happened).toEqual(['on edit', 'off'])
+  })
+
+  it('does not claim there is no access when saving it got no answer, since it may still arrive', async () => {
     const { db, happened } = fake({ on: 'fails' })
-    await expect(decideConsent(db, request, 'edit')).resolves.toMatchObject({ problem: expect.stringContaining('has no access') })
+    await expect(decideConsent(db, request, 'edit')).resolves.toMatchObject({ problem: expect.stringContaining("couldn't make sure") })
     expect(happened).toEqual(['on edit', 'off'])
   })
 

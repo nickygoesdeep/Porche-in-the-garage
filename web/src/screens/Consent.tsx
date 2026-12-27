@@ -88,7 +88,7 @@ function Outcome({ children }: { children: ReactNode }) {
 }
 
 function Address({ url }: { url: string }) {
-  const { where, address, isLookAlike } = describeAddress(url)
+  const { where, address, isLookAlike, isShortened } = describeAddress(url)
   return (
     <div className="card">
       <dl className="facts">
@@ -101,6 +101,7 @@ function Address({ url }: { url: string }) {
           <dd className="address">{address}</dd>
         </div>
       </dl>
+      {isShortened && <p className="hint">This address is very long, so only its start is shown.</p>}
       {isLookAlike && <Problem>This name uses letters that can pass for others, so it may be made to look like a site you know.</Problem>}
     </div>
   )
