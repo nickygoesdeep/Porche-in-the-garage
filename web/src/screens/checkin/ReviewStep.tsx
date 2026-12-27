@@ -65,7 +65,7 @@ export function ReviewStep({ nav, promise, settled, said, onSaid, onPromise }: P
         )}
       </section>
       {smaller && (
-        <section className="card" aria-labelledby="smaller">
+        <section className="card smaller" aria-labelledby="smaller">
           <h2 id="smaller">Try a smaller one this week?</h2>
           <p>
             {promiseTitle({ ...smaller, text: '' }, ledger)}. {smaller.reason}

@@ -117,6 +117,8 @@ export async function createDb(): Promise<TestDb> {
         await tx.exec('set local role postgres; set local allow_system_table_mods = on')
         await tx.exec(`create or replace function pg_catalog.now() returns timestamptz language sql stable as $$
           select transaction_timestamp() + coalesce(nullif(current_setting('test.ahead', true), ''), '0')::interval $$`)
+        // Whatever ran before this was planned with the real one.
+        await tx.exec('discard plans')
         await tx.query("select set_config('test.ahead', $1, false)", [`${ms} milliseconds`])
       })
     },

@@ -1201,6 +1201,7 @@ input[type='file']::file-selector-button {
 }
 .checkin form,
 .checkin .promise-end,
+.checkin .smaller,
 .checkin .panel {
   max-width: 680px;
 }
@@ -1215,6 +1216,13 @@ input[type='file']::file-selector-button {
   flex-wrap: wrap;
   gap: 0 12px;
   margin-bottom: -8px;
+}
+/* An open card must not stretch the one beside it. */
+.checkin .two-wide {
+  align-items: start;
+}
+.card .days {
+  padding: 0;
 }
 .step-actions {
   margin-top: 8px;

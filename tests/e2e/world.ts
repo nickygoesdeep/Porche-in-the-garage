@@ -4,7 +4,7 @@ import type { AccountKind, Cents, Job, Ledger } from '../../core/src/types.js'
 import { addAccount } from '../../data/accounts.js'
 import { addJob, type NewJob } from '../../data/jobs.js'
 import { loadLedger } from '../../data/loadLedger.js'
-import { saveProfile, type Profile } from '../../data/profile.js'
+import { saveProfile } from '../../data/profile.js'
 import { addTxns, assignMoney, finishCheckin } from '../../data/writes.js'
 import type { FakeBackend } from './fakeBackend.js'
 
@@ -59,8 +59,8 @@ export class World {
     return (await this.load()).jobs.find((j) => j.id === this.jobs[name])!
   }
   /** Finishes setup, so that signing in opens Home. */
-  async ready(checkinDay: Profile['checkinDay'] = 0, timezone = 'America/Chicago') {
-    await saveProfile(this.db, this.#userId, { timezone, checkinDay })
+  async ready() {
+    await saveProfile(this.db, this.#userId, { timezone: 'America/Chicago', checkinDay: 0 })
     await finishCheckin(this.db, { dueDate: this.today, finishedOn: this.today, settled: null, next: null, key: crypto.randomUUID() })
   }
 }

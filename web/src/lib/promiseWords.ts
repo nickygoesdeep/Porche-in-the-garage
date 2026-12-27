@@ -44,10 +44,16 @@ export function payWords(p: Pick<Promise_, 'kind' | 'targetId' | 'amount'>, l: L
   return `${formatCents(p.amount ?? 0)} off the old balance means paying ${pay} to ${name}, because ${formatCents(charges)} is new purchases.`
 }
 
-/** The same for one already settled: the number is the one recorded then, whatever has been entered since. */
+/**
+ * The same for one already settled: the number is the one recorded then, whatever has been entered since. Why it was
+ * kept isn't recorded, so when the figures no longer show it, only the result is said.
+ */
 export function settledWords(p: Promise_, l: Ledger, reviewDate: string): ReturnType<typeof endWords> {
   const said = { result: p.result === 'kept' ? 'kept' : 'missed', decidedBy: p.decidedBy ?? 'app' } as const
   if (p.actual === null) return endWords(p, null, said)
-  const reached = gapOf(p, p.actual) === 0 ? 'amount' : (howItWent(p, l, reviewDate)?.because ?? 'paid_as_told')
-  return endWords(p, { actual: p.actual, result: said.result, because: said.result === 'kept' ? reached : null }, said)
+  const isShort = gapOf(p, p.actual) > 0
+  const now = howItWent(p, l, reviewDate)
+  const because = said.result === 'missed' ? null : !isShort ? 'amount' : now?.actual === p.actual ? now.because : null
+  if (said.result === 'kept' && said.decidedBy === 'app' && because === null) return endWords(p, null, said)
+  return endWords(p, { actual: p.actual, result: said.result, because }, said)
 }
