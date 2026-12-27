@@ -43,6 +43,9 @@ describe('editing when a bill is due', () => {
     const early = pay('2025-12-01', 50)
     expect(status(bill(), early).nextDue).toBe('2026-01-05')
     expect(status(edited(bill(), { repeat: null }, early), early).nextDue).toBe('2026-01-05')
+    // Nor does it take a part-payment toward that date with it.
+    const rows = [early, pay('2026-01-04', 20)]
+    expect(status(edited(bill(), { repeat: null }, ...rows), ...rows)).toMatchObject({ nextDue: '2026-01-05', paidToward: usd(20) })
   })
 
   it('keeps a part-payment toward that date, and later ones finish it', () => {
@@ -123,7 +126,7 @@ const rowsOf = (payments: { date: string; amount: number }[], sign: 1 | -1) =>
   payments.map((p) => jobTxn('checking', 'b', sign * p.amount, { date: p.date }))
 
 describe.each([1, 2, 3, 20261226])('random edits, seed %i', (seed) => {
-  it('leave the next due date just as it was on screen', () => {
+  it('leave the next due date just as it was on screen', async () => {
     // Null leaves that field alone.
     const editArb = fc.record({
       due: fc.option(dateArb),
@@ -131,7 +134,7 @@ describe.each([1, 2, 3, 20261226])('random edits, seed %i', (seed) => {
       target: fc.option(fc.constantFrom(200, 400, 1000, 1600)),
       later: rowsArb,
     })
-    fc.assert(
+    await fc.assert(
       fc.property(billArb, rowsArb, fc.array(fc.record({ date: dateArb, amount: amountArb }), { maxLength: 2 }), fc.array(editArb, { minLength: 1, maxLength: 4 }), (first, payments, returns, edits) => {
         let now = bill({ target: TARGET, ...first })
         let txns = [...rowsOf(payments, -1), ...rowsOf(returns, 1)]
@@ -149,8 +152,8 @@ describe.each([1, 2, 3, 20261226])('random edits, seed %i', (seed) => {
     )
   })
 
-  it('of the amount alone never undo what is paid, and a higher one pays nothing more', () => {
-    fc.assert(
+  it('of the amount alone never undo what is paid, and a higher one pays nothing more', async () => {
+    await fc.assert(
       fc.property(billArb, rowsArb, fc.constantFrom(200, 400, 1001, 1600), (first, payments, target) => {
         const before = bill({ target: TARGET, ...first })
         const txns = rowsOf(payments, -1)
