@@ -1,10 +1,24 @@
+import { useRef } from 'react'
+import { useFocusNext } from '../lib/focus.js'
 import type { Writer } from '../lib/useWriter.js'
 import { Icon } from './Icon.js'
 
 /** Says when it isn't known whether something was saved, and passes on news of saves whose form has gone. */
 export function SaveNotice({ writer: { unconfirmed, news, checkAgain, dismiss } }: { writer: Writer }) {
+  const list = useRef<HTMLDivElement>(null)
+  const focusNext = useFocusNext(false)
+  const close = (id: string, at: number) => {
+    dismiss(id)
+    // To the one that takes its place, or the last one left, so that several can be cleared one after another.
+    focusNext(() => {
+      const left = list.current?.querySelectorAll<HTMLElement>('.dismiss') ?? []
+      return left[Math.min(at, left.length - 1)]
+    })
+  }
+  // With nothing in it, it would still take up a gap.
+  if (!unconfirmed && news.length === 0) return null
   return (
-    <>
+    <div ref={list} className="notices">
       {unconfirmed && (
         <div className="notice">
           <Icon name="warning" />
@@ -14,15 +28,15 @@ export function SaveNotice({ writer: { unconfirmed, news, checkAgain, dismiss } 
           </button>
         </div>
       )}
-      {news.map(({ id, isGood, text }) => (
+      {news.map(({ id, isGood, text }, at) => (
         <div key={id} className="notice">
           <Icon name={isGood ? 'check' : 'warning'} />
           <p>{text}</p>
-          <button className="button text" onClick={() => dismiss(id)}>
+          <button className="button text dismiss" aria-label={`Dismiss: ${text}`} onClick={() => close(id, at)}>
             Dismiss
           </button>
         </div>
       ))}
-    </>
+    </div>
   )
 }

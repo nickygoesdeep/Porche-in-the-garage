@@ -4,9 +4,11 @@ import { useApp } from '../lib/app.js'
 import { homeTiles } from '../lib/homeTiles.js'
 import { freeMoneyTitle, moneyBlocks } from '../lib/moneyBlocks.js'
 import { linkTo } from '../lib/useRoute.js'
+import { useSaid, type SaidState } from '../lib/useSaid.js'
 import { Icon } from '../ui/Icon.js'
 import { JobTile } from '../ui/JobTile.js'
 import { MoneyMap } from '../ui/MoneyMap.js'
+import { Said } from '../ui/Said.js'
 import { Suggestions } from '../ui/Suggestions.js'
 import { Title } from '../ui/Title.js'
 import { CheckinCard } from './home/CheckinCard.js'
@@ -20,6 +22,7 @@ export function Home() {
   const now = overview(ledger, openPromise(promises, profile?.checkinDay ?? 0, checkins, today), today)
   const { noJobYet, netWorth, overspent } = now
   const { items } = moneyBlocks(ledger)
+  const { said, say } = useSaid()
   const tiles = homeTiles(ledger, today)
   return (
     <>
@@ -34,9 +37,10 @@ export function Home() {
           <Icon name="settings" />
         </a>
       </div>
+      <Said said={said} />
       <div className="home">
         <div className="home-main">
-          {noJobYet < 0 && <TooMuch now={now} />}
+          {noJobYet < 0 && <TooMuch now={now} say={say} />}
           <MoneyMap items={items} jobsLink />
           {noJobYet > 0 && (
             <a {...linkTo('/give')} className="button outline phone-only">
@@ -86,7 +90,7 @@ export function Home() {
 }
 
 /** Less than no free money: why, what jobs could give back, and what they can't. */
-function TooMuch({ now }: { now: Overview }) {
+function TooMuch({ now, say }: { now: Overview; say: SaidState['say'] }) {
   const { cash, cardNew } = now
   const { fromJobs, short } = now.missing
   const why =
@@ -101,7 +105,7 @@ function TooMuch({ now }: { now: Overview }) {
         {short > 0 && fromJobs === 0 && 'No job holds money to take back. '}
         {short > 0 && `${why}, so you stay ${formatCents(short)} short until money comes in.`}
       </p>
-      <Suggestions />
+      <Suggestions say={say} />
     </>
   )
 }

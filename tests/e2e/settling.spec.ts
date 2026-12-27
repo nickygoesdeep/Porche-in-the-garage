@@ -6,7 +6,7 @@ import { loadLedger } from '../../data/loadLedger.js'
 import { loadCheckins, loadProfile } from '../../data/profile.js'
 import { addTxns } from '../../data/writes.js'
 import type { FakeBackend } from './fakeBackend.js'
-import { addAccount, expect, finishSetup, giveAll, heading, signIn, test, type Network } from './fixtures.js'
+import { addAccount, expect, finishSetup, giveAll, heading, notices, signIn, test, type Network } from './fixtures.js'
 
 // What happens when the app never hears whether something was saved.
 
@@ -20,7 +20,7 @@ const ledgerOf = ({ backend, person }: Pick<Where, 'backend' | 'person'>): Promi
 const cardOf = (page: Page, name: string) =>
   page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) })
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
-const checkAgain = (page: Page) => page.getByRole('status').getByRole('button', { name: 'Check again' })
+const checkAgain = (page: Page) => notices(page).getByRole('button', { name: 'Check again' })
 const unsettled = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('unsettled')))
 
 async function reachJobs(page: Page) {
@@ -283,7 +283,7 @@ test.describe('while it still cannot be found out', () => {
       network.fail('POST', '/rpc/assign_money', how)
       network.fail('POST', '/rpc/settle_write', 'refused', 2)
       await groceriesToDining(page)
-      await expect(page.getByRole('status')).toContainText(UNKNOWN)
+      await expect(notices(page)).toContainText(UNKNOWN)
       await expect(page.getByRole('alert')).toContainText(UNKNOWN)
       await expect(button(page, 'Move money')).toBeDisabled()
       await expect(button(page, /^Give \$150/)).toBeDisabled()
@@ -298,7 +298,7 @@ test.describe('while it still cannot be found out', () => {
       await expect(page.getByText(UNKNOWN)).toHaveCount(0)
       const moved = how === 'lost'
       await expect(page.getByLabel('Amount', { exact: true })).toHaveValue(moved ? '' : '480')
-      if (moved) await expect(page.getByRole('status')).toContainText('was saved')
+      if (moved) await expect(notices(page)).toContainText('was saved')
       else await expect(page.getByRole('alert')).toContainText(NOT_SAVED)
       const l = await ledgerOf({ backend, person })
       expect([inJob(l, 'Dining'), inJob(l, 'Groceries')]).toEqual(moved ? [48_000, 0] : [0, 48_000])
@@ -329,7 +329,7 @@ test.describe('while it still cannot be found out', () => {
       network.fail('POST', '/rpc/assign_money', how)
       network.fail('POST', '/rpc/settle_write', 'refused', 2)
       await groceriesToDining(page)
-      await expect(page.getByRole('status')).toContainText(UNKNOWN)
+      await expect(notices(page)).toContainText(UNKNOWN)
       const kept = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('unsettled')))
       expect(kept).toHaveLength(1)
       // Whose it is and the key: nothing about the money.
@@ -337,11 +337,11 @@ test.describe('while it still cannot be found out', () => {
       expect(kept[0]![1]).toBe(person.sub)
 
       await page.reload()
-      await expect(page.getByRole('status')).toContainText(UNKNOWN)
+      await expect(notices(page)).toContainText(UNKNOWN)
       await expect(button(page, 'Move money')).toBeDisabled()
       await checkAgain(page).click()
       await expect(button(page, 'Move money')).toBeEnabled()
-      await expect(page.getByRole('status')).toContainText(how === 'lost' ? 'was saved' : "wasn't saved")
+      await expect(notices(page)).toContainText(how === 'lost' ? 'was saved' : "wasn't saved")
       if (how === 'late') expect(await network.deliverLate()).toEqual([{ status: 400, message: 'cancelled' }])
       const l = await ledgerOf({ backend, person })
       expect(inJob(l, 'Dining')).toBe(how === 'lost' ? 48_000 : 0)
@@ -354,7 +354,7 @@ test.describe('while it still cannot be found out', () => {
     network.fail('POST', '/rpc/assign_money', 'lost')
     network.fail('POST', '/rpc/settle_write', 'refused')
     await button(page, /^Give \$480 to Groceries/).click()
-    await expect(page.getByRole('status')).toContainText(UNKNOWN)
+    await expect(notices(page)).toContainText(UNKNOWN)
     await button(page, 'Sign out').click()
     await expect(button(page, 'Continue with Google')).toBeVisible()
     expect(await page.evaluate(() => localStorage.length)).toBe(0)
@@ -370,7 +370,7 @@ test.describe('a save that fails after its form has closed', () => {
     await button(page, 'Save balance').click()
     await page.getByRole('link', { name: 'Home' }).click()
     release('dropped')
-    await expect(page.getByRole('status')).toContainText("Your last change wasn't saved")
+    await expect(notices(page)).toContainText("Your last change wasn't saved")
     expect((await ledgerOf({ backend, person })).txns).toEqual([])
 
     // Another save going well doesn't take it away.
@@ -378,9 +378,9 @@ test.describe('a save that fails after its form has closed', () => {
     await card.getByLabel('What is the balance now?').fill('3120')
     await button(page, 'Save balance').click()
     await expect(card.getByText('$3,120', { exact: true })).toBeVisible()
-    await expect(page.getByRole('status')).toContainText("Your last change wasn't saved")
-    await button(page, 'Dismiss').click()
-    await expect(page.getByRole('status')).toHaveText('')
+    await expect(notices(page)).toContainText("Your last change wasn't saved")
+    await button(page, /^Dismiss: /).click()
+    await expect(notices(page)).toHaveText('')
   })
 
   test('gives the reason when it was refused', async ({ page, backend, person, network }) => {
@@ -393,9 +393,9 @@ test.describe('a save that fails after its form has closed', () => {
     const groceries = (await ledgerOf({ backend, person })).jobs.find((j) => j.name === 'Groceries')!.id
     await backend.db.as(person, (sql) => sql(`select assign_money($1, null, 48000, '${today()}', 'elsewhere')`, [groceries]))
     release('sent')
-    await expect(page.getByRole('status')).toContainText("Your last change wasn't saved. The figures have changed since you last saw them")
-    await button(page, 'Dismiss').click()
-    await expect(page.getByRole('status')).toHaveText('')
+    await expect(notices(page)).toContainText("Your last change wasn't saved. The figures have changed since you last saw them")
+    await button(page, /^Dismiss: /).click()
+    await expect(notices(page)).toHaveText('')
   })
 
   test('is not said twice while the form is still there', async ({ page, network }) => {
@@ -405,7 +405,7 @@ test.describe('a save that fails after its form has closed', () => {
     network.fail('POST', '/rpc/correct_balance', 'refused')
     await button(page, 'Save balance').click()
     await expect(card.getByRole('alert')).toContainText(NOT_SAVED)
-    await expect(page.getByRole('status')).toHaveText('')
+    await expect(notices(page)).toHaveText('')
   })
 })
 
@@ -416,7 +416,7 @@ test('opening the app with several saves to settle says when only some were save
   await backend.db.as(person, (sql) => sql(`select assign_money(null, $1, 100, '${today()}', $2)`, [dining, saved]))
   await page.evaluate(([keys, id]) => keys!.forEach((k) => localStorage.setItem(`unsettled:${k}`, id)), [[saved, lost], person.sub!] as const)
   await page.reload()
-  await expect(page.getByRole('status')).toContainText("some of your last changes weren't saved")
+  await expect(notices(page)).toContainText("some of your last changes weren't saved")
 })
 
 test.describe('placing everything', () => {
@@ -439,7 +439,7 @@ test.describe('placing everything', () => {
     await checkAgain(page).click()
     await expect(page.getByRole('alert')).toContainText('Only part of that was saved')
     // The form has said it, and nothing says otherwise.
-    await expect(page.getByRole('status')).toHaveText('')
+    await expect(notices(page)).toHaveText('')
     await expect(button(page, /^Give \$/)).toHaveCount(2)
     await button(page, 'Place them all for me').click()
     await expect(page.getByText('$2,250 has no job yet')).toBeVisible()

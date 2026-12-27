@@ -1,17 +1,17 @@
-import { useState } from 'react'
 import { toConfirm } from '../../../../core/src/checkin.js'
 import { daysBetween, formatDay } from '../../../../core/src/dates.js'
 import { accountBalance } from '../../../../core/src/ledger.js'
-import { formatCents } from '../../../../core/src/money.js'
 import type { Account, Cents } from '../../../../core/src/types.js'
+import { savedBalance } from '../../lib/accountFields.js'
 import { useApp } from '../../lib/app.js'
 import { usePanel } from '../../lib/usePanel.js'
+import { useSaid } from '../../lib/useSaid.js'
 import { linkTo } from '../../lib/useRoute.js'
 import { AccountSummary } from '../../ui/AccountSummary.js'
 import { BalanceForm } from '../../ui/BalanceForm.js'
 import { CheckField } from '../../ui/fields.js'
-import { Icon } from '../../ui/Icon.js'
 import { Panel } from '../../ui/Panel.js'
+import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
 import { AddTxn } from '../activity/AddTxn.js'
 import { StepActions, type Nav } from './StepActions.js'
@@ -29,17 +29,17 @@ export function CatchUpStep({ nav, matched, onMatched }: Props) {
   const { data, today, readOnly } = useApp()
   const { ledger, checkins } = data
   const panel = usePanel<string>()
-  const [said, setSaid] = useState('')
+  const { said, say, clear } = useSaid()
   const last = checkins.flatMap((c) => c.finishedOn ?? []).toSorted().at(-1)
   const isLongAway = last !== undefined && daysBetween(last, today) >= LONG_AWAY_DAYS
   const accounts = toConfirm(ledger)
 
   const opener = (name: string) => {
     const { onClick, ...props } = panel.opener(name)
-    return { ...props, disabled: readOnly, onClick: () => (setSaid(''), onClick()) }
+    return { ...props, disabled: readOnly, onClick: () => (clear(), onClick()) }
   }
   const done = (words: string) => () => {
-    setSaid(words)
+    say(words)
     panel.show(null)
   }
 
@@ -56,14 +56,7 @@ export function CatchUpStep({ nav, matched, onMatched }: Props) {
           Add a transaction
         </button>
       </div>
-      <p role="status" className="words good">
-        {said && (
-          <>
-            <Icon name="check" />
-            <span>{said}</span>
-          </>
-        )}
-      </p>
+      <Said said={said} />
       {panel.open === 'add' && (
         <Panel title="Add a transaction">
           <AddTxn onSaved={done('Added.')} onCancel={() => panel.show(null)} />
@@ -89,7 +82,7 @@ export function CatchUpStep({ nav, matched, onMatched }: Props) {
                   account={account}
                   onSaved={(balance) => {
                     onMatched({ ...matched, [account.id]: balance })
-                    done(`${account.name} is now ${formatCents(balance)}.`)()
+                    done(savedBalance(account, balance))()
                   }}
                   actions={
                     <button type="button" className="button text" onClick={() => panel.show(null)}>

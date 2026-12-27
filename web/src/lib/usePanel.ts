@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { focusOn } from './focus.js'
 
 export interface PanelState<T extends string> {
   open: T | null
@@ -17,9 +18,7 @@ export function usePanel<T extends string>(): PanelState<T> {
     const closed = last.current
     last.current = open
     if (open !== null || closed === null) return
-    const button = document.getElementById(idOf(closed)) as HTMLButtonElement | null
-    const target = button && !button.disabled ? button : document.querySelector('h1')
-    target?.focus()
+    focusOn(document.getElementById(idOf(closed)))
   }, [open])
   return {
     open,

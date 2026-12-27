@@ -14,7 +14,8 @@ import { Form } from './Form.js'
 interface Props {
   /** Changes this account's starting figures instead of adding one. Only right before anything has happened on it. */
   account?: Account
-  onDone: () => void
+  /** Runs once it is saved, with the name it has now. */
+  onDone: (name: string) => void
   onCancel?: () => void
   /** Another button on the page is the main one. */
   quiet?: boolean
@@ -54,7 +55,7 @@ export function AccountForm({ account, onDone, onCancel, quiet, onTyped }: Props
       .then((saved) => {
         if (!saved) return
         setFields(emptyAccountFields(kind))
-        onDone()
+        onDone(figures.name)
       })
     return true
   }

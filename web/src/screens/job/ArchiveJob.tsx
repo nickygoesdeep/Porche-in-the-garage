@@ -48,11 +48,11 @@ export function ArchiveJob({ job, onDone, onCancel }: { job: Job; onDone: () => 
   )
 }
 
-export function BringBack({ job, onDone }: { job: Job; onDone: () => void }) {
+export function BringBack({ job, onDone, onFreed }: { job: Job; onDone: () => void; onFreed: () => void }) {
   const { db, data, today, readOnly } = useApp()
   const save = useSave()
   const available = jobAvailable(data.ledger, job.id)
-  const free = () => save.run(...moveSteps(db, data.ledger, [{ fromJobId: job.id, toJobId: null, amount: available }], today))
+  const free = () => save.run(...moveSteps(db, data.ledger, [{ fromJobId: job.id, toJobId: null, amount: available }], today)).then((saved) => saved && onFreed())
   const bringBack = () => save.run({ set: () => updateJob(db, job.id, { archived: false }, { today }) }).then((saved) => saved && onDone())
   return (
     <section className="card">

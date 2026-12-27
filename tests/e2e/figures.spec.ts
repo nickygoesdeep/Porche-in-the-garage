@@ -5,7 +5,7 @@ import type { Cents } from '../../core/src/types.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { addTxns } from '../../data/writes.js'
 import type { FakeBackend } from './fakeBackend.js'
-import { addAccount, expect, finishSetup, heading, signIn, test } from './fixtures.js'
+import { addAccount, expect, finishSetup, heading, notices, signIn, test } from './fixtures.js'
 
 const TIMEZONE = 'America/Chicago'
 /** The database client tries a failed read three more times before giving up. */
@@ -64,9 +64,9 @@ test.describe('a lost reply', () => {
     await page.getByRole('button', { name: /^Give \$480 to Groceries/ }).click()
     const all = page.getByRole('button', { name: 'Place them all for me' })
     await expect(all).toBeDisabled()
-    await expect(page.getByRole('status')).toContainText("couldn't be loaded again", { timeout: 15_000 })
+    await expect(notices(page)).toContainText("couldn't be loaded again", { timeout: 15_000 })
     await expect(all).toBeDisabled()
-    await page.getByRole('status').getByRole('button', { name: 'Try again' }).click()
+    await notices(page).getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByText('$2,520 has no job yet')).toBeVisible()
     await all.click()
     await expect(page.getByText('$2,250 has no job yet')).toBeVisible()

@@ -13,12 +13,14 @@ import { JobFormFields } from './JobFormFields.js'
 
 interface Props {
   onClose: () => void
+  /** Runs before that once a job is saved, with its name. */
+  onAdded?: (name: string) => void
   /** Told whether the form holds anything not saved yet. */
   onTyped?: (typed: boolean) => void
 }
 
 /** Adds one job of any kind. A debt job is for a card or loan that doesn't have one. */
-export function JobForm({ onClose, onTyped }: Props) {
+export function JobForm({ onClose, onAdded, onTyped }: Props) {
   const { db, data } = useApp()
   const { ledger } = data
   const save = useSave()
@@ -50,7 +52,9 @@ export function JobForm({ onClose, onTyped }: Props) {
     setErrors(found)
     if ('errors' in read || isGone) return false
     void save.run(...addJobSteps(db, ledger, read)).then((saved) => {
-      if (saved) onClose()
+      if (!saved) return
+      onAdded?.(read.value.name)
+      onClose()
     })
     return true
   }

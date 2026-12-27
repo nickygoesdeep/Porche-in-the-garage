@@ -9,6 +9,7 @@ import { useApp } from '../../lib/app.js'
 import { aprOf, emptyJobFields, readJobFields, type JobErrors, type JobFields } from '../../lib/jobFields.js'
 import { rateText } from '../../lib/rate.js'
 import { starterJobs, type StarterJob } from '../../lib/starterJobs.js'
+import { useSaid } from '../../lib/useSaid.js'
 import { useSave } from '../../lib/useSave.js'
 import type { Step } from '../../lib/useWriter.js'
 import { CheckField } from '../../ui/fields.js'
@@ -16,6 +17,7 @@ import { Form, SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
 import { JobForm } from '../../ui/JobForm.js'
 import { JobFormFields } from '../../ui/JobFormFields.js'
+import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
 
@@ -23,6 +25,7 @@ export function JobsStep({ onNext, onBack }: StepProps) {
   const { db, data, readOnly } = useApp()
   const jobs = jobsInOrder(data.ledger.jobs)
   const save = useSave()
+  const { said, say } = useSaid()
   const [picked, setPicked] = useState<Record<string, JobFields>>({})
   const [errors, setErrors] = useState<Record<string, JobErrors>>({})
   const [addingOwn, setAddingOwn] = useState(false)
@@ -69,10 +72,11 @@ export function JobsStep({ onNext, onBack }: StepProps) {
     <>
       <Title>Pick some jobs</Title>
       <p className="lead">A job is what a bit of your money is for. Pick a few to start. You can add more any time.</p>
+      <Said said={said} />
       {jobs.length > 0 && (
         <ul className="cards">
           {jobs.map((job) => (
-            <JobRow key={job.id} job={job} />
+            <JobRow key={job.id} job={job} onRemoved={() => say(`${job.name} is removed.`)} />
           ))}
         </ul>
       )}
@@ -80,6 +84,7 @@ export function JobsStep({ onNext, onBack }: StepProps) {
         <section className="card" aria-label="Your own job">
           <JobForm
             onClose={() => setAddingOwn(false)}
+            onAdded={(name) => say(`${name} is added.`)}
             onTyped={(isTyped) => {
               setAsked(false)
               setOwnTyped(isTyped)
@@ -153,7 +158,7 @@ function describe(job: Job, today: string): string {
   return [job.kind === 'goal' ? `Goal${amount ? ` of ${amount}` : ''}` : 'Paying off debt', due && `by ${due}`].filter(Boolean).join(', ')
 }
 
-function JobRow({ job }: { job: Job }) {
+function JobRow({ job, onRemoved }: { job: Job; onRemoved: () => void }) {
   const { db, today, readOnly } = useApp()
   const save = useSave()
   return (
@@ -167,7 +172,7 @@ function JobRow({ job }: { job: Job }) {
           className="button text"
           aria-label={`Remove ${job.name}`}
           disabled={readOnly || save.busy}
-          onClick={() => void save.run({ set: () => removeJob(db, job.id) })}
+          onClick={() => void save.run({ set: () => removeJob(db, job.id) }).then((saved) => saved && onRemoved())}
         >
           Remove
         </button>

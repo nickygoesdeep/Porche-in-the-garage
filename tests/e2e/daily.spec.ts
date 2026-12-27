@@ -3,7 +3,7 @@ import { addDays, addMonths, firstOfNextMonth, formatDay } from '../../core/src/
 import { billStatus } from '../../core/src/shortfall.js'
 import { updateAccount } from '../../data/accounts.js'
 import { removeJob } from '../../data/jobs.js'
-import { markBillPaid } from '../../data/writes.js'
+import { markBillPaid, updateJob } from '../../data/writes.js'
 import { faults } from './faults.js'
 import { expect, giveAll, heading, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
@@ -191,13 +191,27 @@ test.describe('leftover money after setup', () => {
     await expect(button(page, /^Give \$180 to Groceries/)).toHaveCount(0)
   })
 
+  test('with every job archived leads to adding one, and offers no form with nowhere to go', async ({ page, backend, person }) => {
+    const w = new World({ backend, person })
+    await w.account('Everyday', 'checking', usd(50))
+    await w.job('Old trip', 'goal')
+    await updateJob(w.db, w.jobs['Old trip']!, { archived: true }, { today: w.today })
+    await w.ready()
+    await signIn(page)
+    await page.getByRole('main').getByRole('link', { name: 'Give it a job' }).click()
+    await expect(page.getByText('All your jobs are archived')).toBeVisible()
+    await expect(page.getByLabel('To', { exact: true })).toHaveCount(0)
+    await page.getByRole('link', { name: 'Add a job', exact: true }).click()
+    await expect(heading(page, 'Jobs')).toBeFocused()
+  })
+
   test('with no jobs leads to adding one', async ({ page, backend, person }) => {
     const w = new World({ backend, person })
     await w.account('Everyday', 'checking', usd(50))
     await w.ready()
     await signIn(page)
     await page.getByRole('main').getByRole('link', { name: 'Give it a job' }).click()
-    await page.getByRole('link', { name: 'Add one in Jobs' }).click()
+    await page.getByRole('link', { name: 'Add a job', exact: true }).click()
     await button(page, 'Add a job').click()
     await page.getByLabel('Name', { exact: true }).fill('Haircuts')
     await button(page, 'Add job').click()

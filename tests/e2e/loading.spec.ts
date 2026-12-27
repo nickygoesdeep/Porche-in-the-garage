@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, finishSetup, heading, signIn, test } from './fixtures.js'
+import { expect, finishSetup, heading, notices, signIn, test } from './fixtures.js'
 
 /** The database client tries a failed read three more times, waiting longer each time, before giving up. */
 const TRIES = 4
@@ -27,7 +27,7 @@ test('a failed load can be tried again', async ({ page, network }) => {
 test('offline shows the last data with its time, and nothing can be changed', async ({ page, network }) => {
   await finishSetup(page)
   await network.setOffline(true)
-  await expect(page.getByRole('status')).toContainText(/You're offline.*Last loaded .*\d:\d\d/)
+  await expect(notices(page)).toContainText(/You're offline.*Last loaded .*\d:\d\d/)
   await expect(heading(page, 'Every dollar has a job')).toBeVisible()
 
   await page.getByRole('link', { name: 'Accounts' }).click()
@@ -48,7 +48,7 @@ test('opening the app with no connection shows the saved copy', async ({ page, n
   await network.setOffline(true)
   await page.reload()
   await expect(heading(page, 'Every dollar has a job')).toBeVisible()
-  await expect(page.getByRole('status')).toContainText('Last loaded')
+  await expect(notices(page)).toContainText('Last loaded')
 })
 
 test('the app opens without a connection after a single visit', async ({ page, network }) => {
@@ -69,7 +69,7 @@ test('an expired session with no connection still opens the saved copy', async (
   await network.setOffline(true)
   await page.reload()
   await expect(heading(page, 'Every dollar has a job')).toBeVisible()
-  await expect(page.getByRole('status')).toContainText("You're offline")
+  await expect(notices(page)).toContainText("You're offline")
   await network.setOffline(false)
   await expect(page.getByText("You're offline")).toHaveCount(0)
   await expect(heading(page, 'Every dollar has a job')).toBeVisible()

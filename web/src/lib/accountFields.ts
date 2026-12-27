@@ -52,6 +52,16 @@ export function asksHowPaid(f: AccountFields): boolean {
   return f.kind === 'card' && !f.reversed && 'cents' in amount && amount.cents > 0
 }
 
+/** A balance in words, so that a minus sign never has to say that money is owed. */
+export function balanceWords(kind: AccountKind, balance: Cents): string {
+  if (balance < 0) return `You owe ${formatCents(-balance)}`
+  return isOwed(kind) && balance > 0 ? `${formatCents(balance)} in credit` : formatCents(balance)
+}
+
+/** What to say once a balance is entered. */
+export const savedBalance = ({ name, kind }: Pick<Account, 'name' | 'kind'>, balance: Cents): string =>
+  balance < 0 ? `You owe ${formatCents(-balance)} on ${name} now.` : `${name} is now ${balanceWords(kind, balance)}.`
+
 export function readAccountFields(f: AccountFields): { value: Omit<NewAccount, 'startDate'> } | { errors: FieldErrors } {
   const errors: FieldErrors = {}
   const name = f.name.trim()

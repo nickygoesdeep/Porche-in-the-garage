@@ -3,6 +3,7 @@ import { accountBalance } from '../../../../core/src/ledger.js'
 import { formatCents } from '../../../../core/src/money.js'
 import { outstanding, spentFrom } from '../../../../core/src/shortfall.js'
 import type { Job } from '../../../../core/src/types.js'
+import { balanceWords } from '../../lib/accountFields.js'
 import { useApp } from '../../lib/app.js'
 import { REPEATS } from '../../ui/JobFormFields.js'
 
@@ -23,7 +24,7 @@ export function JobFacts({ job }: { job: Job }) {
         ...(account
           ? ([
               [account.kind === 'card' ? 'Being paid over time' : 'Left to pay', formatCents(outstanding(job, ledger))],
-              ...(account.kind === 'card' ? [['Card balance', formatCents(accountBalance(ledger, account.id))]] : []),
+              ...(account.kind === 'card' ? [['Card balance', balanceWords(account.kind, accountBalance(ledger, account.id))]] : []),
               ['Interest rate', account.apr === null ? UNSET : `${account.apr}%`],
             ] as [string, string][])
           : []),

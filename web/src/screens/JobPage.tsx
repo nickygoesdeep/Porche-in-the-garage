@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { formatCents } from '../../../core/src/money.js'
 import { jobStanding } from '../../../core/src/standing.js'
 import { needNow } from '../../../core/src/suggest.js'
 import type { Job } from '../../../core/src/types.js'
 import { useApp } from '../lib/app.js'
 import { usePanel } from '../lib/usePanel.js'
+import { useSaid } from '../lib/useSaid.js'
 import { BackLink } from '../ui/BackLink.js'
 import { CoverJob } from '../ui/CoverJob.js'
 import { Icon } from '../ui/Icon.js'
@@ -39,22 +40,22 @@ function JobDetails({ job }: { job: Job }) {
   const { data, today, stale, readOnly } = useApp()
   const { ledger } = data
   const panel = usePanel<'cover' | 'in' | 'out' | 'edit' | 'archive'>()
-  const [said, setSaid] = useState('')
+  const { said, say, clear: clearSaid } = useSaid()
   // Worded when it is shown, because only then is what the job holds up to date.
   const [hasCovered, setCovered] = useState(false)
   const { available, overspent, state } = jobStanding(job, ledger, today)
   const need = overspent || job.archived ? null : needNow(job, ledger, today)
 
   const isPart = hasCovered && overspent && !stale
-  const news = !hasCovered ? said : stale ? 'Money moved.' : isPart ? `Money moved. It's still overspent by ${formatCents(-available)}.` : 'Covered.'
+  const news = !hasCovered ? said?.text : stale ? 'Money moved.' : isPart ? `Money moved. It's still overspent by ${formatCents(-available)}.` : 'Covered.'
 
   const close = () => panel.show(null)
   const clear = () => {
-    setSaid('')
+    clearSaid()
     setCovered(false)
   }
   const done = (words: string) => () => {
-    setSaid(words)
+    say(words)
     close()
   }
   const opener = (name: 'cover' | 'in' | 'out' | 'edit' | 'archive') => {
@@ -75,14 +76,14 @@ function JobDetails({ job }: { job: Job }) {
           {/* Always present, so that a change in it is read out. */}
           <p role="status" className={`words ${isPart ? 'warning' : 'good'}`}>
             {news && (
-              <>
+              <Fragment key={said?.id}>
                 <Icon name={isPart ? 'warning' : 'check'} />
                 <span>{news}</span>
-              </>
+              </Fragment>
             )}
           </p>
           {job.archived ? (
-            <BringBack job={job} onDone={done('Brought back.')} />
+            <BringBack job={job} onDone={done('Brought back.')} onFreed={done('The money in it is free now.')} />
           ) : (
             <>
               {state === 'spent' && panel.open !== 'archive' && (

@@ -3,16 +3,22 @@ import { removeAccount } from '../../../../data/accounts.js'
 import { accountsInOrder } from '../../../../core/src/listOrder.js'
 import type { Account } from '../../../../core/src/types.js'
 import { useApp } from '../../lib/app.js'
+import { usePanel, type PanelState } from '../../lib/usePanel.js'
+import { useSaid, type SaidState } from '../../lib/useSaid.js'
 import { useSave } from '../../lib/useSave.js'
 import { AccountForm } from '../../ui/AccountForm.js'
 import { AccountSummary } from '../../ui/AccountSummary.js'
 import { SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
+import { Panel } from '../../ui/Panel.js'
+import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
 
 export function AccountsStep({ onNext }: StepProps) {
   const accounts = accountsInOrder(useApp().data.ledger.accounts)
+  const { said, say, clear } = useSaid()
+  const panel = usePanel<string>()
   const [adding, setAdding] = useState(accounts.length === 0)
   /** Forms holding something not saved yet, by account id, or `new`. */
   const [typed, setTyped] = useState<string[]>([])
@@ -25,14 +31,15 @@ export function AccountsStep({ onNext }: StepProps) {
     <>
       <Title>Add your accounts</Title>
       <p className="lead">Start with what your bank shows today. Nothing here connects to your bank or moves money.</p>
+      <Said said={said} />
       <ul className="cards">
         {accounts.map((account) => (
-          <AccountRow key={account.id} account={account} onTyped={noteTyped(account.id)} />
+          <AccountRow key={account.id} account={account} panel={panel} onTyped={noteTyped(account.id)} say={say} clear={clear} />
         ))}
       </ul>
       {adding || accounts.length === 0 ? (
         <section className="card" aria-label="New account">
-          <AccountForm onDone={() => undefined} quiet={accounts.length > 0} onTyped={noteTyped('new')} />
+          <AccountForm onDone={(name) => say(`${name} is added.`)} quiet={accounts.length > 0} onTyped={noteTyped('new')} />
         </section>
       ) : (
         <button className="button outline" onClick={() => setAdding(true)}>
@@ -63,27 +70,34 @@ export function AccountsStep({ onNext }: StepProps) {
   )
 }
 
+interface RowProps extends Pick<SaidState, 'say' | 'clear'> {
+  account: Account
+  panel: PanelState<string>
+  onTyped: (typed: boolean) => void
+}
+
 /** Nothing has happened on the account yet, so its starting figures can still be changed or taken away. */
-function AccountRow({ account, onTyped }: { account: Account; onTyped: (typed: boolean) => void }) {
+function AccountRow({ account, panel, onTyped, say, clear }: RowProps) {
   const { db, readOnly } = useApp()
   const save = useSave()
-  const [changing, setChanging] = useState(false)
-  const close = () => setChanging(false)
+  const close = () => panel.show(null)
   return (
     <li className="card">
       <AccountSummary account={account} />
-      {changing ? (
-        <AccountForm account={account} onDone={close} onCancel={close} quiet onTyped={onTyped} />
+      {panel.open === account.id ? (
+        <Panel title={`Change ${account.name}`}>
+          <AccountForm account={account} onDone={(name) => (say(`${name} is changed.`), close())} onCancel={close} quiet onTyped={onTyped} />
+        </Panel>
       ) : (
         <div className="row-actions">
-          <button className="button text" aria-label={`Change ${account.name}`} onClick={() => setChanging(true)}>
+          <button {...panel.opener(account.id)} className="button text" aria-label={`Change ${account.name}`} onClick={() => (clear(), panel.show(account.id))}>
             Change
           </button>
           <button
             className="button text"
             aria-label={`Remove ${account.name}`}
             disabled={readOnly || save.busy}
-            onClick={() => void save.run({ set: () => removeAccount(db, account.id) })}
+            onClick={() => void save.run({ set: () => removeAccount(db, account.id) }).then((saved) => saved && say(`${account.name} is removed.`))}
           >
             Remove
           </button>

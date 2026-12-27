@@ -4,17 +4,20 @@ import { formatCents } from '../../../core/src/money.js'
 import { useApp } from '../lib/app.js'
 import { everyDollarHasAJob, freeMoneyTitle, holdsMoney } from '../lib/moneyBlocks.js'
 import { usePanel } from '../lib/usePanel.js'
+import { useSaid } from '../lib/useSaid.js'
 import { linkTo } from '../lib/useRoute.js'
 import { Icon } from '../ui/Icon.js'
 import { JobForm } from '../ui/JobForm.js'
 import { JobTile } from '../ui/JobTile.js'
 import { Panel } from '../ui/Panel.js'
+import { Said } from '../ui/Said.js'
 import { Title } from '../ui/Title.js'
 
 export function Jobs() {
   const { data, readOnly } = useApp()
   const { ledger } = data
   const panel = usePanel<'add'>()
+  const { said, say, clear } = useSaid()
   const jobs = jobsInOrder(ledger.jobs.filter((j) => !j.archived))
   const archived = jobsInOrder(ledger.jobs.filter((j) => j.archived))
   const isAdding = panel.open === 'add'
@@ -23,14 +26,15 @@ export function Jobs() {
       <div className="title-row">
         <Title>Jobs</Title>
         {!isAdding && (
-          <button {...panel.opener('add')} className="button outline" disabled={readOnly}>
+          <button {...panel.opener('add')} className="button outline" disabled={readOnly} onClick={() => (clear(), panel.show('add'))}>
             Add a job
           </button>
         )}
       </div>
+      <Said said={said} />
       {isAdding && (
         <Panel title="New job">
-          <JobForm onClose={() => panel.show(null)} />
+          <JobForm onAdded={(name) => say(`${name} is added.`)} onClose={() => panel.show(null)} />
         </Panel>
       )}
       <FreeMoney />

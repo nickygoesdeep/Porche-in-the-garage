@@ -19,10 +19,12 @@ interface Props {
   /** Runs once a move is saved. */
   onSaved?: () => void
   onCancel?: () => void
+  /** Another button on the page is the main one. */
+  quiet?: boolean
 }
 
 /** Moves any amount from the free money to a job, between jobs, or back. */
-export function MoveMoney({ start = {}, onSaved, onCancel }: Props) {
+export function MoveMoney({ start = {}, onSaved, onCancel, quiet }: Props) {
   const { db, data, today } = useApp()
   const { ledger } = data
   const save = useSave()
@@ -74,7 +76,7 @@ export function MoveMoney({ start = {}, onSaved, onCancel }: Props) {
     </>
   )
   return (
-    <Form save={save} submit="Move money" onSubmit={submit} quiet={!onSaved} actions={buttons}>
+    <Form save={save} submit="Move money" onSubmit={submit} quiet={quiet} actions={buttons}>
       <div className="field-row">
         <SelectField label="From" value={from} onChange={setFrom} error={emptied}>
           <option value={FREE}>No job yet ({formatCents(summary(ledger).noJobYet)})</option>

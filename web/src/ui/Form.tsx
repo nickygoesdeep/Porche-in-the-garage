@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AppContext } from '../lib/app.js'
+import { isFocusLost } from '../lib/focus.js'
 import type { Save } from '../lib/useSave.js'
 import { Icon } from './Icon.js'
 
@@ -36,6 +37,18 @@ export function Form({ save, submit, onSubmit, quiet, disabled, readOnly, childr
   useEffect(() => {
     if (refusals > 0) form.current?.querySelector<HTMLElement>('[aria-invalid]')?.focus()
   }, [refusals])
+
+  // Its button can't be pressed while it saves, which leaves focus nowhere. If the form is still here afterwards, so is
+  // the person: at what needs correcting, at the button, or at the first thing to change when there is nothing to save.
+  const wasBusy = useRef(false)
+  useEffect(() => {
+    if (save.busy) wasBusy.current = true
+    if (save.busy || isReadOnly || !wasBusy.current) return
+    wasBusy.current = false
+    if (!isFocusLost()) return
+    const find = (what: string) => form.current?.querySelector<HTMLElement>(what)
+    ;(find('[aria-invalid]') ?? find('.actions button:not([type]):enabled') ?? find('input:checked, select, input'))?.focus()
+  }, [save.busy, isReadOnly])
 
   return (
     <form

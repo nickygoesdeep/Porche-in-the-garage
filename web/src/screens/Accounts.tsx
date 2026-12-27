@@ -7,12 +7,17 @@ import { formatCents } from '../../../core/src/money.js'
 import type { Account } from '../../../core/src/types.js'
 import { updateAccount } from '../../../data/accounts.js'
 import { useApp } from '../lib/app.js'
+import { savedBalance } from '../lib/accountFields.js'
+import { usePanel } from '../lib/usePanel.js'
+import { useSaid } from '../lib/useSaid.js'
 import { useSave } from '../lib/useSave.js'
 import { AccountForm } from '../ui/AccountForm.js'
 import { AccountSummary } from '../ui/AccountSummary.js'
 import { BalanceForm } from '../ui/BalanceForm.js'
 import { TextField } from '../ui/fields.js'
 import { Form, SaveError } from '../ui/Form.js'
+import { Panel } from '../ui/Panel.js'
+import { Said } from '../ui/Said.js'
 import { Title } from '../ui/Title.js'
 
 const GROUPS = [
@@ -23,24 +28,25 @@ const GROUPS = [
 export function Accounts() {
   const { data, readOnly } = useApp()
   const { ledger } = data
-  const [adding, setAdding] = useState(false)
+  const panel = usePanel<'add'>()
+  const { said, say, clear } = useSaid()
   const accounts = accountsInOrder(ledger.accounts)
   const archived = accounts.filter((a) => a.archived)
-  const close = () => setAdding(false)
   return (
     <>
       <div className="title-row">
         <Title>Accounts</Title>
-        {!adding && (
-          <button className="button outline" disabled={readOnly} onClick={() => setAdding(true)}>
+        {panel.open !== 'add' && (
+          <button {...panel.opener('add')} className="button outline" disabled={readOnly} onClick={() => (clear(), panel.show('add'))}>
             Add an account
           </button>
         )}
       </div>
-      {adding && (
-        <section className="card" aria-label="New account">
-          <AccountForm onDone={close} onCancel={close} />
-        </section>
+      <Said said={said} />
+      {panel.open === 'add' && (
+        <Panel title="New account">
+          <AccountForm onDone={(name) => (say(`${name} is added.`), panel.show(null))} onCancel={() => panel.show(null)} />
+        </Panel>
       )}
       <div className="accounts">
         <div>
@@ -52,7 +58,7 @@ export function Accounts() {
                 <h2>{name}</h2>
                 <ul className="cards">
                   {open.map((a) => (
-                    <AccountCard key={a.id} account={a} />
+                    <AccountCard key={a.id} account={a} onArchived={() => say(`${a.name} is archived.`)} />
                   ))}
                 </ul>
               </section>
@@ -65,7 +71,7 @@ export function Accounts() {
                 {archived.map((a) => (
                   <li key={a.id} className="card">
                     <h3>{a.name}</h3>
-                    <ArchiveButton account={a} />
+                    <ArchiveButton account={a} onSaved={() => say(`${a.name} is back.`)} />
                   </li>
                 ))}
               </ul>
@@ -78,8 +84,9 @@ export function Accounts() {
   )
 }
 
-function AccountCard({ account }: { account: Account }) {
+function AccountCard({ account, onArchived }: { account: Account; onArchived: () => void }) {
   const { data, readOnly } = useApp()
+  const { said, say, clear } = useSaid()
   const [changing, setChanging] = useState(false)
   const isEmpty = accountBalance(data.ledger, account.id) === 0
   return (
@@ -91,31 +98,33 @@ function AccountCard({ account }: { account: Account }) {
           aria-label={`${changing ? 'Close' : 'Change'} ${account.name}`}
           aria-expanded={changing}
           disabled={readOnly && !changing}
-          onClick={() => setChanging(!changing)}
+          onClick={() => (clear(), setChanging(!changing))}
         >
           {changing ? 'Close' : 'Change'}
         </button>
       </div>
+      <Said said={said} />
       {changing && (
         <div className="changes">
-          <BalanceForm account={account} />
-          <RenameForm account={account} />
-          {isEmpty ? <ArchiveButton account={account} /> : <p className="hint">An account can be archived once its balance is zero.</p>}
+          <BalanceForm account={account} onSaved={(balance) => say(savedBalance(account, balance))} />
+          <RenameForm account={account} onSaved={(name) => say(`It's called ${name} now.`)} />
+          {isEmpty ? <ArchiveButton account={account} onSaved={onArchived} /> : <p className="hint">An account can be archived once its balance is zero.</p>}
         </div>
       )}
     </li>
   )
 }
 
-function RenameForm({ account }: { account: Account }) {
+function RenameForm({ account, onSaved }: { account: Account; onSaved: (name: string) => void }) {
   const { db } = useApp()
   const save = useSave()
   const [name, setName] = useState(account.name)
   const [error, setError] = useState<string>()
   function submit(): boolean {
-    const isBlank = name.trim() === ''
+    const typed = name.trim()
+    const isBlank = typed === ''
     setError(isBlank ? 'Give the account a name.' : undefined)
-    if (!isBlank) void save.run({ set: () => updateAccount(db, account.id, { name: name.trim() }) })
+    if (!isBlank) void save.run({ set: () => updateAccount(db, account.id, { name: typed }) }).then((saved) => saved && onSaved(typed))
     return !isBlank
   }
   return (
@@ -125,7 +134,8 @@ function RenameForm({ account }: { account: Account }) {
   )
 }
 
-function ArchiveButton({ account }: { account: Account }) {
+/** The account moves to another list, taking this button with it, so the screen says what was done. */
+function ArchiveButton({ account, onSaved }: { account: Account; onSaved: () => void }) {
   const { db, readOnly } = useApp()
   const save = useSave()
   return (
@@ -134,7 +144,7 @@ function ArchiveButton({ account }: { account: Account }) {
         className="button text"
         aria-label={`${account.archived ? 'Bring back' : 'Archive'} ${account.name}`}
         disabled={readOnly || save.busy}
-        onClick={() => void save.run({ set: () => updateAccount(db, account.id, { archived: !account.archived }) })}
+        onClick={() => void save.run({ set: () => updateAccount(db, account.id, { archived: !account.archived }) }).then((saved) => saved && onSaved())}
       >
         {account.archived ? 'Bring back' : 'Archive'}
       </button>

@@ -4,6 +4,7 @@ import { summary } from '../../../../core/src/ledger.js'
 import { formatCents } from '../../../../core/src/money.js'
 import { useApp } from '../../lib/app.js'
 import { GiveMoney } from '../../ui/GiveMoney.js'
+import { NoJobs } from '../../ui/NoJobs.js'
 import { Title } from '../../ui/Title.js'
 import { Words } from '../../ui/Words.js'
 import { StepActions, type Nav } from './StepActions.js'
@@ -37,7 +38,7 @@ export function AssignStep({ nav }: { nav: Nav }) {
           {noJobYet <= 0 && <p className="hint">There is no free money for these now. You can move some from another job below.</p>}
         </section>
       )}
-      <GiveMoney noJobs={<p>You don't have any jobs yet. You can add some in Jobs when you're done here.</p>} />
+      <GiveMoney noJobs={<NoJobs />} />
       <StepActions nav={nav} leave={leave} />
     </>
   )
