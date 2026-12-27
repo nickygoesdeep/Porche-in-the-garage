@@ -88,42 +88,55 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
     [db],
   )
 
+  /** Sends one request and makes certain what became of it. The answer is whether that took a wait. */
+  const send = useCallback(
+    async (step: Step, onWait: () => void): Promise<boolean> => {
+      if (typeof step === 'object') {
+        try {
+          await step.set()
+        } catch (error) {
+          if (codeOf(error) !== 'failed') throw error
+          record('a change got no answer', error)
+          throw new WriteError('unconfirmed')
+        }
+        return false
+      }
+      const key = crypto.randomUUID()
+      keepUnsettled(userId, key)
+      try {
+        await step(key)
+        forgetUnsettled(key)
+        return false
+      } catch (error) {
+        if (codeOf(error) !== 'failed') {
+          forgetUnsettled(key)
+          throw error
+        }
+        record('a save got no answer', error)
+        const { outcome, waited } = await settle(key, onWait)
+        if (outcome === 'cancelled') throw new WriteError('cancelled')
+        return waited
+      }
+    },
+    [userId, settle],
+  )
+
   const write = useCallback(
     async (steps: Step[], onWait: () => void) => {
       let hasWaited = false
       for (const [i, step] of steps.entries()) {
-        if (typeof step === 'object') {
-          try {
-            await step.set()
-          } catch (error) {
-            if (codeOf(error) !== 'failed') throw error
-            record('a change got no answer', error)
-            throw new WriteError('unconfirmed')
-          }
-          continue
-        }
-        const key = crypto.randomUUID()
-        keepUnsettled(userId, key)
         try {
-          await step(key)
-          forgetUnsettled(key)
+          hasWaited = (await send(step, onWait)) || hasWaited
         } catch (error) {
-          if (codeOf(error) !== 'failed') {
-            forgetUnsettled(key)
-            if (codeOf(error) === 'figures_changed' && i > 0) throw new WriteError('partly_changed')
-            throw error
-          }
-          record('a save got no answer', error)
-          const { outcome, waited } = await settle(key, onWait)
-          if (outcome === 'cancelled') throw new WriteError(i === 0 ? 'cancelled' : 'partly_saved')
-          // After a wait, the rest would be worked out from old figures.
-          if (waited && i < steps.length - 1) throw new WriteError('partly_saved')
-          hasWaited ||= waited
+          // What went before is saved, so no failure from here on may sound as if nothing was.
+          throw i > 0 && error instanceof WriteError ? error.afterOthers() : error
         }
+        // After a wait, the rest would be worked out from old figures.
+        if (hasWaited && i < steps.length - 1) throw new WriteError('partly_saved')
       }
       return hasWaited
     },
-    [userId, settle],
+    [send],
   )
 
   // The app was closed before it knew what became of these.

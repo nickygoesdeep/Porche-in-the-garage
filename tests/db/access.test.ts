@@ -11,7 +11,7 @@ const TABLES = [
 const FIXED_FORMATS =
   'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
-  'add_transactions', 'assign_money', 'correct_balance', 'create_transfer', 'finish_checkin', 'import_transactions', 'link_transfer', 'my_access',
+  'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'finish_checkin', 'import_transactions', 'link_transfer', 'my_access',
   'remove_transfer', 'save_splits', 'settle_write', 'undo_agent_action', 'undo_import', 'update_transaction',
 ]
 /** What an edit AI may do by writing straight to a table. Everything not listed is refused. */
@@ -355,6 +355,7 @@ describe('functions', () => {
 
   const calls = (w: World, txn: string, transfer: string, batch: string, call: string): Record<string, string> => ({
     add_transactions: `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'k-${randomUUID()}')`,
+    archive_job: `archive_job('${w.dining}', 0)`,
     assign_money: `assign_money(null, '${w.rent}', 1, '${DAY}', 'k-${randomUUID()}')`,
     correct_balance: `correct_balance('${w.checking}', 200000, '${DAY}', 'k-${randomUUID()}')`,
     settle_write: `settle_write('k-${randomUUID()}')`,
@@ -378,9 +379,9 @@ describe('functions', () => {
     }
   })
 
-  const AI_CALLS = ['add_transactions', 'assign_money', 'correct_balance', 'create_transfer', 'save_splits', 'settle_write']
+  const AI_CALLS = ['add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'save_splits', 'settle_write']
 
-  it('refuse other users, readers and revoked apps, and give an edit AI only its six', async () => {
+  it('refuse other users, readers and revoked apps, and give an edit AI only its seven', async () => {
     const txn = await db.as(mine.me, (sql) => addTxn(sql, mine.checking, -100))
     const { id: transfer } = await db.as(mine.me, (sql) => addTransfer(sql, mine.checking, mine.savings, 100))
     const [batch] = await db.as(mine.me, (sql) => sql('select id from import_batches'))

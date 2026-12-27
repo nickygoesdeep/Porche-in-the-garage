@@ -31,12 +31,20 @@ const MESSAGES = {
   invalid: "Some of those details aren't valid.",
   cancelled: 'Nothing was saved. Check the figures, then save it again.',
   partly_saved: "Only part of that was saved. What's left is still here.",
-  partly_changed: "Some of that was saved. Then the figures changed, so the rest wasn't. What's left is still here.",
   unconfirmed: "We couldn't confirm that was saved. What you see now is up to date, so check it before trying again.",
   failed: "That couldn't be saved. Try again.",
 } as const
 
 export type WriteErrorCode = keyof typeof MESSAGES
+
+/** Why the rest wasn't saved, where the usual words would be untrue once part of it was. */
+const REST: Partial<Record<WriteErrorCode, string>> = {
+  not_found: "Something in the rest couldn't be found. It may have been deleted.",
+  figures_changed: 'Then the figures changed. Check them, then try again.',
+  unconfirmed: "We couldn't confirm the rest. What you see now is up to date, so check it before trying again.",
+  cancelled: "What's left is still here.",
+  failed: "What's left is still here.",
+}
 
 /**
  * Why a write was refused, in words a screen can show. `dbCode` is the database's error code. The
@@ -47,8 +55,16 @@ export class WriteError extends Error {
   constructor(
     readonly code: WriteErrorCode,
     readonly dbCode: string | null = null,
+    /** Set when earlier parts of the same save went through: why the rest did not. */
+    readonly rest: string | null = null,
   ) {
-    super(MESSAGES[code])
+    super(rest === null ? MESSAGES[code] : `Only part of that was saved. ${rest}`)
+  }
+
+  /** The same failure, when something before it in the same save was saved. */
+  afterOthers(): WriteError {
+    if (this.code === 'partly_saved') return this
+    return new WriteError(this.code, this.dbCode, REST[this.code] ?? MESSAGES[this.code])
   }
 }
 
@@ -321,6 +337,11 @@ export async function updateJob(db: SupabaseClient, jobId: string, patch: JobPat
   )
   if (job.kind !== 'bill' || !reschedules) return writeJob(db, jobId, patch)
   return writeJob(db, jobId, { ...patch, paidThrough: later(job.paidThrough, billStatus(job, ledger).lastSettled) })
+}
+
+/** Archives a job, only while it holds `available`, the amount on screen. Otherwise refused with `figures_changed`. */
+export async function archiveJob(db: SupabaseClient, jobId: string, available: Cents): Promise<void> {
+  await call(db, 'archive_job', { p_job_id: jobId, p_available: available })
 }
 
 /** Marks a bill paid up to and including `dueDate`. Doing it twice changes nothing more. */

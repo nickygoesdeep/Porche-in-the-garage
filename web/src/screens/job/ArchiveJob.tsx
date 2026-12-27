@@ -1,7 +1,7 @@
 import { jobAvailable } from '../../../../core/src/ledger.js'
 import { formatCents } from '../../../../core/src/money.js'
 import type { Job } from '../../../../core/src/types.js'
-import { updateJob } from '../../../../data/writes.js'
+import { archiveJob, updateJob } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { moveSteps } from '../../lib/moveSteps.js'
 import { useSave } from '../../lib/useSave.js'
@@ -20,7 +20,7 @@ export function ArchiveJob({ job, onDone, onCancel }: { job: Job; onDone: () => 
   function archive() {
     const emptying =
       available > 0 ? moveSteps(db, data.ledger, [{ fromJobId: job.id, toJobId: null, amount: available }], today) : []
-    const steps: Step[] = [...emptying, { set: () => updateJob(db, job.id, { archived: true }) }]
+    const steps: Step[] = [...emptying, { set: () => archiveJob(db, job.id, 0) }]
     void save.run(...steps).then((saved) => saved && onDone())
   }
 

@@ -15,9 +15,9 @@ export const savedNews = () => news(true, 'We checked: your last change was save
 
 /** A save that failed after its form had gone. A form still there shows the error's own words instead. */
 export function failedNews(error: WriteError): SaveNews {
+  if (error.rest !== null) return news(false, `Only part of your last change was saved. ${error.rest} Check what's there now.`)
   if (error.code === 'cancelled') return news(false, "Your last change wasn't saved. You can make it again.")
   if (error.code === 'partly_saved') return news(false, "Only part of your last change was saved. Check what's there now.")
-  if (error.code === 'partly_changed') return news(false, "Some of that was saved. Then the figures changed, so the rest wasn't. Check what's there now.")
   if (error.code === 'unconfirmed') return news(false, error.message)
   return news(false, `Your last change wasn't saved. ${error.message}`)
 }
