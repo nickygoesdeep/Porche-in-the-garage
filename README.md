@@ -13,6 +13,8 @@ npm run dev                  # web app only; api/ runs on Vercel
 npm run typecheck && npm test && npm run build
 ```
 
+`npm run dev` works without any settings, but then has no sign-in. A build needs both `VITE_` settings, and refuses any key but a publishable one.
+
 ## Layout
 
 - `web/` React app

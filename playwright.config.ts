@@ -23,7 +23,7 @@ export default defineConfig({
   webServer: {
     command: `npx vite build --outDir ${SITE} && npx vite preview --outDir ${SITE} --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
-    env: { VITE_SUPABASE_URL: BACKEND_URL, VITE_SUPABASE_PUBLISHABLE_KEY: 'test-key' },
+    env: { VITE_SUPABASE_URL: BACKEND_URL, VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_invented_for_tests' },
     reuseExistingServer: false,
   },
 })

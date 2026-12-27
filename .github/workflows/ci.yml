@@ -23,6 +23,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+        env:
+          # Invented. A build needs both, and this one goes nowhere.
+          VITE_SUPABASE_URL: https://backend.test
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_invented_for_tests
       - name: Scan history for secrets
         env:
           VERSION: 8.30.1

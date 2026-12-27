@@ -22,6 +22,8 @@ export interface Network {
 
 interface Fixtures {
   person: Caller
+  /** What the site's own policy stopped, as "directive address". A test that leaves any here fails. */
+  stopped: string[]
   network: Network
 }
 
@@ -43,6 +45,22 @@ export const test = base.extend<Fixtures, { backend: FakeBackend }>({
       const person = await backend.db.person()
       backend.signInAs(person)
       await use(person)
+    },
+    { auto: true },
+  ],
+
+  // Applies to every test, so nothing the app does can need more than its policy allows.
+  stopped: [
+    async ({ context, baseURL }, use) => {
+      const stopped: string[] = []
+      await context.exposeBinding('policyStopped', (_source, what: string) => void stopped.push(what))
+      await context.addInitScript((site) => {
+        if (location.origin !== site) return
+        const { policyStopped } = window as unknown as { policyStopped: (what: string) => void }
+        document.addEventListener('securitypolicyviolation', (event) => policyStopped(`${event.effectiveDirective} ${event.blockedURI}`))
+      }, baseURL)
+      await use(stopped)
+      expect(stopped, "stopped by the site's own policy").toEqual([])
     },
     { auto: true },
   ],
