@@ -135,7 +135,7 @@ Steps with nothing to do are skipped. Progress is saved, so a user can leave and
 | Limit | "Dining under $80" | Spending from that job |
 | Own words | "Call about the insurance" | The user says yes or no |
 
-**Dates [Call].** A promise runs from the day it's made for seven days, or until the day before the next check-in if that comes sooner. Someone back after three weeks away is judged on that one week only. For debt payments the review day itself also counts, up to seven days after the promise, because payments often post late.
+**Dates [Call].** A promise runs from the day it's made for seven days, or until the day before the next check-in if that comes sooner. Someone back after three weeks away is judged on that one week only, except for a save promise: it counts what was set aside for the job up to the review, however late that is. For debt payments the review day itself also counts, up to seven days after the promise, because payments often post late.
 
 A promise less than four days old isn't judged yet. If someone finishes a check-in late and the next one opens a day or two after, the promise carries over: that check-in skips both promise steps, and the promise gets its full seven days.
 
