@@ -1,5 +1,5 @@
 import { firstOfNextMonth, formatDay, monthName } from './dates.js'
-import { afterMove, jobAvailable, missingMoney, summary } from './ledger.js'
+import { afterMove, jobAvailable, ledgersByJob, missingMoney, overspentJobs, summary } from './ledger.js'
 import { formatCents } from './money.js'
 import { isDueSoon, isNextMonthSoon, isSpread, nextDue, nextMonthShortfall, shortfall } from './shortfall.js'
 import type { Cents, Job, Ledger } from './types.js'
@@ -61,25 +61,51 @@ interface Need {
   short: Cents
   why: string
 }
-type Group = (l: Ledger, today: string) => Need[]
+
+/** What the rules say about each job as things are now. It is worked out once, and again only after that job is given money. */
+class Desk {
+  readonly #own: Map<string, Ledger>
+  readonly #known = new Map<string, { due: string | null; short: Cents; nextMonth: Cents }>()
+  constructor(
+    readonly l: Ledger,
+    readonly today: string,
+  ) {
+    this.#own = ledgersByJob(l)
+  }
+  /** Only for what is about this job. */
+  ledgerOf = (job: Job): Ledger => this.#own.get(job.id)!
+  about(job: Job) {
+    const known = this.#known.get(job.id)
+    if (known) return known
+    const own = this.ledgerOf(job)
+    const found = { due: nextDue(job, own, this.today), short: shortfall(job, own, this.today), nextMonth: nextMonthShortfall(job, own, this.today) }
+    this.#known.set(job.id, found)
+    return found
+  }
+  give(job: Job, amount: Cents) {
+    this.#own.set(job.id, afterMove(this.ledgerOf(job), { fromJobId: null, toJobId: job.id, amount }, this.today))
+    this.#known.delete(job.id)
+  }
+}
+type Group = (desk: Desk) => Need[]
 
 /** The jobs a group is for that are short now, in the group's order. */
 const shortNow =
   (fits: (job: Job, due: string | null, today: string) => boolean, compare: (a: Need, b: Need, l: Ledger) => number): Group =>
-  (l, today) =>
-    l.jobs
-      .map((job) => ({ job, due: nextDue(job, l, today), short: shortfall(job, l, today) }))
-      .filter(({ job, due, short }) => short > 0 && fits(job, due, today))
-      .map((need) => ({ ...need, why: whyFor(need.job, need.short, l, today) }))
-      .toSorted((a, b) => compare(a, b, l) || byName(a.job, b.job))
+  (desk) =>
+    desk.l.jobs
+      .map((job) => ({ job, ...desk.about(job) }))
+      .filter(({ job, due, short }) => short > 0 && fits(job, due, desk.today))
+      .map(({ job, due, short }) => ({ job, due, short, why: whyFor(job, short, desk.ledgerOf(job), desk.today) }))
+      .toSorted((a, b) => compare(a, b, desk.l) || byName(a.job, b.job))
 
-const shortNextMonth: Group = (l, today) =>
-  l.jobs
-    .map((job) => ({ job, due: null, short: nextMonthShortfall(job, l, today) }))
+const shortNextMonth: Group = (desk) =>
+  desk.l.jobs
+    .map((job) => ({ job, due: null, short: desk.about(job).nextMonth }))
     .filter(({ short }) => short > 0)
     .map((need) => ({
       ...need,
-      why: `needs ${formatCents(need.short)} for ${monthName(firstOfNextMonth(today))}`,
+      why: `needs ${formatCents(need.short)} for ${monthName(firstOfNextMonth(desk.today))}`,
     }))
     .toSorted((a, b) => largestFirst(a, b) || byName(a.job, b.job))
 
@@ -115,11 +141,12 @@ export function missingWords(l: Ledger): string {
 /** Which jobs could give money back when more is assigned than exists. */
 function takeBack(l: Ledger, today: string): Suggestion[] {
   const words = missingWords(l)
+  const desk = new Desk(l, today)
   const ofKind = (kind: Job['kind']) => l.jobs.filter((j) => j.kind === kind)
   const latestFirst =
     (undated: string): Compare =>
     (a, b) =>
-      compareText(nextDue(b, l, today) ?? undated, nextDue(a, l, today) ?? undated)
+      compareText(desk.about(b).due ?? undated, desk.about(a).due ?? undated)
   const givers = [
     ...ordered(ofKind('goal'), latestFirst('')),
     ...ordered(ofKind('debt')),
@@ -131,7 +158,7 @@ function takeBack(l: Ledger, today: string): Suggestion[] {
   const suggestions: Suggestion[] = []
   let gap = missingMoney(l).total
   for (const job of givers) {
-    const amount = Math.min(gap, jobAvailable(l, job.id))
+    const amount = Math.min(gap, jobAvailable(desk.ledgerOf(job), job.id))
     if (amount <= 0) continue
     gap -= amount
     const why = `can give back ${formatCents(amount)}`
@@ -142,24 +169,24 @@ function takeBack(l: Ledger, today: string): Suggestion[] {
 
 /** What to do with free money, in the design's fixed order. Nothing is assigned until the user accepts. */
 export function suggest(l: Ledger, today: string): Suggestion[] {
-  if (summary(l).noJobYet < 0) return takeBack(l, today)
+  let free = summary(l).noJobYet
+  if (free < 0) return takeBack(l, today)
 
   const suggestions: Suggestion[] = []
   // Each suggestion counts as accepted before the next is worked out, so nothing is counted twice.
-  let current = l
+  const desk = new Desk(l, today)
   const add = (job: Job, amount: Cents, freeUsed: Cents, why: string) => {
-    const suggestion: Suggestion = { fromJobId: null, toJobId: job.id, amount, freeUsed, reason: `${job.name} ${why}`, why }
-    suggestions.push(suggestion)
-    current = afterMove(current, suggestion, today)
+    suggestions.push({ fromJobId: null, toJobId: job.id, amount, freeUsed, reason: `${job.name} ${why}`, why })
+    desk.give(job, amount)
+    free -= freeUsed
   }
 
-  const gapOf = (j: Job): Cents => 0 - jobAvailable(l, j.id)
-  for (const job of ordered(l.jobs.filter((j) => gapOf(j) > 0), (a, b) => gapOf(b) - gapOf(a))) {
-    add(job, gapOf(job), 0, `is overspent by ${formatCents(gapOf(job))}`)
+  for (const { job, by } of overspentJobs(l).toSorted((a, b) => b.by - a.by || byName(a.job, b.job))) {
+    add(job, by, 0, `is overspent by ${formatCents(by)}`)
   }
   for (const group of GROUPS) {
-    for (const { job, short, why } of group(current, today)) {
-      const amount = Math.min(short, summary(current).noJobYet)
+    for (const { job, short, why } of group(desk)) {
+      const amount = Math.min(short, free)
       if (amount <= 0) return suggestions
       add(job, amount, amount, why)
     }

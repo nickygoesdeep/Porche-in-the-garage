@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { summary } from '../../../core/src/ledger.js'
 import { formatCents } from '../../../core/src/money.js'
 import { suggest, type Suggestion } from '../../../core/src/suggest.js'
@@ -12,8 +13,8 @@ export function Suggestions() {
   const { db, data, today, readOnly } = useApp()
   const { ledger } = data
   const placeAll = useSave()
-  const isTakingBack = summary(ledger).noJobYet < 0
-  const suggestions = suggest(ledger, today)
+  // Kept between renders, since it goes through every row there is.
+  const [isTakingBack, suggestions] = useMemo(() => [summary(ledger).noJobYet < 0, suggest(ledger, today)], [ledger, today])
   return (
     <>
       {suggestions.length > 0 && (

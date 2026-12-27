@@ -86,9 +86,41 @@ export function jobAvailable(l: Ledger, jobId: string): Cents {
   return total(movedIn) - total(movedOut) + total(activity)
 }
 
+/** `jobAvailable` of every job, in one pass, since each looks through years of rows. */
+function allAvailable(l: Ledger): Map<string, Cents> {
+  const held = new Map(l.jobs.map((j) => [j.id, 0]))
+  const add = (jobId: string | null, amount: Cents) => {
+    const now = jobId === null ? undefined : held.get(jobId)
+    if (now !== undefined) held.set(jobId!, now + amount)
+  }
+  for (const a of l.assignments) {
+    add(a.toJobId, a.amount)
+    add(a.fromJobId, -a.amount)
+  }
+  for (const t of l.txns) if (t.counted) for (const s of t.splits) add(s.jobId, s.amount)
+  return held
+}
+
+/**
+ * For each job, the ledger with only the rows that say anything about that job, in the order they were in: its own, and
+ * those of the account it pays off. Every rule about one job gives the same answer there, without going through the rest.
+ */
+export function ledgersByJob(l: Ledger): Map<string, Ledger> {
+  const own = new Map(l.jobs.map((j) => [j.id, { ...l, txns: [] as Txn[], assignments: [] as Assignment[] }]))
+  const payers = l.jobs.filter((j) => j.accountId !== null)
+  for (const t of l.txns) {
+    const about = new Set([...t.splits.map((s) => s.jobId), ...payers.filter((j) => j.accountId === t.accountId).map((j) => j.id)])
+    for (const id of about) if (id !== null) own.get(id)?.txns.push(t)
+  }
+  for (const a of l.assignments) for (const id of new Set([a.fromJobId, a.toJobId])) if (id !== null) own.get(id)?.assignments.push(a)
+  return own
+}
+
 /** Jobs below zero, and by how much. */
-export const overspentJobs = (l: Ledger): { job: Job; by: Cents }[] =>
-  l.jobs.map((job) => ({ job, by: 0 - jobAvailable(l, job.id) })).filter(({ by }) => by > 0)
+export function overspentJobs(l: Ledger): { job: Job; by: Cents }[] {
+  const held = allAvailable(l)
+  return l.jobs.map((job) => ({ job, by: 0 - held.get(job.id)! })).filter(({ by }) => by > 0)
+}
 
 /** The one equation. `noJobYet` is free money; below zero, more is assigned than exists. */
 export function summary(l: Ledger): {
@@ -105,7 +137,7 @@ export function summary(l: Ledger): {
   const spendable = cash - cardNew
   // An overspent job has already taken its shortfall out of spendable, so it holds zero, not less.
   // Archived jobs still hold their money.
-  const held = total(l.jobs.map((j) => Math.max(0, jobAvailable(l, j.id))))
+  const held = total([...allAvailable(l).values()].map((available) => Math.max(0, available)))
   return {
     cash,
     cardNew,

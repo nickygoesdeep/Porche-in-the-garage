@@ -1,7 +1,7 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { canAssign, jobAvailable, summary } from '../../core/src/ledger.js'
-import { nextMonthShortfall, shortfall } from '../../core/src/shortfall.js'
+import { canAssign, jobAvailable, ledgersByJob, overspentJobs, summary } from '../../core/src/ledger.js'
+import { nextDue, nextMonthShortfall, shortfall } from '../../core/src/shortfall.js'
 import { suggest } from '../../core/src/suggest.js'
 import type { Ledger } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, withAssignments } from './build.js'
@@ -119,6 +119,18 @@ describe('suggestions over random ledgers', () => {
     )
     // The random ledgers must actually reach every case.
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(50)
+  })
+
+  it('ask the same of a job in the ledger with only its own rows', () => {
+    fc.assert(
+      fc.property(ledgerArb, todayArb, (l, TODAY) => {
+        const own = ledgersByJob(l)
+        const asked = (j: Ledger['jobs'][number], from: Ledger) => [jobAvailable(from, j.id), nextDue(j, from, TODAY), shortfall(j, from, TODAY), nextMonthShortfall(j, from, TODAY)]
+        for (const j of l.jobs) expect(asked(j, own.get(j.id)!)).toEqual(asked(j, l))
+        expect(overspentJobs(l)).toEqual(l.jobs.flatMap((j) => (jobAvailable(l, j.id) < 0 ? [{ job: j, by: -jobAvailable(l, j.id) }] : [])))
+      }),
+      RUNS,
+    )
   })
 
   it('do not depend on the order anything is listed in', async () => {

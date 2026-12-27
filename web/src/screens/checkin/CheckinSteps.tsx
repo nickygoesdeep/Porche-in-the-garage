@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { placeIn, STEP_ORDER, steps, type StepName } from '../../../../core/src/checkin.js'
 import { settlement } from '../../../../core/src/promises.js'
 import type { PromiseIdea } from '../../../../core/src/suggestPromise.js'
@@ -36,7 +36,8 @@ export function CheckinSteps({ dueDate, notice, onFinished }: { dueDate: string;
   // A step visited here stays, even with nothing left to do in it, so that nothing goes from under the person.
   const [visited, setVisited] = useState<StepName[]>([])
 
-  const needed = steps(ledger, open, today, useToCheck().total).map((s) => s.name)
+  const { total } = useToCheck()
+  const needed = useMemo(() => steps(ledger, open, today, total).map((s) => s.name), [ledger, open, today, total])
   const shown = STEP_ORDER.filter((n) => needed.includes(n) || (visited.includes(n) && !OF_PROMISES.includes(n)))
   const at = placeIn(place.step, shown)
   if (!visited.includes(at)) setVisited([...visited, at])

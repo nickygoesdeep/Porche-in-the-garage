@@ -1,6 +1,6 @@
 import { needsCheck } from './activity.js'
 import { addDays, dayOfWeek, daysBetween } from './dates.js'
-import { jobAvailable, SPENDABLE_KINDS, summary } from './ledger.js'
+import { ledgersByJob, overspentJobs, SPENDABLE_KINDS, summary } from './ledger.js'
 import { isReadyForReview, MIN_DAYS_APART, type Promise_ } from './promises.js'
 import { isDueSoon, nextDue, shortfall } from './shortfall.js'
 import { suggest } from './suggest.js'
@@ -82,11 +82,12 @@ export const toConfirm = (l: Ledger) => l.accounts.filter((a) => !a.archived && 
 
 /** Bills due soon, or late, that don't hold enough yet, the earliest first. */
 export function shortBills(l: Ledger, today: string): { job: Job; due: string; short: Cents }[] {
+  const own = ledgersByJob(l)
   return l.jobs
     .filter((j) => j.kind === 'bill')
     .flatMap((job) => {
-      const due = nextDue(job, l, today)
-      const short = shortfall(job, l, today)
+      const due = nextDue(job, own.get(job.id)!, today)
+      const short = shortfall(job, own.get(job.id)!, today)
       return due !== null && short > 0 && isDueSoon(due, today) ? [{ job, due, short }] : []
     })
     .toSorted((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0))
@@ -110,7 +111,7 @@ export function steps(
   const all: { name: StepName; count: number }[] = [
     { name: 'catch_up', count: toConfirm(l).length },
     { name: 'confirm', count: toCheck },
-    { name: 'cover', count: l.jobs.filter((j) => jobAvailable(l, j.id) < 0).length },
+    { name: 'cover', count: overspentJobs(l).length },
     // Money that no suggestion would use is still shown, and so is a bill that no free money is left for.
     { name: 'assign', count: Math.max(summary(l).noJobYet === 0 ? 0 : 1, toAssign, shortBills(l, today).length) },
     { name: 'review_promise', count: isOpen && !carriesOver ? 1 : 0 },
