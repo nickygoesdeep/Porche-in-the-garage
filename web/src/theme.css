@@ -1253,6 +1253,12 @@ input[type='file']::file-selector-button {
   }
 }
 
+/* The way back is not a warning, though it is laid out like one. */
+.to-check.way-back .icon,
+.to-check.way-back svg {
+  color: inherit;
+}
+
 /* Net worth */
 .net-worth {
   align-self: start;

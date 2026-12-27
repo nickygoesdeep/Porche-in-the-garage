@@ -7,7 +7,7 @@ export function CheckinBanner() {
   const { isUnderway } = useCheckinDue()
   if (!isUnderway) return null
   return (
-    <a {...linkTo('/check-in')} className="card to-check">
+    <a {...linkTo('/check-in')} className="card to-check way-back">
       <Icon name="back" />
       <strong>Back to your check-in</strong>
     </a>
