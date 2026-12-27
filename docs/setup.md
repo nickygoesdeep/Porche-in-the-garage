@@ -80,9 +80,27 @@ Never give it a name starting with `VITE_`, and never paste it in a chat, an iss
 
 If the key may have leaked, delete it in Supabase first, then make a new one.
 
-## 6. Before other people use it
+## 6. What the sign-in service logs
+
+Supabase records sign-ins and deletions. The entry for a deleted account holds the person's id and email address, so it must not stay in the
+database after they leave.
+
+1. In **Authentication > Audit Logs** (under Configuration), turn off **Write audit logs to the database**.
+2. In the **SQL Editor**, clear what is there already. This can't be undone, and removes the log for everyone. Supabase's
+   [guide to these logs](https://supabase.com/docs/guides/auth/audit-logs) doesn't cover clearing them, and this hasn't been tried on the live project:
+
+   ```sql
+   delete from auth.audit_log_entries;
+   ```
+
+3. Check that it stays empty after you sign in once more: `select count(*) from auth.audit_log_entries;`
+
+Supabase still keeps its own copy outside the database, which the dashboard shows. Its documentation doesn't say for how long. Ask, then fill
+that part in on the privacy page.
+
+## 7. Before other people use it
 
 - Have the privacy policy and terms (`web/src/screens/Legal.tsx`) reviewed, and fill in every part in brackets: legal name, contact
-  address, governing law, limits of responsibility, legal requests, minimum age, Vercel region, date, and how people hear of changes.
+  address, governing law, limits of responsibility, legal requests, minimum age, Vercel region, how long sign-in logs are kept, date, and how people hear of changes.
 - Confirm how long backups are kept (**Database > Backups**). The policy says 7 days, which is what Supabase says for the Pro plan.
 - Connecting an AI is not live. Settings says so, in `web/src/screens/settings/HowToConnect.tsx`: change it when it is.
