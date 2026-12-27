@@ -1,10 +1,10 @@
 import { needsCheck } from './activity.js'
 import { addDays, dayOfWeek, daysBetween } from './dates.js'
-import { jobAvailable, summary } from './ledger.js'
+import { jobAvailable, SPENDABLE_KINDS, summary } from './ledger.js'
 import { isReadyForReview, MIN_DAYS_APART, type Promise_ } from './promises.js'
 import { isDueSoon, nextDue, shortfall } from './shortfall.js'
 import { suggest } from './suggest.js'
-import type { AccountKind, Cents, Job, Ledger } from './types.js'
+import type { Cents, Job, Ledger } from './types.js'
 
 /**
  * `finishedOn` is the user's own date when they finished it. `step` is where they left one that isn't finished, and
@@ -23,9 +23,7 @@ export interface Checkin {
 
 export type StepName = 'catch_up' | 'confirm' | 'cover' | 'assign' | 'review_promise' | 'make_promise'
 
-const SPENDABLE_KINDS: readonly AccountKind[] = ['checking', 'savings', 'cash', 'card']
-
-type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 interface Due {
   dueDate: string
   isOpen: boolean

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
-import { monthsOf, NO_FILTERS, NO_JOB, type Filters } from '../../lib/activityList.js'
 import { useApp } from '../../lib/app.js'
 import { formatMonth } from '../../lib/formatMonth.js'
-import { accountsInOrder, jobsInOrder } from '../../lib/listOrder.js'
+import { monthsOf, NO_FILTERS, NO_JOB, type Filters } from '../../../../core/src/activityList.js'
+import { accountsInOrder, jobsInOrder } from '../../../../core/src/listOrder.js'
 import { CheckField, SelectField, TextField } from '../../ui/fields.js'
 
 /** Search, and what to narrow the list down to. On a phone the choices open when asked for. */

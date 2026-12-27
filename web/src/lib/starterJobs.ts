@@ -1,4 +1,4 @@
-import { accountBalance, carriedDebt } from '../../../core/src/ledger.js'
+import { debtsWithoutJob } from '../../../core/src/shortfall.js'
 import type { Job, Ledger } from '../../../core/src/types.js'
 
 export interface StarterJob {
@@ -30,15 +30,11 @@ const shortened = (name: string) => name.slice(0, 85).trim()
 
 /** Jobs worth offering: the common ones, and one for each debt being paid over time. Those already there are left out. */
 export function starterJobs(l: Ledger): StarterJob[] {
-  const debts = l.accounts
-    .filter((a) => !a.archived && (a.kind === 'card' ? carriedDebt(l, a.id) > 0 : a.kind === 'loan' && accountBalance(l, a.id) < 0))
-    .map((a): StarterJob => ({
-      slug: `debt-${a.id}`,
-      name: `${shortened(a.name)} ${a.kind === 'card' ? 'debt' : 'payments'}`,
-      kind: 'debt',
-      accountId: a.id,
-    }))
-  const isThere = (s: StarterJob) =>
-    l.jobs.some((j) => (s.accountId === null ? j.name === s.name && j.kind === s.kind : j.accountId === s.accountId))
-  return [...COMMON, ...debts].filter((s) => !isThere(s))
+  const debts = debtsWithoutJob(l).map((a): StarterJob => ({
+    slug: `debt-${a.id}`,
+    name: `${shortened(a.name)} ${a.kind === 'card' ? 'debt' : 'payments'}`,
+    kind: 'debt',
+    accountId: a.id,
+  }))
+  return [...COMMON.filter((s) => !l.jobs.some((j) => j.name === s.name && j.kind === s.kind)), ...debts]
 }

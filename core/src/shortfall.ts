@@ -1,6 +1,6 @@
 import { addDays, addMonths, daysBetween, firstOfNextMonth, monthsBetween } from './dates.js'
 import { accountBalance, carriedDebt, jobAvailable } from './ledger.js'
-import type { Cents, Job, Ledger, Repeat } from './types.js'
+import type { Account, Cents, Job, Ledger, Repeat } from './types.js'
 
 const DUE_SOON_DAYS = 14
 
@@ -155,6 +155,12 @@ export function outstanding(job: Pick<Job, 'accountId'>, l: Ledger): Cents {
   if (!account) return 0
   return account.kind === 'card' ? carriedDebt(l, account.id) : Math.max(0, 0 - accountBalance(l, account.id))
 }
+
+/** Cards and loans being paid off over time that no job is for. A job pays off one, and each has at most one. */
+export const debtsWithoutJob = (l: Ledger): Account[] =>
+  l.accounts.filter(
+    (a) => !a.archived && (a.kind === 'card' || a.kind === 'loan') && outstanding({ accountId: a.id }, l) > 0 && !l.jobs.some((j) => j.accountId === a.id),
+  )
 
 /** Whether a quarterly or yearly bill is far enough away to be saved for a month at a time. */
 export const isSpread = (job: Job, due: string, today: string): boolean =>

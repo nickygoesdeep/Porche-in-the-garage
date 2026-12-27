@@ -1,7 +1,9 @@
-import type { Account, AccountKind, Assignment, Cents, Ledger, Snapshot, Txn } from './types.js'
+import type { Account, AccountKind, Assignment, Cents, Job, Ledger, Snapshot, Txn } from './types.js'
 
 const CASH_KINDS: readonly AccountKind[] = ['checking', 'savings', 'cash']
-const TRACKED_KINDS: readonly AccountKind[] = ['loan', 'investment', 'property', 'other']
+/** Their money can be given jobs. */
+export const SPENDABLE_KINDS: readonly AccountKind[] = [...CASH_KINDS, 'card']
+export const TRACKED_KINDS: readonly AccountKind[] = ['loan', 'investment', 'property', 'other']
 
 /** Counts toward net worth only, so its money has no jobs. */
 export const isTracked = (kind: AccountKind): boolean => TRACKED_KINDS.includes(kind)
@@ -83,6 +85,10 @@ export function jobAvailable(l: Ledger, jobId: string): Cents {
     .map((s) => s.amount)
   return total(movedIn) - total(movedOut) + total(activity)
 }
+
+/** Jobs below zero, and by how much. */
+export const overspentJobs = (l: Ledger): { job: Job; by: Cents }[] =>
+  l.jobs.map((job) => ({ job, by: 0 - jobAvailable(l, job.id) })).filter(({ by }) => by > 0)
 
 /** The one equation. `noJobYet` is free money; below zero, more is assigned than exists. */
 export function summary(l: Ledger): {

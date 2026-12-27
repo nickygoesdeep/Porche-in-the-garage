@@ -1,7 +1,7 @@
 import { needsCheck, needsJob } from '../../../core/src/activity.js'
+import { inNewestOrder } from '../../../core/src/activityList.js'
 import { oneBankName } from '../../../core/src/review.js'
 import type { Cents, Ledger, Txn } from '../../../core/src/types.js'
-import { inNewestOrder } from './activityList.js'
 
 /** Rows from one merchant that can be given a job together. */
 export interface CheckGroup {

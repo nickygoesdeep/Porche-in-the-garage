@@ -90,7 +90,7 @@ it('does not say jobs hold more than they do', () => {
 })
 
 it('two suggestions for one job have keys of their own, and the others keep theirs when one goes', () => {
-  const s = (toJobId: string, amount: number) => ({ fromJobId: null, toJobId, amount, freeUsed: amount, reason: '' })
+  const s = (toJobId: string, amount: number) => ({ fromJobId: null, toJobId, amount, freeUsed: amount, reason: '', why: '' })
   const keys = (list: ReturnType<typeof s>[]) => withKeys(list).map(({ key }) => key)
   const all = [s('phone', 1), s('groceries', 2), s('rent', 3), s('groceries', 4)]
   expect(new Set(keys(all)).size).toBe(4)

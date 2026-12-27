@@ -1,10 +1,10 @@
-import { isTracked } from '../../../core/src/ledger.js'
+import { placeOf } from '../../../core/src/activity.js'
+import { NO_JOB } from '../../../core/src/activityList.js'
 import { FIRST_DATE } from '../../../core/src/limits.js'
 import { formatCents } from '../../../core/src/money.js'
 import { cardCreditPart } from '../../../core/src/transfers.js'
 import type { Cents, Ledger, Split, Txn } from '../../../core/src/types.js'
 import type { NewTxn } from '../../../data/writes.js'
-import { NO_JOB } from './activityList.js'
 import { moneyText, readMoney } from './typedMoney.js'
 
 /** One job's part. `choice` is a job's id, `NO_JOB`, or empty until they choose. With only one, it takes the whole amount. */
@@ -47,14 +47,6 @@ export const dateProblem = (date: string, today: string, already?: string): stri
   : date > today && date !== already ? "That's in the future. Choose today or earlier."
   : date < FIRST_DATE ? 'Choose a date after 1900.'
   : undefined
-
-/** What the date and account make of a row, before anything else about it is known. */
-export function placeOf(l: Ledger, { accountId, date, inStart }: Pick<TxnFields, 'accountId' | 'date' | 'inStart'>) {
-  const account = l.accounts.find((a) => a.id === accountId)
-  const isFirstDay = account?.startDate === date
-  const counted = account !== undefined && (isFirstDay ? !inStart : date > account.startDate)
-  return { account, isFirstDay, isHistory: account !== undefined && date !== '' && date < account.startDate, counted, hasJobs: counted && !isTracked(account.kind) }
-}
 
 /** The part of a refund that comes off a card's old balance, and what is left for jobs. */
 export function creditOf(l: Ledger, f: TxnFields, cents: Cents, txn?: Txn): { debtPortion: Cents; forJobs: Cents } {

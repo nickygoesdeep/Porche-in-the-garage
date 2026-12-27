@@ -1,4 +1,4 @@
-import { jobAvailable, summary } from '../../../core/src/ledger.js'
+import { jobAvailable, overspentJobs, summary } from '../../../core/src/ledger.js'
 import { formatCents } from '../../../core/src/money.js'
 import { missingWords } from '../../../core/src/suggest.js'
 import type { Cents, Job, Ledger } from '../../../core/src/types.js'
@@ -26,6 +26,6 @@ export function moneyBlocks(l: Ledger): { items: BlockItem[]; overspent: { job: 
     .map(({ job, available }): BlockItem => ({ id: job.id, label: job.name, amount: available, kind: job.kind }))
   return {
     items: noJobYet > 0 ? [...held, { id: 'free', label: 'No job yet', amount: noJobYet, kind: 'free' }] : held,
-    overspent: jobs.filter(({ available }) => available < 0).map(({ job, available }) => ({ job, by: -available })),
+    overspent: overspentJobs(l),
   }
 }

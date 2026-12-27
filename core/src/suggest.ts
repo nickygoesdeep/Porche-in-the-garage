@@ -6,7 +6,8 @@ import type { Cents, Job, Ledger } from './types.js'
 
 /**
  * A move the user can accept, edit or skip; null is "no job yet". `freeUsed` is how much of the
- * free money it takes: nothing when covering overspending, which has already been taken out.
+ * free money it takes: nothing when covering overspending, which has already been taken out. `why` is what `reason`
+ * says about the job, without its name, for anywhere a name must not be part of a sentence.
  */
 export interface Suggestion {
   fromJobId: string | null
@@ -14,6 +15,7 @@ export interface Suggestion {
   amount: Cents
   freeUsed: Cents
   reason: string
+  why: string
 }
 
 type Compare = (a: Job, b: Job) => number
@@ -27,36 +29,37 @@ const ordered = (jobs: Job[], compare: Compare = () => 0): Job[] => jobs.toSorte
 
 const aprOf = (job: Job, l: Ledger): number | null => l.accounts.find((a) => a.id === job.accountId)?.apr ?? null
 
-function reasonFor(job: Job, short: Cents, l: Ledger, today: string): string {
-  const { name, kind } = job
+/** Why a job needs money, to come after its name. */
+function whyFor(job: Job, short: Cents, l: Ledger, today: string): string {
+  const { kind } = job
   const amount = formatCents(short)
   const due = nextDue(job, l, today)
-  if (kind === 'spending') return `${name} is ${amount} short this month`
+  if (kind === 'spending') return `is ${amount} short this month`
   const day = due && formatDay(due, today)
   if (kind === 'bill' && due) {
-    if (isSpread(job, due, today)) return `${name} is due ${day}. Set aside ${amount} this month`
-    return `${name} ${due < today ? 'was' : 'is'} due ${day} and is ${amount} short`
+    if (isSpread(job, due, today)) return `is due ${day}. Set aside ${amount} this month`
+    return `${due < today ? 'was' : 'is'} due ${day} and is ${amount} short`
   }
-  if (due && due < today) return `${name} was due ${day} and still needs ${amount}`
+  if (due && due < today) return `was due ${day} and still needs ${amount}`
   if (kind === 'debt') {
-    if (day) return `${name} needs ${amount} this month to be paid off by ${day}`
+    if (day) return `needs ${amount} this month to be paid off by ${day}`
     const apr = aprOf(job, l)
-    return `${name} needs ${amount} more to be paid off${apr === null ? '' : `, at ${apr}% APR`}`
+    return `needs ${amount} more to be paid off${apr === null ? '' : `, at ${apr}% APR`}`
   }
-  return day ? `${name} needs ${amount} this month to be ready by ${day}` : `${name} is ${amount} from its target`
+  return day ? `needs ${amount} this month to be ready by ${day}` : `is ${amount} from its target`
 }
 
 /** What a job needs now, in the words a suggestion would use, or null when it needs nothing. */
 export function needNow(job: Job, l: Ledger, today: string): string | null {
   const short = shortfall(job, l, today)
-  return short > 0 ? reasonFor(job, short, l, today) : null
+  return short > 0 ? `${job.name} ${whyFor(job, short, l, today)}` : null
 }
 
 interface Need {
   job: Job
   due: string | null
   short: Cents
-  reason: string
+  why: string
 }
 type Group = (l: Ledger, today: string) => Need[]
 
@@ -67,7 +70,7 @@ const shortNow =
     l.jobs
       .map((job) => ({ job, due: nextDue(job, l, today), short: shortfall(job, l, today) }))
       .filter(({ job, due, short }) => short > 0 && fits(job, due, today))
-      .map((need) => ({ ...need, reason: reasonFor(need.job, need.short, l, today) }))
+      .map((need) => ({ ...need, why: whyFor(need.job, need.short, l, today) }))
       .toSorted((a, b) => compare(a, b, l) || byName(a.job, b.job))
 
 const shortNextMonth: Group = (l, today) =>
@@ -76,7 +79,7 @@ const shortNextMonth: Group = (l, today) =>
     .filter(({ short }) => short > 0)
     .map((need) => ({
       ...need,
-      reason: `${need.job.name} needs ${formatCents(need.short)} for ${monthName(firstOfNextMonth(today))}`,
+      why: `needs ${formatCents(need.short)} for ${monthName(firstOfNextMonth(today))}`,
     }))
     .toSorted((a, b) => largestFirst(a, b) || byName(a.job, b.job))
 
@@ -131,8 +134,8 @@ function takeBack(l: Ledger, today: string): Suggestion[] {
     const amount = Math.min(gap, jobAvailable(l, job.id))
     if (amount <= 0) continue
     gap -= amount
-    const reason = `${words}. ${job.name} can give back ${formatCents(amount)}`
-    suggestions.push({ fromJobId: job.id, toJobId: null, amount, freeUsed: 0, reason })
+    const why = `can give back ${formatCents(amount)}`
+    suggestions.push({ fromJobId: job.id, toJobId: null, amount, freeUsed: 0, reason: `${words}. ${job.name} ${why}`, why })
   }
   return suggestions
 }
@@ -144,21 +147,21 @@ export function suggest(l: Ledger, today: string): Suggestion[] {
   const suggestions: Suggestion[] = []
   // Each suggestion counts as accepted before the next is worked out, so nothing is counted twice.
   let current = l
-  const add = (job: Job, amount: Cents, freeUsed: Cents, reason: string) => {
-    const suggestion: Suggestion = { fromJobId: null, toJobId: job.id, amount, freeUsed, reason }
+  const add = (job: Job, amount: Cents, freeUsed: Cents, why: string) => {
+    const suggestion: Suggestion = { fromJobId: null, toJobId: job.id, amount, freeUsed, reason: `${job.name} ${why}`, why }
     suggestions.push(suggestion)
     current = afterMove(current, suggestion, today)
   }
 
   const gapOf = (j: Job): Cents => 0 - jobAvailable(l, j.id)
   for (const job of ordered(l.jobs.filter((j) => gapOf(j) > 0), (a, b) => gapOf(b) - gapOf(a))) {
-    add(job, gapOf(job), 0, `${job.name} is overspent by ${formatCents(gapOf(job))}`)
+    add(job, gapOf(job), 0, `is overspent by ${formatCents(gapOf(job))}`)
   }
   for (const group of GROUPS) {
-    for (const { job, short, reason } of group(current, today)) {
+    for (const { job, short, why } of group(current, today)) {
       const amount = Math.min(short, summary(current).noJobYet)
       if (amount <= 0) return suggestions
-      add(job, amount, amount, reason)
+      add(job, amount, amount, why)
     }
   }
   return suggestions

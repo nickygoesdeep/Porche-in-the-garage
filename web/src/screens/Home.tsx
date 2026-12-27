@@ -1,5 +1,5 @@
-import { missingMoney, summary } from '../../../core/src/ledger.js'
 import { formatCents } from '../../../core/src/money.js'
+import { openPromise, overview, type Overview } from '../../../core/src/overview.js'
 import { useApp } from '../lib/app.js'
 import { homeTiles } from '../lib/homeTiles.js'
 import { freeMoneyTitle, moneyBlocks } from '../lib/moneyBlocks.js'
@@ -16,9 +16,10 @@ import { PromiseCard } from './home/PromiseCard.js'
 
 export function Home() {
   const { data, today } = useApp()
-  const { ledger } = data
-  const { noJobYet, netWorth } = summary(ledger)
-  const { items, overspent } = moneyBlocks(ledger)
+  const { ledger, promises, profile, checkins } = data
+  const now = overview(ledger, openPromise(promises, profile?.checkinDay ?? 0, checkins, today), today)
+  const { noJobYet, netWorth, overspent } = now
+  const { items } = moneyBlocks(ledger)
   const tiles = homeTiles(ledger, today)
   return (
     <>
@@ -35,7 +36,7 @@ export function Home() {
       </div>
       <div className="home">
         <div className="home-main">
-          {noJobYet < 0 && <TooMuch />}
+          {noJobYet < 0 && <TooMuch now={now} />}
           <MoneyMap items={items} jobsLink />
           {noJobYet > 0 && (
             <a {...linkTo('/give')} className="button outline phone-only">
@@ -62,9 +63,9 @@ export function Home() {
         </div>
         <div className="home-side">
           <CheckinCard />
-          <PromiseCard />
+          <PromiseCard now={now.promise} />
           <ChangedPromise />
-          <NextBills />
+          <NextBills bills={now.nextBills} />
           <p className="card row net">
             <span>Net worth</span>
             <strong className="amount">{formatCents(netWorth)}</strong>
@@ -85,10 +86,9 @@ export function Home() {
 }
 
 /** Less than no free money: why, what jobs could give back, and what they can't. */
-function TooMuch() {
-  const { ledger } = useApp().data
-  const { fromJobs, short } = missingMoney(ledger)
-  const { cash, cardNew } = summary(ledger)
+function TooMuch({ now }: { now: Overview }) {
+  const { cash, cardNew } = now
+  const { fromJobs, short } = now.missing
   const why =
     cardNew > 0 && cash >= 0
       ? `Your new card charges are ${formatCents(short)} more than your cash`

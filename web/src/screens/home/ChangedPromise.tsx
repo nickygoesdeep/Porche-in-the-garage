@@ -1,9 +1,8 @@
 import { reviewedIn } from '../../../../core/src/checkin.js'
 import { daysBetween, formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
-import { changedSince, promiseAfter } from '../../../../core/src/promises.js'
+import { changedSince, promiseAfter, promiseTitle } from '../../../../core/src/promises.js'
 import { useApp } from '../../lib/app.js'
-import { promiseTitle } from '../../lib/promiseWords.js'
 
 /** After this many days since the check-in it is old news, and nothing is to be done about it. */
 const NEWS_DAYS = 7

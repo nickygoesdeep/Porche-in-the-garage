@@ -25,10 +25,6 @@ export const KIND_NAMES: Record<AccountKind, string> = {
   other: 'Something else',
 }
 
-/** Their money can be given jobs. The other kinds only count towards net worth. */
-export const SPENDABLE_KINDS: AccountKind[] = ['checking', 'savings', 'cash', 'card']
-export const TRACKED_KINDS: AccountKind[] = ['loan', 'investment', 'property', 'other']
-
 export const isOwed = (kind: AccountKind): boolean => kind === 'card' || kind === 'loan'
 
 /** The question for a balance that runs the unusual way. Kinds without one never do. */

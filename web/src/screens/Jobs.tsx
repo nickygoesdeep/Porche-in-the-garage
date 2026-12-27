@@ -1,7 +1,7 @@
 import { jobAvailable, summary } from '../../../core/src/ledger.js'
+import { JOB_GROUPS, jobsInOrder } from '../../../core/src/listOrder.js'
 import { formatCents } from '../../../core/src/money.js'
 import { useApp } from '../lib/app.js'
-import { JOB_GROUPS, jobsInOrder } from '../lib/listOrder.js'
 import { everyDollarHasAJob, freeMoneyTitle, holdsMoney } from '../lib/moneyBlocks.js'
 import { usePanel } from '../lib/usePanel.js'
 import { linkTo } from '../lib/useRoute.js'

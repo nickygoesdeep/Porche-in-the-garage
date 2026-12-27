@@ -1,3 +1,4 @@
+import { needsCheck } from './activity.js'
 import { findTransfers } from './dedupe.js'
 import { isTracked } from './ledger.js'
 import { findRepeats } from './recurring.js'
@@ -67,4 +68,13 @@ export function billsToSuggest(l: Ledger, rules: Rule[], dismissed: Dismissal[],
     if (isBill(ruleFor(rules, r.merchant)?.jobId) || bills.some((b) => plain(b.name) === plain(r.merchant))) return false
     return !txns.some((t) => plain(t.merchant) === plain(r.merchant) && isSimilar(-t.amount, r.amount) && t.splits.some((s) => isBill(s.jobId)))
   })
+}
+
+/** Everything waiting for the person to look at it. Rows that may be half of a transfer are asked about as that first. */
+export function toCheck(l: Ledger, rules: Rule[], dismissed: Dismissal[], today: string) {
+  const pairs = transfersToSuggest(l, dismissed)
+  const inPairs = new Set(pairs.flatMap((p) => [p.out.id, p.in.id]))
+  const rows = l.txns.filter((t) => !inPairs.has(t.id) && needsCheck(l, t))
+  const bills = billsToSuggest(l, rules, dismissed, today)
+  return { pairs, rows, bills, total: rows.length + pairs.length + bills.length }
 }

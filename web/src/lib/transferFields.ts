@@ -1,3 +1,4 @@
+import { NO_JOB } from '../../../core/src/activityList.js'
 import { daysBetween } from '../../../core/src/dates.js'
 import { TRANSFER_DAYS } from '../../../core/src/dedupe.js'
 import { isTracked } from '../../../core/src/ledger.js'
@@ -5,7 +6,6 @@ import { formatCents } from '../../../core/src/money.js'
 import { carriedOn, debtJobOf, planTransfer, transferSplits, type TransferPlan } from '../../../core/src/transfers.js'
 import type { Cents, Ledger, Split, Txn } from '../../../core/src/types.js'
 import type { NewTransfer, TransferPatch } from '../../../data/writes.js'
-import { NO_JOB } from './activityList.js'
 import { CHOOSE_JOB, dateProblem } from './txnFields.js'
 import { moneyText, readMoney } from './typedMoney.js'
 

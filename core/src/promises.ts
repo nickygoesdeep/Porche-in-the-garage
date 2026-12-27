@@ -1,5 +1,6 @@
 import { addDays, daysBetween } from './dates.js'
 import { accountBalance, carriedDebt } from './ledger.js'
+import { formatCents } from './money.js'
 import type { Account, Assignment, Cents, Ledger, Txn } from './types.js'
 
 /**
@@ -231,4 +232,12 @@ export function newChargesOn(l: Ledger, accountId: string | null): Cents {
 export function payNeeded(p: Pick<Promise_, 'kind' | 'targetId' | 'amount'>, l: Ledger): Cents {
   if (p.kind !== 'pay_debt' || p.amount === null || !accountOf(p, l)) return 0
   return p.amount + newChargesOn(l, p.targetId)
+}
+
+/** "$150 to the Visa": what was promised, in a few words. */
+export function promiseTitle({ kind, targetId, amount, text }: Pick<Promise_, 'kind' | 'targetId' | 'amount' | 'text'>, l: Ledger): string {
+  if (kind === 'own_words' || amount === null) return text
+  const rows = kind === 'pay_debt' ? l.accounts : l.jobs
+  const name = rows.find((r) => r.id === targetId)?.name ?? 'something since removed'
+  return kind === 'limit' ? `${name} under ${formatCents(amount)}` : `${formatCents(amount)} to ${name}`
 }

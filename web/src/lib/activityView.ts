@@ -1,5 +1,5 @@
+import { NO_FILTERS, type Filters } from '../../../core/src/activityList.js'
 import type { Ledger } from '../../../core/src/types.js'
-import { NO_FILTERS, type Filters } from './activityList.js'
 
 /** Something just saved. What it did elsewhere is worked out from the figures `before` it and the ones there now. */
 export interface Done {

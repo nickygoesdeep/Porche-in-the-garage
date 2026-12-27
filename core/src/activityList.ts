@@ -1,6 +1,6 @@
-import { needsJob } from '../../../core/src/activity.js'
-import { formatCents } from '../../../core/src/money.js'
-import type { Ledger, Txn } from '../../../core/src/types.js'
+import { needsJob } from './activity.js'
+import { formatCents } from './money.js'
+import type { Ledger, Txn } from './types.js'
 
 /** The choice for "No job yet" wherever a job is chosen. Job ids are never this. */
 export const NO_JOB = 'none'
@@ -16,8 +16,13 @@ export interface Filters {
 export const NO_FILTERS: Filters = { search: '', account: '', job: '', month: '', onlyNeedsJob: false }
 
 /** Newest day first, and within a day what was added last. */
-export const inNewestOrder = (txns: Txn[]): Txn[] =>
-  txns.toSorted((a, b) => compare(b.date, a.date) || compare(b.createdAt, a.createdAt) || compare(a.id, b.id))
+export const inNewestOrder = (txns: Txn[]): Txn[] => txns.toSorted(compareNewest)
+
+/** Below zero when the first comes earlier in that order. */
+export const compareNewest = (a: Place, b: Place): number =>
+  compare(b.date, a.date) || compare(b.createdAt, a.createdAt) || compare(a.id, b.id)
+/** All that says where a row comes. */
+export type Place = Pick<Txn, 'date' | 'createdAt' | 'id'>
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 

@@ -1,21 +1,18 @@
-import { reviewDateOf } from '../../../../core/src/checkin.js'
 import { formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
-import { judgedPeriod, promiseProgress } from '../../../../core/src/promises.js'
+import type { Overview } from '../../../../core/src/overview.js'
+import { promiseTitle } from '../../../../core/src/promises.js'
 import { useApp } from '../../lib/app.js'
-import { promiseTitle, promiseWords } from '../../lib/promiseWords.js'
+import { promiseWords } from '../../lib/promiseWords.js'
 import { Words } from '../../ui/Words.js'
 
 const PARTS = 5
 
 /** This week's promise and how it is going. Nothing when there isn't one. */
-export function PromiseCard() {
+export function PromiseCard({ now }: { now: Overview['promise'] }) {
   const { data, today } = useApp()
-  const { ledger, promises, profile, checkins } = data
-  const promise = promises.find((p) => p.result === 'open')
-  if (!promise) return null
-  const review = reviewDateOf(promise, profile?.checkinDay ?? 0, checkins, today)
-  const progress = promiseProgress(promise, ledger, review)
+  if (!now) return null
+  const { promise, progress, period } = now
   const { amount, payTold } = promise
   const said = promiseWords(promise, progress)
   // Whole parts only, so it never looks finished before it is.
@@ -23,7 +20,7 @@ export function PromiseCard() {
   return (
     <section className="card promise" aria-label="This week's promise">
       <div className="row">
-        <h2>Promise: {promiseTitle(promise, ledger)}</h2>
+        <h2>Promise: {promiseTitle(promise, data.ledger)}</h2>
         <Words said={said} />
       </div>
       {amount !== null && (
@@ -35,7 +32,7 @@ export function PromiseCard() {
       )}
       {payTold !== null && progress.result === 'open' && (
         <p className="hint">
-          Pay {formatCents(payTold)} in all by {formatDay(judgedPeriod(promise, review).to, today)}.
+          Pay {formatCents(payTold)} in all by {formatDay(period.to, today)}.
         </p>
       )}
     </section>

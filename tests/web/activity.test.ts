@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Ledger, Txn } from '../../core/src/types.js'
-import { filterRows, inNewestOrder, monthsOf, NO_FILTERS, NO_JOB, type Filters } from '../../web/src/lib/activityList.js'
+import { filterRows, inNewestOrder, monthsOf, NO_FILTERS, NO_JOB, type Filters } from '../../core/src/activityList.js'
 import { checkGroups, isPicked } from '../../web/src/lib/checkGroups.js'
 import { effectWords } from '../../web/src/lib/effectWords.js'
 import { emptyTxnFields, fieldsOfTxn, partsLeft, readTxnFields, type TxnFields } from '../../web/src/lib/txnFields.js'

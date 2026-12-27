@@ -31,8 +31,8 @@ describe('suggest: free money to give', () => {
     })
     expect(summary(l).noJobYet).toBe(usd(100))
     expect(suggest(l, TODAY)).toEqual([
-      { fromJobId: null, toJobId: 'dining', amount: usd(38), freeUsed: 0, reason: 'Dining is overspent by $38' },
-      { fromJobId: null, toJobId: 'rent', amount: usd(100), freeUsed: usd(100), reason: 'Rent is due Jan 1 and is $100 short' },
+      { fromJobId: null, toJobId: 'dining', amount: usd(38), freeUsed: 0, reason: 'Dining is overspent by $38', why: 'is overspent by $38' },
+      { fromJobId: null, toJobId: 'rent', amount: usd(100), freeUsed: usd(100), reason: 'Rent is due Jan 1 and is $100 short', why: 'is due Jan 1 and is $100 short' },
     ])
   })
 
@@ -241,6 +241,7 @@ describe('suggest: more assigned than there is', () => {
         amount: usd(50),
         freeUsed: 0,
         reason: "You've assigned $50 more than you have. Vacation can give back $50",
+        why: 'can give back $50',
       },
     ])
   })

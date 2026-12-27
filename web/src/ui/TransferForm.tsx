@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { withEdit, withNew } from '../../../core/src/changes.js'
+import { accountsInOrder } from '../../../core/src/listOrder.js'
 import { debtJobOf } from '../../../core/src/transfers.js'
 import type { Ledger, Txn } from '../../../core/src/types.js'
 import { saveTransfer, updateTransfer, type NewTransfer } from '../../../data/writes.js'
 import { useApp } from '../lib/app.js'
-import { accountsInOrder } from '../lib/listOrder.js'
 import {
   defaultName, emptyTransferFields, fieldsOfTransfer, outlineOf, readTransferFields, transferPatch, type TransferErrors, type TransferFields,
 } from '../lib/transferFields.js'

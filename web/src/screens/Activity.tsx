@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react'
+import { filterRows, inNewestOrder, type Filters } from '../../../core/src/activityList.js'
 import { addDays, formatDay } from '../../../core/src/dates.js'
 import type { Txn } from '../../../core/src/types.js'
-import { filterRows, inNewestOrder, type Filters } from '../lib/activityList.js'
 import { STEP, type ActivityView, type ChangeView } from '../lib/activityView.js'
 import { useApp } from '../lib/app.js'
 import { count } from '../lib/signed.js'

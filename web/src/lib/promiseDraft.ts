@@ -1,10 +1,8 @@
-import { payNeeded, type Promise_ } from '../../../core/src/promises.js'
+import { payNeeded, promiseTitle, type Promise_ } from '../../../core/src/promises.js'
 import { formatCents } from '../../../core/src/money.js'
-import { outstanding } from '../../../core/src/shortfall.js'
-import { promiseTargets, type PromiseIdea } from '../../../core/src/suggestPromise.js'
+import { mostToPromise, promiseTargets, type PromiseIdea } from '../../../core/src/suggestPromise.js'
 import type { Ledger } from '../../../core/src/types.js'
 import type { FinishCheckin } from '../../../data/writes.js'
-import { promiseTitle } from './promiseWords.js'
 import { moneyText, readMoney } from './typedMoney.js'
 
 /** The promise being chosen, as typed. `choice` is an idea's key, their own, none this week, or nothing yet. */
@@ -40,8 +38,8 @@ export function readPromise(d: PromiseDraft, l: Ledger): { next: FinishCheckin['
   const read = readMoney(d.amount)
   if ('problem' in read) return { errors: { ...errors, amount: read.problem } }
   if (read.cents === 0) errors.amount = 'Type an amount above $0.'
-  const owed = d.kind === 'pay_debt' && !errors.target ? outstanding({ accountId: d.targetId }, l) : null
-  if (owed !== null && read.cents > owed) errors.amount = `There is ${formatCents(owed)} to pay off.`
+  const most = errors.target ? null : mostToPromise(l, d.kind, d.targetId)
+  if (most !== null && read.cents > most) errors.amount = `There is ${formatCents(most)} to pay off.`
   if (Object.keys(errors).length > 0) return { errors }
   const promise = { kind: d.kind, targetId: d.targetId, amount: read.cents, text: '' }
   return { next: { ...promise, text: promiseTitle(promise, l), payTold: d.kind === 'pay_debt' ? payNeeded(promise, l) : null } }

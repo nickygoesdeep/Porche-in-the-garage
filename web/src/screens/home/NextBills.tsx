@@ -1,22 +1,13 @@
 import { formatDay } from '../../../../core/src/dates.js'
-import { jobStanding } from '../../../../core/src/standing.js'
+import type { Overview } from '../../../../core/src/overview.js'
 import { useApp } from '../../lib/app.js'
 import { billWords } from '../../lib/jobWords.js'
-import { jobsInOrder } from '../../lib/listOrder.js'
 import { linkTo } from '../../lib/useRoute.js'
 import { Words } from '../../ui/Words.js'
 
-const MOST = 3
-
 /** The bills due soonest, late ones first, each with whether its money is there. */
-export function NextBills() {
-  const { data, today } = useApp()
-  const { ledger } = data
-  const bills = jobsInOrder(ledger.jobs.filter((j) => j.kind === 'bill' && !j.archived))
-    .map((job) => ({ job, standing: jobStanding(job, ledger, today) }))
-    .flatMap(({ job, standing }) => (standing.due === null ? [] : [{ job, standing, due: standing.due }]))
-    .toSorted((a, b) => (a.due === b.due ? 0 : a.due < b.due ? -1 : 1))
-    .slice(0, MOST)
+export function NextBills({ bills }: { bills: Overview['nextBills'] }) {
+  const { today } = useApp()
   if (bills.length === 0) return null
   return (
     <section aria-labelledby="next-bills">

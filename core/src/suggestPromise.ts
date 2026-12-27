@@ -43,6 +43,10 @@ function owedOver(l: Ledger, accountId: string): Cents {
   return account?.kind === 'card' || account?.kind === 'loan' ? outstanding({ accountId }, l) : 0
 }
 
+/** The largest amount a promise can be for: what is left to pay off, or null when there is no such end. */
+export const mostToPromise = (l: Ledger, kind: Promise_['kind'], targetId: string): Cents | null =>
+  kind === 'pay_debt' ? owedOver(l, targetId) : null
+
 function debtIdea(l: Ledger, accountId: string): Omit<PromiseIdea, 'kind' | 'targetId'> | null {
   const job = l.jobs.find((j) => !j.archived && j.kind === 'debt' && j.accountId === accountId)
   const setAside = job ? jobAvailable(l, job.id) : 0

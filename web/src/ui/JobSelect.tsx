@@ -1,9 +1,9 @@
+import { NO_JOB } from '../../../core/src/activityList.js'
 import { jobAvailable } from '../../../core/src/ledger.js'
+import { JOB_GROUPS, jobsInOrder } from '../../../core/src/listOrder.js'
 import { formatCents } from '../../../core/src/money.js'
 import type { Job } from '../../../core/src/types.js'
-import { NO_JOB } from '../lib/activityList.js'
 import { useApp } from '../lib/app.js'
-import { JOB_GROUPS, jobsInOrder } from '../lib/listOrder.js'
 import { SelectField } from './fields.js'
 
 interface Props {

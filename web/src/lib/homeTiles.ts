@@ -1,6 +1,6 @@
+import { jobsInOrder } from '../../../core/src/listOrder.js'
 import { jobStanding } from '../../../core/src/standing.js'
 import type { Job, Ledger } from '../../../core/src/types.js'
-import { jobsInOrder } from './listOrder.js'
 
 const MOST = 6
 
