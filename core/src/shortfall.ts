@@ -135,11 +135,14 @@ export function nextDue(job: Job, l: Ledger, today: string): string | null {
 /** At most 14 days away, or already passed. */
 export const isDueSoon = (due: string, today: string): boolean => due <= addDays(today, DUE_SOON_DAYS)
 
-/** Money put into a job less money taken out, by assignment, in the month of `today`. */
+/**
+ * Money put into a job less money taken out, by assignment, since the month of `today` began. A move can be dated in the
+ * next month only when today has gone back over the 1st with a change of timezone, and what it gave is there all the same.
+ */
 function assignedThisMonth(l: Ledger, jobId: string, today: string): Cents {
   const month = today.slice(0, 7)
   return l.assignments
-    .filter((a) => a.date.slice(0, 7) === month)
+    .filter((a) => a.date.slice(0, 7) >= month)
     .reduce((sum, a) => sum + (a.toJobId === jobId ? a.amount : 0) - (a.fromJobId === jobId ? a.amount : 0), 0)
 }
 

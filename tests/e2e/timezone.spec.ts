@@ -1,0 +1,157 @@
+import type { Page } from '@playwright/test'
+import { accountBalance } from '../../core/src/ledger.js'
+import { saveCheckinPlace } from '../../data/checkins.js'
+import { loadCheckins, loadProfile, saveProfile } from '../../data/profile.js'
+import { loadPromises } from '../../data/promises.js'
+import { finishCheckin } from '../../data/writes.js'
+import { DAY0, test } from './clock.js'
+import { faults } from './faults.js'
+import { expect, heading, signIn } from './fixtures.js'
+import { usd, World, type Where } from './world.js'
+
+const TOKYO = 'Asia/Tokyo'
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const card = (page: Page) => page.getByRole('region', { name: 'Your timezone' })
+const notice = (page: Page) => page.getByText('Your days here follow')
+const USE = "Use this device's timezone"
+
+async function open(page: Page, path: string) {
+  await signIn(page)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  await page.goto(path)
+}
+
+/** Set up on `today` in `timezone`, with a finished check-in and a promise made that day. */
+async function living({ backend, person }: Where, timezone: string, today = DAY0): Promise<World> {
+  const w = new World({ backend, person })
+  w.today = today
+  await w.account('Everyday', 'checking', usd(1000), 0, today)
+  await w.account('Car loan', 'loan', usd(-9000), 0, today)
+  await w.job('Dining', 'spending', { target: usd(400) }, usd(400))
+  await w.job('Rent', 'bill', { target: usd(600), dueDate: today, repeat: 'monthly' }, usd(600))
+  await saveProfile(w.db, person.sub, { timezone, checkinDay: 0 })
+  const next = { kind: 'limit' as const, targetId: w.jobs.Dining!, amount: usd(80), text: 'Dining under $80', payTold: null }
+  await finishCheckin(w.db, { dueDate: today, finishedOn: today, settled: null, next, key: crypto.randomUUID() })
+  return w
+}
+const stored = async (w: World) => ({ checkins: await loadCheckins(w.db), promises: await loadPromises(w.db), ledger: await w.load() })
+
+test.describe('a device where the days differ from the ones they follow', () => {
+  test('says so once, changes nothing by itself, and is not asked about again', async ({ page, backend, person, clock }) => {
+    const w = await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await signIn(page)
+    await expect(notice(page)).toContainText('follow Tokyo time, but this device is on Chicago time')
+    expect(await faults(page)).toEqual([])
+    expect((await loadProfile(w.db))!.timezone).toBe(TOKYO)
+    await button(page, 'Keep Tokyo').click()
+    await expect(notice(page)).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+    await page.reload()
+    await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+    await expect(notice(page)).toHaveCount(0)
+    // It can still be changed.
+    await page.goto('/settings')
+    await expect(card(page)).toContainText('Your days follow Tokyo time')
+    await expect(button(page, USE)).toBeVisible()
+    expect((await loadProfile(w.db))!.timezone).toBe(TOKYO)
+  })
+
+  test('is forgotten at sign-out', async ({ page, backend, person, clock }) => {
+    await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await signIn(page)
+    await button(page, 'Keep Tokyo').click()
+    await page.goto('/settings')
+    await button(page, 'Sign out').click()
+    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+  })
+
+  test('is taken up from the notice, which says it was, and the next day keeps to it', async ({ page, backend, person, clock }) => {
+    const w = await living({ backend, person }, TOKYO)
+    const before = await stored(w)
+    // Eight on Monday morning in Tokyo, and still Sunday in Chicago.
+    await clock.to('2027-01-03T23:00:00Z')
+    await signIn(page)
+    await button(page, USE).click()
+    await expect(page.getByText('Your days now follow Chicago time.')).toBeVisible()
+    await expect(notice(page)).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+    expect(await loadProfile(w.db)).toMatchObject({ timezone: 'America/Chicago', checkinDay: 0 })
+    expect(await stored(w)).toEqual(before)
+  })
+
+  test('says why when it could not be saved', async ({ page, backend, person, clock, network }) => {
+    const w = await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await signIn(page)
+    network.fail('PATCH', '/profiles')
+    await button(page, USE).click()
+    await expect(page.getByRole('alert')).toContainText("couldn't confirm")
+    await expect(notice(page)).toBeVisible()
+    expect((await loadProfile(w.db))!.timezone).toBe(TOKYO)
+  })
+})
+
+test('a timezone with the same clock is not worth asking about', async ({ page, backend, person, clock }) => {
+  await living({ backend, person }, 'America/Menominee')
+  await clock.to('2027-01-04T18:00:00Z')
+  await signIn(page)
+  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
+})
+
+test('today going back a day leaves everything done "tomorrow" as it was, and balances can still be put right', async ({ page, backend, person, clock }) => {
+  // Two on Monday morning in Tokyo, where all of this was done, and eleven on Sunday morning in Chicago.
+  await clock.to('2027-01-03T17:00:00Z')
+  const w = await living({ backend, person }, TOKYO, '2027-01-04')
+  const before = await stored(w)
+  await open(page, '/settings')
+  await expect(card(page)).toContainText("On Chicago time it's Sunday, Jan 3, 11:00 AM. Today would become that day.")
+  await page.getByLabel('Timezone', { exact: true }).selectOption({ label: 'Honolulu' })
+  await expect(card(page)).toContainText("On Honolulu time it's Sunday, Jan 3, 7:00 AM.")
+  await button(page, 'Save timezone').click()
+  await expect(card(page).getByRole('status')).toHaveText('Your days now follow Honolulu time.')
+  await expect(card(page)).toContainText("Your days follow Honolulu time, where it's Sunday, Jan 3")
+  expect(await loadProfile(w.db)).toMatchObject({ timezone: 'Pacific/Honolulu' })
+  expect(await stored(w)).toEqual(before)
+  // They have just chosen, so nothing asks about this device's.
+  await page.getByRole('link', { name: 'Back to Home' }).or(page.getByRole('link', { name: 'Home' })).first().click()
+  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
+
+  // The check-in finished "tomorrow" stays done, its promise is still open, and the bill due then isn't late.
+  await expect(page.getByRole('link', { name: /^Next check-in/ })).toContainText('Sunday, Jan 10')
+  await expect(page.getByText('Dining under $80')).toBeVisible()
+  await expect(page.getByText(/overdue|late/i)).toHaveCount(0)
+
+  // Both accounts start on what is now tomorrow.
+  await page.getByRole('link', { name: 'Accounts' }).click()
+  for (const [name, amount] of [['Everyday', '950'], ['Car loan', '8800']] as const) {
+    await button(page, `Change ${name}`).click()
+    const row = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) })
+    await row.getByLabel(/now\?$/).fill(amount)
+    await row.getByRole('button', { name: 'Save balance' }).click()
+    await expect(row.locator('.amount')).toContainText(amount === '950' ? '$950' : '$8,800')
+    await button(page, `Close ${name}`).click()
+  }
+  const now = await w.load()
+  expect([accountBalance(now, w.accounts.Everyday!), accountBalance(now, w.accounts['Car loan']!)]).toEqual([usd(950), usd(-8800)])
+})
+
+test('today going on a day opens a check-in that is due there, at the place it was left', async ({ page, backend, person, clock }) => {
+  await clock.to('2026-12-27T18:00:00Z')
+  const w = await living({ backend, person }, 'America/Chicago', '2026-12-27')
+  // Left part way through this Sunday's, on Saturday. Late on Saturday in Chicago is Sunday in Tokyo.
+  await clock.to('2027-01-03T03:00:00Z')
+  await saveCheckinPlace(w.db, { dueDate: '2027-01-03', step: 'review_promise' })
+  await open(page, '/settings')
+  await page.getByLabel('Timezone', { exact: true }).selectOption({ label: 'Tokyo' })
+  await expect(card(page)).toContainText('Your check-in would be ready now.')
+  await expect(card(page).getByText(/^You're part way through/)).toHaveCount(0)
+  await button(page, 'Save timezone').click()
+  await expect(card(page).getByRole('status')).toHaveText('Your days now follow Tokyo time.')
+  await page.goto('/check-in')
+  await expect(heading(page, 'How did your promise go?')).toBeVisible()
+})

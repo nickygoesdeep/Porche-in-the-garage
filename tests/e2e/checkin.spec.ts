@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs'
-import type { BrowserContext, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { dayOfWeek, addDays, formatDay, todayIn } from '../../core/src/dates.js'
 import type { Cents } from '../../core/src/types.js'
 import { loadCheckins, saveProfile } from '../../data/profile.js'
 import { loadPromises } from '../../data/promises.js'
 import { loadMark, saveCheckinPlace, type Place } from '../../data/checkins.js'
 import { addTxns, finishCheckin, giveJobs, saveTransfer, updateJob, type FinishCheckin } from '../../data/writes.js'
+import { DAY0, test, type Clock } from './clock.js'
 import { faults } from './faults.js'
-import { expect, heading, signIn, test as base, type Network } from './fixtures.js'
-import type { FakeBackend } from './fakeBackend.js'
+import { expect, heading, signIn, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -16,34 +16,6 @@ const TITLES = {
   catchUp: 'Catch up with your bank', confirm: 'Things to check', cover: 'Cover overspending', assign: 'Give every dollar a job',
   review: 'How did your promise go?', promise: "This week's promise", done: 'Your check-in is done',
 }
-
-/** The clock of the person, the database and sign-in, all together. Everything here starts on Sunday, Jan 3, 2027. */
-interface Clock {
-  /** Makes it this moment everywhere, and enters what the world adds from now on that day. */
-  to(moment: string, w?: World, zone?: string): Promise<void>
-}
-const START = '2027-01-03T18:00:00Z'
-const DAY0 = '2027-01-03'
-
-const setTo = async (backend: FakeBackend, context: BrowserContext, moment: string, zone = 'America/Chicago') => {
-  const now = new Date(moment)
-  await backend.setNow(now)
-  await context.clock.setFixedTime(now)
-  return todayIn(zone, now)
-}
-
-const test = base.extend<{ clock: Clock }>({
-  clock: async ({ backend, context }, use) => {
-    await setTo(backend, context, START)
-    await use({
-      to: async (moment, w, zone) => {
-        const day = await setTo(backend, context, moment, zone)
-        if (w) w.today = day
-      },
-    })
-    await backend.setNow(null)
-  },
-})
 
 /** $1,000 in checking, which Dining and Rent hold all of, before any check-in. */
 async function begin(where: Where, over: { card?: boolean } = {}): Promise<World> {

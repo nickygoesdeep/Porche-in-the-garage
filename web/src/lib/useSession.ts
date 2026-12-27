@@ -1,5 +1,6 @@
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
+import { clearKeptTimezone } from './keptTimezone.js'
 import { clearCopy, signedInUserId } from './savedCopy.js'
 import { signInProblem } from './signIn.js'
 import { signInReturn } from './signInReturn.js'
@@ -14,6 +15,7 @@ export type Session =
 function clearDevice() {
   clearCopy()
   clearUnsettled()
+  clearKeptTimezone()
 }
 
 const signedOut = (error: string | null = null): Session => ({ kind: 'signed-out', error })

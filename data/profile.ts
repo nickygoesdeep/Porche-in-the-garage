@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Checkin } from '../core/src/checkin.js'
 import { LoadError, readAll, requireAccess, toCheckin } from './loadLedger.js'
-import { toWriteError } from './writes.js'
+import { toWriteError, WriteError } from './writes.js'
 
 /** `checkinDay` 0 is Sunday. `calendarId` is random, and only names the person's reminder in a calendar. */
 export interface Profile {
@@ -40,4 +40,12 @@ export async function saveProfile(db: SupabaseClient, userId: string, p: Omit<Pr
   if (refused.code !== 'duplicate') throw refused
   const again = await change()
   if (again.error) throw toWriteError(again.error)
+}
+
+/** Changes one of these and leaves the other, which may have been changed on another device. Only once there is a profile. */
+export async function changeProfile(db: SupabaseClient, userId: string, change: Partial<Omit<Profile, 'calendarId'>>): Promise<void> {
+  const row = { ...(change.timezone !== undefined && { timezone: change.timezone }), ...(change.checkinDay !== undefined && { checkin_day: change.checkinDay }) }
+  const { data, error } = await db.from('profiles').update(row).eq('user_id', userId).select('user_id')
+  if (error) throw toWriteError(error)
+  if (data.length === 0) throw new WriteError('not_found')
 }

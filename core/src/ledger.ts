@@ -32,6 +32,16 @@ function latestSnapshot(l: Ledger, account: Account): Snapshot | undefined {
     .at(-1)
 }
 
+/**
+ * The date to enter a balance on so that it is the one that counts: today, unless the account starts later or has a later
+ * balance already, which a change of timezone can bring about by moving today back a day.
+ */
+export function balanceDate(l: Ledger, accountId: string, today: string): string {
+  const account = findAccount(l, accountId)
+  const last = isTracked(account.kind) ? latestSnapshot(l, account)?.date : undefined
+  return [today, account.startDate, last ?? ''].toSorted().at(-1)!
+}
+
 /** Spendable: start plus counted rows. Tracked: the last balance entered plus counted rows since. */
 export function accountBalance(l: Ledger, accountId: string): Cents {
   const account = findAccount(l, accountId)

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { accountBalance, SPENDABLE_KINDS } from '../../../core/src/ledger.js'
+import { accountBalance, balanceDate, SPENDABLE_KINDS } from '../../../core/src/ledger.js'
 import { formatCents } from '../../../core/src/money.js'
 import type { Account, Cents } from '../../../core/src/types.js'
 import { enterBalance } from '../../../data/accounts.js'
@@ -35,11 +35,12 @@ export function BalanceForm({ account, onSaved, actions }: { account: Account; o
     let changed = true
     // The database works out the difference, so it is right even if another device has changed the balance.
     const correct = async (key: string) => {
-      changed = (await correctBalance(db, { accountId: id, balance, date: today, key })) !== 0
+      changed = (await correctBalance(db, { accountId: id, balance, date: balanceDate(data.ledger, id, today), key })) !== 0
     }
     const enter = async () => {
-      changed = accountBalance(await loadLedger(db), id) !== balance
-      if (changed) await enterBalance(db, { accountId: id, date: today, balance })
+      const now = await loadLedger(db)
+      changed = accountBalance(now, id) !== balance
+      if (changed) await enterBalance(db, { accountId: id, date: balanceDate(now, id, today), balance })
     }
     void save
       .run(isSpendable ? correct : { set: enter })

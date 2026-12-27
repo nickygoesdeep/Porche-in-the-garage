@@ -4,7 +4,7 @@ import { accountBalance } from '../../core/src/ledger.js'
 import { addAccount, enterBalance, removeAccount, updateAccount, type NewAccount } from '../../data/accounts.js'
 import { addJob, removeJob, type NewJob } from '../../data/jobs.js'
 import { loadLedger, LoadError } from '../../data/loadLedger.js'
-import { loadCheckins, loadProfile, saveProfile } from '../../data/profile.js'
+import { changeProfile, loadCheckins, loadProfile, saveProfile } from '../../data/profile.js'
 import { assignMoney, finishCheckin, WriteError, type WriteErrorCode } from '../../data/writes.js'
 import { refused, START, TODAY } from './fixtures.js'
 import { createDb, type Caller, type TestDb } from './harness.js'
@@ -100,6 +100,14 @@ describe('profile and check-ins', () => {
     await refused(db.as(person, (sql) => sql('update profiles set calendar_id = gen_random_uuid()')), 'permission denied')
     await saveProfile(me, person.sub, { timezone: 'America/Denver', checkinDay: 3 })
     expect(await loadProfile(db.client(await db.person()))).toBeNull()
+  })
+
+  it('changes the timezone or the day and leaves the other as another device made it', async () => {
+    await fails(changeProfile(me, person.sub, { timezone: 'Asia/Tokyo' }), 'not_found')
+    await saveProfile(me, person.sub, { timezone: 'America/Chicago', checkinDay: 0 })
+    await changeProfile(me, person.sub, { checkinDay: 4 })
+    await changeProfile(me, person.sub, { timezone: 'Asia/Tokyo' })
+    expect(await loadProfile(me)).toMatchObject({ timezone: 'Asia/Tokyo', checkinDay: 4 })
   })
 
   it('loads finished check-ins', async () => {

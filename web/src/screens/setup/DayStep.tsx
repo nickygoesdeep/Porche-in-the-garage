@@ -5,6 +5,7 @@ import { loadCheckins, saveProfile, type Profile } from '../../../../data/profil
 import { finishCheckin } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { DAY_NAMES } from '../../lib/dayNames.js'
+import { timezoneName } from '../../lib/timezones.js'
 import { goTo } from '../../lib/useRoute.js'
 import { useSave } from '../../lib/useSave.js'
 import { DayChoice } from '../../ui/DayChoice.js'
@@ -48,6 +49,7 @@ export function DayStep({ onBack }: StepProps) {
         <p aria-live="polite">
           Your first check-in is {DAY_NAMES[day]}, {formatDay(dueDate, today)}.
         </p>
+        <p className="hint">Your days follow {timezoneName(timezone)} time. You can change that in Settings.</p>
       </Form>
     </>
   )

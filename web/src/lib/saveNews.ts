@@ -23,6 +23,9 @@ export function failedNews(error: WriteError): SaveNews {
   return news(false, `Your last change wasn't saved. ${error.message}`)
 }
 
+/** The person's own timezone was changed from a notice, which has gone. */
+export const timezoneNews = (name: string) => news(true, `Your days now follow ${name} time. Dates you've already saved stay as they are.`)
+
 /** The place in a check-in wasn't kept. It always has the same id, so that it is said once and goes when one is kept. */
 export const placeNews = (): SaveNews => ({
   id: 'place',

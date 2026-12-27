@@ -6,6 +6,7 @@ import { CheckinDay } from '../ui/CheckinDay.js'
 import { CheckinReminder } from '../ui/CheckinReminder.js'
 import { LegalLinks } from '../ui/LegalLinks.js'
 import { SignOutButton } from '../ui/SignOutButton.js'
+import { TimezoneForm } from '../ui/TimezoneForm.js'
 import { Title } from '../ui/Title.js'
 import { ConnectedAis } from './settings/ConnectedAis.js'
 import { ExportMoney } from './settings/ExportMoney.js'
@@ -20,6 +21,12 @@ export function Settings({ tools }: { tools: AccountTools }) {
           <h2 id="check-in-day">Your check-in day</h2>
           <CheckinDay />
           <CheckinReminder />
+        </section>
+      )}
+      {isSetUp && (
+        <section className="card" aria-labelledby="timezone">
+          <h2 id="timezone">Your timezone</h2>
+          <TimezoneForm />
         </section>
       )}
       <ConnectedAis tools={tools} loadedAt={data.loadedAt} />

@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { lazy, Suspense, useMemo, useState, type ComponentProps } from 'react'
+import { lazy, Suspense, useState, type ComponentProps, type ReactNode } from 'react'
 import type { AccountTools } from './lib/accountTools.js'
 import { startOfActivity } from './lib/activityView.js'
 import { AppContext, type App as AppValue } from './lib/app.js'
 import { afterTry, type Tried } from './lib/deleteAccount.js'
 import { supabase } from './lib/supabase.js'
+import { useDeviceTimezone } from './lib/timezones.js'
 import { useLedger } from './lib/useLedger.js'
 import { usePlaceKeeper } from './lib/usePlaceKeeper.js'
 import { useOnline } from './lib/useOnline.js'
@@ -36,6 +37,7 @@ import { Icon } from './ui/Icon.js'
 import { Problem } from './ui/Problem.js'
 import { SaveNotice } from './ui/SaveNotice.js'
 import { Shell } from './ui/Shell.js'
+import { TimezoneNotice } from './ui/TimezoneNotice.js'
 import { Title } from './ui/Title.js'
 
 export const App = () => (supabase ? <WithDatabase db={supabase} /> : <Landing db={null} error={null} />)
@@ -89,7 +91,7 @@ interface SignedInProps {
 
 function SignedIn({ db, userId, deletion }: SignedInProps) {
   const { state, refresh } = useLedger(db, userId)
-  const deviceTimezone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, [])
+  const deviceTimezone = useDeviceTimezone()
   const timezone = (state.kind === 'ready' && state.data.profile?.timezone) || deviceTimezone
   const today = useToday(timezone, refresh)
   const writer = useWriter(db, userId, refresh)
@@ -142,13 +144,15 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   const isSetUp = data.checkins.some((c) => c.finishedAt !== null)
   const readOnly = stale !== null || writer.saving
   const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, refresh, isSetUp }
-  const notice = (
+  const notices = (more: ReactNode) => (
     // Always present, so that a change in it is read out.
     <div role="status" className="notices">
       <DataNotice stale={stale} loadedAt={data.loadedAt} onRetry={() => void refresh()} />
       {saveNotices}
+      {more}
     </div>
   )
+  const notice = notices(null)
   const settings = (
     <>
       {route === '/settings' && <Settings tools={tools} />}
@@ -170,7 +174,11 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
       ) : route === '/check-in' ? (
         <CheckIn notice={notice} />
       ) : (
-        <Shell route={route} notice={notice}>
+        <Shell
+          route={route}
+          // Only here, so that it never comes up in the middle of setting up or a check-in. Settings has the same offer in its own place.
+          notice={notices(route !== '/settings' && <TimezoneNotice />)}
+        >
           {route === '/' && <Home />}
           {route === '/give' && <Give />}
           {route === '/jobs' && <Jobs />}

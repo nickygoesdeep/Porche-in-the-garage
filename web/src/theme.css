@@ -191,8 +191,21 @@ h2:focus {
   border-radius: 16px;
   background: var(--card);
 }
-.notice p {
+.notice > p,
+.notice-words {
   flex: 1 1 200px;
+}
+.notice-words {
+  display: grid;
+  gap: 4px;
+}
+.aside {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 /* An empty notice still has to exist to be read out, but takes no room. */
 [role='status']:empty {
