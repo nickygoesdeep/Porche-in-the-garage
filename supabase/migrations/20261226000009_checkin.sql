@@ -39,3 +39,86 @@ begin
   perform private.settle();
 end
 $$;
+
+-- Where the person left a check-in, and what they said about the last promise in it, so it can be picked up on any
+-- device. As with the rest of the table, only the person can change these, and only until it is finished.
+alter table public.checkins
+  add column step text check (step in ('catch_up', 'confirm', 'cover', 'assign', 'review_promise', 'make_promise')),
+  add column said text check (said in ('kept', 'missed'));
+grant insert (step, said), update (step, said) on public.checkins to authenticated;
+
+-- As in 0003, and a finished check-in also counts for every due date it covers: up to the day it was finished, and any
+-- less than 4 days after its own. That is currentDue in core. Without it, a device that still has the old check-in day
+-- could finish a second one.
+create or replace function private.finish() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and old.finished_on is not null then raise exception 'already_finished'; end if;
+  if new.finished_on is not null then
+    if exists (
+      select from public.checkins c
+      where c.user_id = new.user_id and c.id <> new.id and c.finished_on is not null
+        and (new.due_date - c.due_date < 4 or new.due_date <= c.finished_on)
+    ) then
+      raise exception 'already_finished';
+    end if;
+    perform private.settle();
+    new.finished_at := now();
+    new.unassigned_at_finish := private.no_job_yet();
+    new.step := null;
+    new.said := null;
+  end if;
+  return new;
+end
+$$;
+
+-- As in 0003, with two more refusals. A promise that is ready to look at can't be passed over by a screen that never
+-- loaded it. And what must be paid for a debt promise (`pay_told` in `p_next`) has to be what the screen said.
+create or replace function public.finish_checkin(p_due_date date, p_finished_on date, p_settled jsonb, p_next jsonb, p_key text)
+returns public.checkins
+language plpgsql set search_path = '' as $$
+declare
+  hash text := md5(jsonb_build_array(p_due_date, p_finished_on, p_settled, p_next)::text);
+  result public.checkins;
+  promise public.promises;
+  told bigint;
+begin
+  perform private.begin_write(true);
+  perform private.check_key(p_key);
+  if p_finished_on is null then raise exception 'invalid'; end if;
+  select c.* into result from public.checkins c where c.user_id = auth.uid() and c.key = p_key;
+  if found then
+    if result.key_hash is distinct from hash then raise exception 'key_reused'; end if;
+    return result;
+  end if;
+
+  insert into public.checkins as c (due_date, finished_on, key, key_hash) values (p_due_date, p_finished_on, p_key, hash)
+  on conflict (user_id, due_date) do update
+    set finished_on = excluded.finished_on, key = excluded.key, key_hash = excluded.key_hash
+  returning c.* into result;
+
+  select p.* into promise from public.promises p where p.user_id = auth.uid() and p.result = 'open';
+  if p_settled is not null then
+    if promise.id is null or promise.id is distinct from (p_settled ->> 'promise_id')::uuid then
+      raise exception 'changed_since';
+    end if;
+    if p_finished_on - promise.made_on < 4 then raise exception 'too_soon'; end if;
+    if coalesce(p_settled ->> 'result', 'open') not in ('kept', 'missed') then raise exception 'invalid'; end if;
+    update public.promises p set result = p_settled ->> 'result', actual = (p_settled ->> 'actual')::bigint,
+      decided_by = p_settled ->> 'decided_by'
+    where p.user_id = auth.uid() and p.id = promise.id;
+  elsif p_next is not null and promise.id is not null then
+    raise exception 'promise_open';
+  elsif p_finished_on - promise.made_on >= 4 then
+    raise exception 'changed_since';
+  end if;
+  if p_next is not null then
+    insert into public.promises (kind, account_id, job_id, amount, text, made_on)
+    select n.kind, n.account_id, n.job_id, n.amount, n.text, p_finished_on
+    from jsonb_to_record(p_next) n(kind text, account_id uuid, job_id uuid, amount bigint, text text)
+    returning pay_told into told;
+    if told is distinct from (p_next ->> 'pay_told')::bigint then raise exception 'figures_changed'; end if;
+  end if;
+  return result;
+end
+$$;

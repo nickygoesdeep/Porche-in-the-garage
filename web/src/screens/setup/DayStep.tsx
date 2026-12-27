@@ -23,7 +23,7 @@ export function DayStep({ onBack }: StepProps) {
   const { db, userId, data, today, timezone } = useApp()
   const save = useSave()
   const [day, setDay] = useState<Day>(data.profile?.checkinDay ?? 0)
-  const asIfDone = { id: '', dueDate: today, startedAt: null, finishedAt: today, finishedOn: today, unassignedAtFinish: 0 }
+  const asIfDone = { id: '', dueDate: today, startedAt: null, finishedAt: today, finishedOn: today, unassignedAtFinish: 0, step: null, said: null }
   const { dueDate } = currentDue(day, [asIfDone], today)
 
   const chooseDay = { set: () => saveProfile(db, userId, { timezone, checkinDay: day }) }

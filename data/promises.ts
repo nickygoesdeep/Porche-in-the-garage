@@ -13,11 +13,12 @@ const toPromise = (r: Row): Promise_ => ({
   payTold: r.pay_told,
   result: r.result,
   actual: r.actual,
+  decidedBy: r.decided_by,
 })
 
 /** Every promise, settled ones too. Access is checked last, because without it there also seem to be none. */
 export async function loadPromises(db: SupabaseClient): Promise<Promise_[]> {
-  const rows = await readAll(db, 'promises', 'id,kind,account_id,job_id,amount,text,made_on,made_at,pay_told,result,actual')
+  const rows = await readAll(db, 'promises', 'id,kind,account_id,job_id,amount,text,made_on,made_at,pay_told,result,actual,decided_by')
   await requireAccess(db)
   return rows.map(toPromise)
 }

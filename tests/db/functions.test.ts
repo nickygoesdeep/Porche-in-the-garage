@@ -262,7 +262,7 @@ describe('finishCheckin', () => {
   const finish = (over: Partial<FinishCheckin> = {}): FinishCheckin => ({
     dueDate: TODAY, finishedOn: TODAY, settled: null, next: null, key: 'k', ...over,
   })
-  const next = () => ({ kind: 'save' as const, targetId: w.rent, amount: 500, text: '$5 to Rent' })
+  const next = () => ({ kind: 'save' as const, targetId: w.rent, amount: 500, text: '$5 to Rent', payTold: null })
   const promises = () => mine((sql) => sql('select * from promises order by made_at'))
   const openPromise = async (days: number): Promise<string> => {
     const made = await mine((sql) => insert(sql, 'promises', { kind: 'limit', job_id: w.dining, amount: 100, text: 'x', made_on: TODAY }))

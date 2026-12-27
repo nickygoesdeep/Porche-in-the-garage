@@ -1,10 +1,15 @@
+import { needsCheck } from './activity.js'
 import { addDays, dayOfWeek, daysBetween } from './dates.js'
 import { jobAvailable, summary } from './ledger.js'
 import { isReadyForReview, MIN_DAYS_APART, type Promise_ } from './promises.js'
+import { isDueSoon, nextDue, shortfall } from './shortfall.js'
 import { suggest } from './suggest.js'
-import type { AccountKind, Cents, Ledger } from './types.js'
+import type { AccountKind, Cents, Job, Ledger } from './types.js'
 
-/** `finishedOn` is the user's own date when they finished it. */
+/**
+ * `finishedOn` is the user's own date when they finished it. `step` is where they left one that isn't finished, and
+ * `said` is what they answered about last week's promise in it, so that both are there on any device.
+ */
 export interface Checkin {
   id: string
   dueDate: string
@@ -12,11 +17,19 @@ export interface Checkin {
   finishedAt: string | null
   finishedOn: string | null
   unassignedAtFinish: Cents | null
+  step: StepName | null
+  said: 'kept' | 'missed' | null
 }
 
 export type StepName = 'catch_up' | 'confirm' | 'cover' | 'assign' | 'review_promise' | 'make_promise'
 
 const SPENDABLE_KINDS: readonly AccountKind[] = ['checking', 'savings', 'cash', 'card']
+
+type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
+interface Due {
+  dueDate: string
+  isOpen: boolean
+}
 
 /**
  * The check-in to do now, or the next one. `checkinDay` 0 is Sunday. Only the latest due date can
@@ -25,10 +38,10 @@ const SPENDABLE_KINDS: readonly AccountKind[] = ['checking', 'savings', 'cash', 
  * MIN_DAYS_APART after the one it was for, so changing the day doesn't reopen it.
  */
 export function currentDue(
-  checkinDay: 0 | 1 | 2 | 3 | 4 | 5 | 6,
+  checkinDay: Weekday,
   finished: Checkin[],
   today: string,
-): { dueDate: string; isOpen: boolean } {
+): Due {
   const isCovered = (due: string): boolean =>
     finished.some(
       (c) =>
@@ -42,21 +55,54 @@ export function currentDue(
   return { dueDate: next, isOpen: false }
 }
 
+/** Whether the next check-in can be done before its day. Within a week, so that doing it again never skips weeks. */
+export const canStartEarly = ({ dueDate, isOpen }: Due, today: string): boolean => !isOpen && daysBetween(today, dueDate) < 7
+
+/** The day an open promise will be looked at: today if that can be done now, or the first check-in it is old enough for. */
+export function reviewDateOf(p: Promise_, checkinDay: Weekday, finished: Checkin[], today: string): string {
+  const { dueDate, isOpen } = currentDue(checkinDay, finished, today)
+  if (isOpen && isReadyForReview(p, today)) return today
+  let date = isOpen ? addDays(dueDate, 7) : dueDate
+  while (!isReadyForReview(p, date)) date = addDays(date, 7)
+  return date
+}
+
+/** The accounts whose balance is compared with the bank's. */
+export const toConfirm = (l: Ledger) => l.accounts.filter((a) => !a.archived && SPENDABLE_KINDS.includes(a.kind))
+
+/** Bills due soon, or late, that don't hold enough yet, the earliest first. */
+export function shortBills(l: Ledger, today: string): { job: Job; due: string; short: Cents }[] {
+  return l.jobs
+    .filter((j) => j.kind === 'bill')
+    .flatMap((job) => {
+      const due = nextDue(job, l, today)
+      const short = shortfall(job, l, today)
+      return due !== null && short > 0 && isDueSoon(due, today) ? [{ job, due, short }] : []
+    })
+    .toSorted((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0))
+}
+
 /**
  * The steps of this check-in, in order, each with how many things it has to do. A promise too young
- * to review carries over to the next check-in, so it is neither reviewed nor replaced.
+ * to review carries over to the next check-in, so it is neither reviewed nor replaced. `toCheck` is everything there
+ * is to look at, for a caller that also knows of possible transfers and bills.
  */
-export function steps(l: Ledger, open: Promise_ | null, today: string): { name: StepName; count: number }[] {
+export function steps(
+  l: Ledger,
+  open: Promise_ | null,
+  today: string,
+  toCheck = l.txns.filter((t) => needsCheck(l, t)).length,
+): { name: StepName; count: number }[] {
   // Covering an overspent job is the only suggestion that gives a job money without using free money.
   const toAssign = suggest(l, today).filter((s) => s.toJobId === null || s.freeUsed > 0).length
   const isOpen = open?.result === 'open'
   const carriesOver = isOpen && !isReadyForReview(open, today)
   const all: { name: StepName; count: number }[] = [
-    { name: 'catch_up', count: l.accounts.filter((a) => !a.archived && SPENDABLE_KINDS.includes(a.kind)).length },
-    { name: 'confirm', count: l.txns.filter((t) => t.counted && !t.confirmed && t.transferId === null).length },
+    { name: 'catch_up', count: toConfirm(l).length },
+    { name: 'confirm', count: toCheck },
     { name: 'cover', count: l.jobs.filter((j) => jobAvailable(l, j.id) < 0).length },
-    // Money that no suggestion would use is still shown.
-    { name: 'assign', count: summary(l).noJobYet === 0 ? 0 : Math.max(1, toAssign) },
+    // Money that no suggestion would use is still shown, and so is a bill that no free money is left for.
+    { name: 'assign', count: Math.max(summary(l).noJobYet === 0 ? 0 : 1, toAssign, shortBills(l, today).length) },
     { name: 'review_promise', count: isOpen && !carriesOver ? 1 : 0 },
     { name: 'make_promise', count: carriesOver ? 0 : 1 },
   ]

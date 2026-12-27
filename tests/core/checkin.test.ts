@@ -1,9 +1,9 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { type Checkin, currentDue, steps } from '../../core/src/checkin.js'
+import { canStartEarly, type Checkin, currentDue, reviewDateOf, steps } from '../../core/src/checkin.js'
 import { addDays } from '../../core/src/dates.js'
 import type { Promise_ } from '../../core/src/promises.js'
-import { account, assign, job, jobTxn, ledger, transfer, usd, withAssignments, withTxns } from './build.js'
+import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withAssignments, withTxns } from './build.js'
 
 const SUNDAY = 0
 const MONDAY = 1
@@ -21,6 +21,8 @@ const finished = (dueDate: string, finishedOn = dueDate): Checkin => ({
   finishedAt: `${finishedOn}T12:05:00.000Z`,
   finishedOn,
   unassignedAtFinish: 0,
+  step: null,
+  said: null,
 })
 
 // 2026-01-04 is a Sunday.
@@ -110,6 +112,7 @@ const promise = (result: Promise_['result']): Promise_ => ({
   payTold: null,
   result,
   actual: null,
+  decidedBy: null,
 })
 
 describe('steps', () => {
@@ -188,5 +191,53 @@ describe('steps', () => {
 
   it('does not ask about a promise already answered', () => {
     expect(steps(allGiven, promise('kept'), today).map((s) => s.name)).not.toContain('review_promise')
+  })
+})
+
+describe('steps, for what is there to do', () => {
+  const today = '2026-01-11'
+  const names = (l: Parameters<typeof steps>[0]) => steps(l, null, today).map((s) => s.name)
+  const full = ledger({ accounts: [account('checking', 'checking', usd(100)), account('car', 'loan', usd(-900))], jobs: [job('dining')], assignments: [assign(null, 'dining', usd(100))] })
+
+  it('asks about the rows the person can do something about, and no others', () => {
+    // A loan's own side of an undone transfer, and a corrected balance, have no job to give.
+    expect(names(withTxns(full, txn('car', usd(50), { confirmed: false })))).not.toContain('confirm')
+    expect(names(withTxns(full, txn('checking', usd(-5), { confirmed: true })))).toContain('confirm')
+    expect(names(withTxns(full, txn('checking', usd(-5), { adjustment: true })))).not.toContain('confirm')
+  })
+
+  it('shows a bill that is soon and short even when no money is free, but not one that is far off or ready', () => {
+    const bill = (over: object) => ({ ...full, jobs: [...full.jobs, job('rent', { kind: 'bill', target: usd(60), dueDate: '2026-01-20', repeat: 'monthly', ...over })] })
+    expect(steps(bill({}), null, today)).toContainEqual({ name: 'assign', count: 1 })
+    expect(names(bill({ dueDate: '2026-03-20' }))).not.toContain('assign')
+    expect(names(bill({ archived: true }))).not.toContain('assign')
+    expect(names(withAssignments(bill({}), assign('dining', 'rent', usd(60))))).not.toContain('assign')
+  })
+})
+
+describe('reviewDateOf', () => {
+  const made = (madeOn: string) => ({ ...promise('open'), madeOn })
+  const done = [finished('2027-01-03')]
+
+  it('is the next check-in, or today once that is open', () => {
+    expect(reviewDateOf(made('2027-01-03'), SUNDAY, done, '2027-01-05')).toBe('2027-01-10')
+    expect(reviewDateOf(made('2027-01-03'), SUNDAY, done, '2027-01-10')).toBe('2027-01-10')
+    expect(reviewDateOf(made('2027-01-03'), SUNDAY, done, '2027-01-13')).toBe('2027-01-13')
+  })
+
+  it('is the check-in after the next while the promise is too young for that one', () => {
+    // Finished late, on Saturday Jan 9. Sunday's check-in carries the promise over.
+    const late = [finished('2027-01-03', '2027-01-09')]
+    expect(reviewDateOf(made('2027-01-09'), SUNDAY, late, '2027-01-09')).toBe('2027-01-17')
+    expect(reviewDateOf(made('2027-01-09'), SUNDAY, late, '2027-01-10')).toBe('2027-01-17')
+    expect(reviewDateOf(made('2027-01-09'), SUNDAY, [...late, finished('2027-01-10')], '2027-01-11')).toBe('2027-01-17')
+  })
+})
+
+describe('canStartEarly', () => {
+  it('is within a week of the day, so that pressing it again never skips weeks', () => {
+    expect(canStartEarly({ dueDate: '2027-01-10', isOpen: false }, '2027-01-04')).toBe(true)
+    expect(canStartEarly({ dueDate: '2027-01-10', isOpen: false }, '2027-01-03')).toBe(false)
+    expect(canStartEarly({ dueDate: '2027-01-10', isOpen: true }, '2027-01-10')).toBe(false)
   })
 })

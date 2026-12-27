@@ -336,7 +336,8 @@ export interface FinishCheckin {
     actual: Cents | null
     decidedBy: 'app' | 'user'
   } | null
-  next: Pick<Promise_, 'kind' | 'targetId' | 'amount' | 'text'> | null
+  /** `payTold` is what the screen says must be paid. If that has changed, all of it is refused with `figures_changed`. */
+  next: Pick<Promise_, 'kind' | 'targetId' | 'amount' | 'text' | 'payTold'> | null
   key: string
 }
 
@@ -358,6 +359,7 @@ export async function finishCheckin(db: SupabaseClient, c: FinishCheckin): Promi
       job_id: next.kind === 'pay_debt' ? null : next.targetId,
       amount: next.amount,
       text: next.text,
+      pay_told: next.payTold,
     },
     p_key: c.key,
   })

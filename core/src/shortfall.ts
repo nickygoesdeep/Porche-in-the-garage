@@ -150,7 +150,7 @@ function carriedIn(l: Ledger, jobId: string, today: string): Cents {
 }
 
 /** What a debt job is paying off: a card's carried debt, or all that is owed on a loan. */
-export function outstanding(job: Job, l: Ledger): Cents {
+export function outstanding(job: Pick<Job, 'accountId'>, l: Ledger): Cents {
   const account = l.accounts.find((a) => a.id === job.accountId)
   if (!account) return 0
   return account.kind === 'card' ? carriedDebt(l, account.id) : Math.max(0, 0 - accountBalance(l, account.id))

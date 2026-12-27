@@ -101,6 +101,8 @@ export const toCheckin = (r: Row): Checkin => ({
   finishedAt: r.finished_at,
   finishedOn: r.finished_on,
   unassignedAtFinish: r.unassigned_at_finish,
+  step: r.step,
+  said: r.said,
 })
 
 /** Whether every transaction has its splits, every transfer both its rows, and nothing points at a missing account or job. */

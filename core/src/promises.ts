@@ -5,6 +5,7 @@ import type { Account, Cents, Ledger, Txn } from './types.js'
 /**
  * `targetId` is a card or loan account for `pay_debt`, a job for `save` and `limit`. `amount` is positive.
  * `payTold` is `payNeeded` at the moment a `pay_debt` promise was made, kept as it was; null for other kinds.
+ * `decidedBy` says whose answer `result` is; `actual` is always the app's own number.
  */
 export interface Promise_ {
   id: string
@@ -17,6 +18,7 @@ export interface Promise_ {
   payTold: Cents | null
   result: 'open' | 'kept' | 'missed'
   actual: Cents | null
+  decidedBy: 'app' | 'user' | null
 }
 
 const total = (amounts: Cents[]): Cents => amounts.reduce((sum, amount) => sum + amount, 0)
@@ -32,6 +34,15 @@ export const isReadyForReview = (p: Promise_, today: string): boolean => daysBet
 export function promiseWindow(p: Promise_, reviewDate: string): { from: string; to: string } {
   const to = earlier(addDays(p.madeOn, 6), addDays(reviewDate, -1))
   return { from: p.madeOn, to: to < p.madeOn ? p.madeOn : to }
+}
+
+/** The last day whose payments count toward a debt. Unlike a limit, the review day counts. */
+const lastPayDay = (p: Promise_, reviewDate: string): string => earlier(reviewDate, addDays(p.madeOn, 7))
+
+/** The days a promise is judged on, for showing. */
+export function judgedPeriod(p: Promise_, reviewDate: string): { from: string; to: string } {
+  if (p.kind === 'limit') return promiseWindow(p, reviewDate)
+  return { from: p.madeOn, to: p.kind === 'pay_debt' ? lastPayDay(p, reviewDate) : reviewDate }
 }
 
 /** Counted transactions between two dates, without those already entered when the promise was made. */
@@ -55,12 +66,9 @@ const isFromDebt = (t: Txn, l: Ledger): boolean =>
       l.accounts.some((a) => a.id === other.accountId && (a.kind === 'card' || a.kind === 'loan')),
   )
 
-/**
- * The payments into a card or loan that can count toward a promise. Unlike a limit, the review day
- * counts. Refunds and money from another card or loan are not payments.
- */
+/** The payments into a card or loan that can count toward a promise. Refunds and money from another card or loan can't. */
 function paymentsTo(account: Account, p: Promise_, l: Ledger, reviewDate: string): Txn[] {
-  return txnsSince(p, l, earlier(reviewDate, addDays(p.madeOn, 7))).filter(
+  return txnsSince(p, l, lastPayDay(p, reviewDate)).filter(
     (t) => t.accountId === account.id && t.transferId !== null && t.amount > 0 && !isFromDebt(t, l),
   )
 }
@@ -94,11 +102,14 @@ function saved(p: Promise_, l: Ledger, reviewDate: string): Cents {
 
 const accountOf = (p: Promise_, l: Ledger): Account | undefined => l.accounts.find((a) => a.id === p.targetId)
 
+/** Why it was kept: the amount itself, the debt being gone, or paying all that the app said to. */
+type Because = 'amount' | 'cleared' | 'paid_as_told'
+
 /**
- * The number a promise is judged by and whether that keeps it, or null when only the user can say:
+ * The number a promise is judged by and what keeps it (null for nothing), or null when only the user can say:
  * own words, no amount, or a target that is gone.
  */
-function judge(p: Promise_, l: Ledger, reviewDate: string): { actual: Cents; kept: boolean } | null {
+function judge(p: Promise_, l: Ledger, reviewDate: string): { actual: Cents; because: Because | null } | null {
   if (p.kind === 'own_words' || p.amount === null) return null
   if (p.kind === 'pay_debt') {
     const account = accountOf(p, l)
@@ -108,15 +119,53 @@ function judge(p: Promise_, l: Ledger, reviewDate: string): { actual: Cents; kep
     // Paying what the app said to pay is enough, even if new purchases then used part of it.
     const paidAsTold = p.payTold !== null && total(payments.map((t) => t.amount)) >= p.payTold
     const cleared = actual > 0 && isPaidOff(account, l) && !movedDebtAway(account, p, l)
-    return { actual, kept: actual >= p.amount || paidAsTold || cleared }
+    return { actual, because: actual >= p.amount ? 'amount' : cleared ? 'cleared' : paidAsTold ? 'paid_as_told' : null }
   }
   if (!l.jobs.some((j) => j.id === p.targetId)) return null
   if (p.kind === 'save') {
     const actual = saved(p, l, reviewDate)
-    return { actual, kept: actual >= p.amount }
+    return { actual, because: actual >= p.amount ? 'amount' : null }
   }
   const actual = spent(p, l, reviewDate)
-  return { actual, kept: actual <= p.amount }
+  return { actual, because: actual <= p.amount ? 'amount' : null }
+}
+
+/** How a promise that is ready for review went, or null when only the user can say. */
+export function howItWent(
+  p: Promise_,
+  l: Ledger,
+  reviewDate: string,
+): { actual: Cents; result: 'kept' | 'missed'; because: Because | null } | null {
+  const judged = judge(p, l, reviewDate)
+  return judged && { ...judged, result: judged.because ? 'kept' : 'missed' }
+}
+
+/** What finishing a check-in records. `actual` is null when there is no number to judge by. */
+export interface Settlement {
+  result: 'kept' | 'missed'
+  actual: Cents | null
+  decidedBy: 'app' | 'user'
+}
+
+/**
+ * The app's answer, or the user's where only they can say. A user can also say they kept what the app counts as
+ * missed; the app's number stays beside it. Null while it needs an answer.
+ */
+export function settlement(p: Promise_, l: Ledger, reviewDate: string, said: 'kept' | 'missed' | null): Settlement | null {
+  const went = howItWent(p, l, reviewDate)
+  if (went === null) return said && { result: said, actual: null, decidedBy: 'user' }
+  const isOverruled = went.result === 'missed' && said === 'kept'
+  return { result: isOverruled ? 'kept' : went.result, actual: went.actual, decidedBy: isOverruled ? 'user' : 'app' }
+}
+
+/**
+ * What a settled promise's number would be now, when something entered late has changed it, or null. The result stays.
+ * Saving is left out: moves between jobs are never entered late.
+ */
+export function changedSince(p: Promise_, l: Ledger, reviewDate: string): Cents | null {
+  if (p.result === 'open' || p.actual === null || p.kind === 'save') return null
+  const now = howItWent(p, l, reviewDate)
+  return now === null || now.actual === p.actual ? null : now.actual
 }
 
 /**
@@ -132,7 +181,8 @@ export function promiseProgress(
 ): { actual: Cents; result: 'open' | 'kept' | 'missed' } {
   const judged = judge(p, l, reviewDate)
   if (judged === null) return { actual: 0, result: 'open' }
-  const { actual, kept } = judged
+  const { actual } = judged
+  const kept = judged.because !== null
   // A limit can only be lost before the end, the others only won.
   const decided = final || kept !== (p.kind === 'limit')
   return { actual, result: !decided ? 'open' : kept ? 'kept' : 'missed' }

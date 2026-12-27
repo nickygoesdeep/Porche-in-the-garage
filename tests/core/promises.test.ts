@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { isReadyForReview, payNeeded, promiseProgress, type Promise_, promiseWindow } from '../../core/src/promises.js'
+import {
+  changedSince, howItWent, isReadyForReview, judgedPeriod, payNeeded, promiseProgress, type Promise_, promiseWindow, settlement,
+} from '../../core/src/promises.js'
 import type { Assignment, Ledger, Txn } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withAssignments, withTxns } from './build.js'
 
@@ -19,6 +21,7 @@ const promise = (over: Partial<Promise_>): Promise_ => ({
   payTold: null,
   result: 'open',
   actual: null,
+  decidedBy: null,
   ...over,
 })
 
@@ -408,5 +411,71 @@ describe('payNeeded', () => {
   it('is nothing for other kinds of promise', () => {
     expect(payNeeded(promise({}), start)).toBe(0)
     expect(payNeeded(promise({ kind: 'save', targetId: 'fund' }), start)).toBe(0)
+  })
+})
+
+describe('howItWent', () => {
+  const p = promise({ kind: 'pay_debt', targetId: 'visa', amount: usd(150), payTold: usd(350) })
+  /** The Visa owes $5,200 with $5,000 of it old. `dollars` are paid, and `off` of that comes off the old balance. */
+  const owing = ledger({ ...start, accounts: [account('checking', 'checking', usd(9000)), account('visa', 'card', usd(-5200), usd(5000))] })
+  const pay = (dollars: number, off: number) => transfer('checking', 'visa', usd(dollars), { toDebtPortion: usd(off) }).map((t) => ({ ...t, ...at('2026-01-06') }))
+
+  it('says why a debt promise was kept', () => {
+    expect(howItWent(p, withTxns(owing, ...pay(350, 150)), REVIEW)).toEqual({ actual: usd(150), result: 'kept', because: 'amount' })
+    const spentMore = withTxns(owing, jobTxn('visa', 'dining', usd(-150), at('2026-01-05')), ...pay(350, 0))
+    expect(howItWent(p, spentMore, REVIEW)).toEqual({ actual: 0, result: 'kept', because: 'paid_as_told' })
+    const small = ledger({ ...start, accounts: [account('checking', 'checking', usd(9000)), account('visa', 'card', usd(-90), usd(90))] })
+    expect(howItWent(p, withTxns(small, ...pay(90, 90)), REVIEW)).toEqual({ actual: usd(90), result: 'kept', because: 'cleared' })
+  })
+
+  it('gives no reason for a miss, and no answer where only the person knows', () => {
+    expect(howItWent(p, withTxns(owing, ...pay(290, 90)), REVIEW)).toEqual({ actual: usd(90), result: 'missed', because: null })
+    expect(howItWent(promise({ kind: 'own_words', targetId: null, amount: null, text: 'Call' }), start, REVIEW)).toBeNull()
+    expect(howItWent(promise({ targetId: 'gone' }), start, REVIEW)).toBeNull()
+  })
+})
+
+describe('settlement', () => {
+  const over = withTxns(start, jobTxn('checking', 'dining', usd(-95), at('2026-01-06')))
+  const under = withTxns(start, jobTxn('checking', 'dining', usd(-79), at('2026-01-06')))
+  const own = promise({ kind: 'own_words', targetId: null, amount: null, text: 'Call' })
+
+  it('is the app’s answer, unless the person says they kept what the app counts as missed', () => {
+    expect(settlement(promise({}), under, REVIEW, null)).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
+    expect(settlement(promise({}), over, REVIEW, null)).toEqual({ result: 'missed', actual: usd(95), decidedBy: 'app' })
+    expect(settlement(promise({}), over, REVIEW, 'kept')).toEqual({ result: 'kept', actual: usd(95), decidedBy: 'user' })
+    // A late change made it kept anyway, and the person's word can only help.
+    expect(settlement(promise({}), under, REVIEW, 'kept')).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
+    expect(settlement(promise({}), under, REVIEW, 'missed')).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
+  })
+
+  it('waits for the person where only they know', () => {
+    expect(settlement(own, start, REVIEW, null)).toBeNull()
+    expect(settlement(own, start, REVIEW, 'kept')).toEqual({ result: 'kept', actual: null, decidedBy: 'user' })
+    expect(settlement(own, start, REVIEW, 'missed')).toEqual({ result: 'missed', actual: null, decidedBy: 'user' })
+  })
+})
+
+describe('judgedPeriod', () => {
+  it('is the days that count for each kind, however late the review', () => {
+    const late = '2026-01-25'
+    expect(judgedPeriod(promise({}), late)).toEqual({ from: MADE_ON, to: '2026-01-10' })
+    expect(judgedPeriod(promise({ kind: 'pay_debt', targetId: 'visa' }), late)).toEqual({ from: MADE_ON, to: '2026-01-11' })
+    expect(judgedPeriod(promise({ kind: 'save', targetId: 'fund' }), late)).toEqual({ from: MADE_ON, to: late })
+    expect(judgedPeriod(promise({ kind: 'pay_debt', targetId: 'visa' }), '2026-01-09')).toEqual({ from: MADE_ON, to: '2026-01-09' })
+  })
+})
+
+describe('changedSince', () => {
+  const settled = promise({ result: 'kept', actual: usd(79), decidedBy: 'app' })
+  const spent = (dollars: number) => withTxns(start, jobTxn('checking', 'dining', usd(-dollars), at('2026-01-06')))
+  it('gives the number a settled promise would have now, when that is different', () => {
+    expect(changedSince(settled, spent(79), REVIEW)).toBeNull()
+    expect(changedSince(settled, spent(95), REVIEW)).toBe(usd(95))
+    // Money set aside later the same day is not a late entry.
+    const saving = promise({ kind: 'save', targetId: 'fund', result: 'missed', actual: 0, decidedBy: 'app' })
+    const after = withAssignments(start, { ...assign(null, 'fund', usd(50)), date: REVIEW, createdAt: `${REVIEW}T20:00:00Z` })
+    expect(changedSince(saving, after, REVIEW)).toBeNull()
+    expect(changedSince(promise({}), spent(95), REVIEW)).toBeNull()
   })
 })

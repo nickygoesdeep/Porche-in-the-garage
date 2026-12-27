@@ -20,7 +20,7 @@ export async function loadProfile(db: SupabaseClient): Promise<Profile | null> {
 }
 
 export async function loadCheckins(db: SupabaseClient): Promise<Checkin[]> {
-  const rows = await readAll(db, 'checkins', 'id,due_date,started_at,finished_at,finished_on,unassigned_at_finish')
+  const rows = await readAll(db, 'checkins', 'id,due_date,started_at,finished_at,finished_on,unassigned_at_finish,step,said')
   await requireAccess(db)
   return rows.map(toCheckin)
 }
