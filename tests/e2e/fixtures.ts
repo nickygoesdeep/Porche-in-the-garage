@@ -2,12 +2,17 @@ import { expect, test as base, type Page, type Route } from '@playwright/test'
 import type { Caller } from '../db/harness.js'
 import { BACKEND_URL, createBackend, type FakeBackend } from './fakeBackend.js'
 
-/** `refused` never reaches the database. `lost` is saved, but the reply never arrives. */
-type Failure = { method: string; path: string; how: 'refused' | 'lost'; times: number }
+/**
+ * `refused` never reaches the database. `lost` is saved, but the reply never arrives. `late` fails like the
+ * others, and reaches the database only when `deliverLate` is called.
+ */
+type Failure = { method: string; path: string; how: 'refused' | 'lost' | 'late'; times: number }
 
 export interface Network {
   /** Makes the next matching requests fail. `path` is the end of the address, such as `/accounts`. */
   fail(method: string, path: string, how?: Failure['how'], times?: number): void
+  /** Lets the `late` requests through at last, and returns how each was answered. */
+  deliverLate(): Promise<{ status: number; message: string }[]>
   /** No connection at all, as the browser and the app both see it. */
   setOffline(offline: boolean): Promise<void>
 }
@@ -40,6 +45,7 @@ export const test = base.extend<Fixtures, { backend: FakeBackend }>({
   network: [
     async ({ backend, context, baseURL }, use) => {
       const failures: Failure[] = []
+      const late: Request[] = []
       let offline = false
       const answer = async (route: Route) => {
         const sent = route.request()
@@ -49,7 +55,12 @@ export const test = base.extend<Fixtures, { backend: FakeBackend }>({
         if (failure) failure.times--
         if (failure?.how === 'refused') return route.abort('connectionfailed')
         const body = sent.postData()
-        const response = await backend.handle(new Request(sent.url(), { method: sent.method(), headers: sent.headers(), body }))
+        const request = new Request(sent.url(), { method: sent.method(), headers: sent.headers(), body })
+        if (failure?.how === 'late') {
+          late.push(request)
+          return route.abort('connectionreset')
+        }
+        const response = await backend.handle(request)
         if (failure) return route.abort('connectionreset')
         await route.fulfill({
           status: response.status,
@@ -68,6 +79,14 @@ export const test = base.extend<Fixtures, { backend: FakeBackend }>({
       )
       await use({
         fail: (method, path, how = 'refused', times = 1) => void failures.push({ method, path, how, times }),
+        deliverLate: async () => {
+          const answers = []
+          for (const request of late.splice(0)) {
+            const response = await backend.handle(request)
+            answers.push({ status: response.status, message: String((await response.json())?.message ?? '') })
+          }
+          return answers
+        },
         setOffline: async (value) => {
           offline = value
           await context.setOffline(value)

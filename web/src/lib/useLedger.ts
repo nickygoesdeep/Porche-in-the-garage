@@ -4,6 +4,10 @@ import { loadLedger, LoadError } from '../../../data/loadLedger.js'
 import { loadCheckins, loadProfile } from '../../../data/profile.js'
 import { readCopy, writeCopy, type AppData } from './savedCopy.js'
 
+/** How long to wait before a reload in the background is tried again. */
+const TRY_AGAIN_MS = 2_000
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 /** `stale` data is an earlier load and read-only: `offline`, or the last load `failed`. */
 export type LedgerState =
   | { kind: 'loading' }
@@ -24,7 +28,7 @@ export function useLedger(db: SupabaseClient, userId: string): { state: LedgerSt
   const latest = useRef(0)
   const newest = useRef<Promise<void>>(Promise.resolve())
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (tries: number) => {
     const turn = ++latest.current
     // Read first, so that anyone else's copy is gone before this person sees anything.
     const copy = readCopy(userId)
@@ -34,19 +38,24 @@ export function useLedger(db: SupabaseClient, userId: string): { state: LedgerSt
         return copy ? { kind: 'ready', data: copy, stale } : { kind: 'failed' }
       })
     if (!navigator.onLine) showLast('offline')
-    try {
-      const data = await loadAll(db)
+    for (let left = tries - 1; ; left--) {
+      try {
+        const data = await loadAll(db)
+        if (turn !== latest.current) return
+        writeCopy(userId, data)
+        return setState({ kind: 'ready', data, stale: null })
+      } catch (error) {
+        console.warn('load failed', error instanceof LoadError ? error.code : 'unexpected')
+      }
       if (turn !== latest.current) return
-      writeCopy(userId, data)
-      setState({ kind: 'ready', data, stale: null })
-    } catch (error) {
-      console.warn('load failed', error instanceof LoadError ? error.code : 'unexpected')
-      if (turn === latest.current) showLast(navigator.onLine ? 'failed' : 'offline')
+      if (left <= 0 || !navigator.onLine) return showLast(navigator.onLine ? 'failed' : 'offline')
+      await wait(TRY_AGAIN_MS)
+      if (turn !== latest.current) return
     }
   }, [db, userId])
 
-  const refresh = useCallback(async () => {
-    let awaited = load()
+  const reload = useCallback(async (tries: number) => {
+    let awaited = load(tries)
     newest.current = awaited
     await awaited
     // A load that was overtaken shows nothing, so wait for the one that will.
@@ -55,13 +64,15 @@ export function useLedger(db: SupabaseClient, userId: string): { state: LedgerSt
       await awaited
     }
   }, [load])
+  const refresh = useCallback(() => reload(1), [reload])
 
   useEffect(() => {
     const goOffline = () => setState((now) => (now.kind === 'ready' ? { ...now, stale: 'offline' } : now))
     const goOnline = () => void refresh()
-    // Someone else, or another app of theirs, may have changed things while this was out of sight.
+    // Someone else, or another app of theirs, may have changed things while this was out of sight. A phone's
+    // connection often takes a moment to wake up, so one failure doesn't yet stop them changing anything.
     const comeBack = () => {
-      if (document.visibilityState === 'visible') void refresh()
+      if (document.visibilityState === 'visible') void reload(2)
     }
     void refresh()
     window.addEventListener('offline', goOffline)
@@ -74,7 +85,7 @@ export function useLedger(db: SupabaseClient, userId: string): { state: LedgerSt
       window.removeEventListener('online', goOnline)
       document.removeEventListener('visibilitychange', comeBack)
     }
-  }, [refresh])
+  }, [refresh, reload])
 
   return { state, refresh }
 }

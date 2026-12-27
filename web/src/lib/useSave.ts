@@ -1,47 +1,44 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { WriteError } from '../../../data/writes.js'
 import { useApp } from './app.js'
+import type { Step } from './useWriter.js'
 
 export interface Save {
   busy: boolean
-  /** Why the last try failed, until the next one. */
+  /** Why the last try failed, or that it isn't known yet. Until the next one. */
   error: string | null
-  /** The save never got an answer, so trying the same thing again makes sense. */
-  canRetry: boolean
-  run(write: (key: string) => Promise<unknown>): Promise<boolean>
+  run(...steps: Step[]): Promise<boolean>
 }
 
 /**
- * Runs one form's saves. The key stays the same until a save succeeds, so a retry after a lost reply
- * can't save twice. No other form can save until this one has finished and everything is loaded again; if
- * that loading fails, the app is read-only until it works. `run` returns true when it saved.
+ * One form's saves. `run` finishes once it is certain what happened and everything is loaded again, and
+ * returns true when it was all saved. Nothing is ever sent again: after a failure, the next press is a new
+ * save, worked out from the figures then on screen. If loading fails, the app is read-only until it works.
  */
 export function useSave(): Save {
-  const { refresh, startSave } = useApp()
-  const key = useRef(crypto.randomUUID())
-  const [status, setStatus] = useState<Pick<Save, 'busy' | 'error' | 'canRetry'>>({ busy: false, error: null, canRetry: false })
+  const { refresh, writer } = useApp()
+  const [status, setStatus] = useState<Pick<Save, 'busy' | 'error'>>({ busy: false, error: null })
 
-  async function run(write: (key: string) => Promise<unknown>): Promise<boolean> {
-    const finish = startSave()
+  async function run(...steps: Step[]): Promise<boolean> {
+    const finish = writer.start()
     if (!finish) return false
-    setStatus({ busy: true, error: null, canRetry: false })
-    let failure: { error: string; canRetry: boolean } | null = null
+    setStatus({ busy: true, error: null })
+    let error: string | null = null
     try {
-      await write(key.current)
-      key.current = crypto.randomUUID()
-      await refresh()
-    } catch (error) {
-      const code = error instanceof WriteError ? error.code : 'failed'
-      console.warn('save failed', code, error instanceof WriteError ? error.dbCode : 'unexpected')
-      failure = { error: error instanceof WriteError ? error.message : new WriteError('failed').message, canRetry: code === 'failed' }
-      if (code === 'key_reused') key.current = crypto.randomUUID()
-      // It may have been saved without an answer, saved in part, or refused because the screen is out of date.
-      await refresh()
+      await writer.write(steps, () => setStatus({ busy: true, error: UNKNOWN }))
+    } catch (failure) {
+      const known = failure instanceof WriteError ? failure : new WriteError('failed')
+      console.warn('not saved', known.code, known.dbCode)
+      error = known.message
     }
+    // Part of it may have been saved, or it was refused because the screen is out of date.
+    await refresh()
     finish()
-    setStatus({ busy: false, error: failure?.error ?? null, canRetry: failure?.canRetry ?? false })
-    return failure === null
+    setStatus({ busy: false, error })
+    return error === null
   }
 
   return { ...status, run }
 }
+
+const UNKNOWN = "We couldn't confirm that was saved. Nothing else can be saved until we know."

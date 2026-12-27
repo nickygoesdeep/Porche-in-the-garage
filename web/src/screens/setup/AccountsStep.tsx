@@ -83,7 +83,7 @@ function AccountRow({ account, onTyped }: { account: Account; onTyped: (typed: b
             className="button text"
             aria-label={`Remove ${account.name}`}
             disabled={readOnly || save.busy}
-            onClick={() => void save.run(() => removeAccount(db, account.id))}
+            onClick={() => void save.run({ set: () => removeAccount(db, account.id) })}
           >
             Remove
           </button>

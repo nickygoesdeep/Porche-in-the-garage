@@ -13,7 +13,7 @@ export const SaveError = ({ save }: { save: Save }) =>
 
 interface FormProps {
   save: Save
-  /** The button's words. After a save that got no answer it says "Try again". */
+  /** The button's words. */
   submit: string
   /** Returns false when something typed needs correcting. Focus then moves to it. */
   onSubmit: () => boolean | void
@@ -45,7 +45,7 @@ export function Form({ save, submit, onSubmit, quiet, children, actions }: FormP
       <SaveError save={save} />
       <div className="actions">
         <button className={quiet ? 'button outline' : 'button'} disabled={save.busy || readOnly}>
-          {save.busy ? 'Saving...' : save.canRetry ? 'Try again' : submit}
+          {save.busy && !save.error ? 'Saving...' : submit}
         </button>
         {actions}
       </div>

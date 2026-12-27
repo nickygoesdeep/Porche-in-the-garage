@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { addAccount, updateAccount } from '../../../data/accounts.js'
 import type { Account, AccountKind } from '../../../core/src/types.js'
 import {
@@ -7,6 +7,7 @@ import {
 } from '../lib/accountFields.js'
 import { useApp } from '../lib/app.js'
 import { useSave } from '../lib/useSave.js'
+import { useTypedNotice } from '../lib/useTypedNotice.js'
 import { CheckField, RadioField, SelectField, TextField } from './fields.js'
 import { Form } from './Form.js'
 
@@ -36,12 +37,8 @@ export function AccountForm({ account, onDone, onCancel, quiet, onTyped }: Props
   const { kind } = fields
   const start = account ? fieldsOf(account) : emptyAccountFields()
   // Choosing a kind alone loses nothing worth asking about.
-  const typed = JSON.stringify({ ...fields, kind: start.kind }) !== JSON.stringify(start)
-  useEffect(() => {
-    onTyped?.(typed)
-    return () => onTyped?.(false)
-    // Only a change in the answer matters, not a new function to tell.
-  }, [typed])
+  const isTyped = JSON.stringify({ ...fields, kind: start.kind }) !== JSON.stringify(start)
+  useTypedNotice(isTyped, onTyped)
 
   function submit(): boolean {
     const read = readAccountFields(fields)
@@ -49,7 +46,11 @@ export function AccountForm({ account, onDone, onCancel, quiet, onTyped }: Props
     if ('errors' in read) return false
     const { kind: _, ...figures } = read.value
     void save
-      .run((key) => (account ? updateAccount(db, account.id, figures) : addAccount(db, { ...read.value, startDate: today }, key)))
+      .run(
+        account
+          ? { set: () => updateAccount(db, account.id, figures) }
+          : (key) => addAccount(db, { ...read.value, startDate: today }, key),
+      )
       .then((saved) => {
         if (!saved) return
         setFields(emptyAccountFields(kind))

@@ -1,11 +1,18 @@
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import { clearCopy, signedInUserId } from './savedCopy.js'
+import { clearUnsettled } from './unsettled.js'
 
 export type Session =
   | { kind: 'loading' }
   | { kind: 'signed-out'; error: string | null }
   | { kind: 'signed-in'; userId: string }
+
+/** Nothing about the person who was signed in stays on this device. */
+function clearDevice() {
+  clearCopy()
+  clearUnsettled()
+}
 
 const signedOut = (error: string | null = null): Session => ({ kind: 'signed-out', error })
 
@@ -35,13 +42,13 @@ export function useSession(auth: SupabaseClient['auth']): Session {
     // Signing out in another tab arrives here too.
     const { data } = auth.onAuthStateChange((event, current) => {
       if (event === 'INITIAL_SESSION') return
-      if (event === 'SIGNED_OUT') clearCopy()
+      if (event === 'SIGNED_OUT') clearDevice()
       setSession(current ? { kind: 'signed-in', userId: current.user.id } : signedOut())
     })
     const check = async () => {
       const found = await findSession(auth)
       if (!live) return
-      if (found.kind === 'signed-out') clearCopy()
+      if (found.kind === 'signed-out') clearDevice()
       setSession(found)
     }
     void check()
@@ -59,7 +66,7 @@ export function useSession(auth: SupabaseClient['auth']): Session {
 
 /** Signs out this device, with or without a connection. The `SIGNED_OUT` event does the rest. */
 export async function signOut(auth: SupabaseClient['auth']): Promise<void> {
-  clearCopy()
+  clearDevice()
   const { error } = await auth.signOut({ scope: 'local' })
   if (error) console.warn('sign-out was not confirmed by the server', error.name)
 }

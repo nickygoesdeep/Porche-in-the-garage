@@ -9,23 +9,20 @@ interface Props {
   onRetry: () => void
 }
 
-/** Says when the figures on screen are from an earlier load. Always present, so the change is read out. */
+/** Says when the figures on screen are from an earlier load. */
 export function DataNotice({ stale, loadedAt, onRetry }: Props) {
+  if (!stale) return null
   return (
-    <div role="status" className={stale ? 'notice' : undefined}>
-      {stale && (
-        <>
-          <Icon name={stale === 'offline' ? 'offline' : 'warning'} />
-          <p>
-            {stale === 'offline' ? "You're offline." : "Your money couldn't be loaded again."} Last loaded {when(loadedAt)}. You can
-            look, but not change anything.
-          </p>
-          {stale === 'failed' && (
-            <button className="button outline" onClick={onRetry}>
-              Try again
-            </button>
-          )}
-        </>
+    <div className="notice">
+      <Icon name={stale === 'offline' ? 'offline' : 'warning'} />
+      <p>
+        {stale === 'offline' ? "You're offline." : "Your money couldn't be loaded again."} Last loaded {when(loadedAt)}. You can look,
+        but not change anything.
+      </p>
+      {stale === 'failed' && (
+        <button className="button outline" onClick={onRetry}>
+          Try again
+        </button>
       )}
     </div>
   )

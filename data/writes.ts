@@ -28,8 +28,9 @@ const MESSAGES = {
   already_undone: 'That was already undone.',
   duplicate: 'That already exists.',
   invalid: "Some of those details aren't valid.",
-  cancelled: 'Nothing was saved. Try again.',
-  unconfirmed: "We couldn't confirm that was saved. Check what's shown now before trying again.",
+  cancelled: 'Nothing was saved. Check the figures, then save it again.',
+  partly_saved: "Only part of that was saved. What's left is still here.",
+  unconfirmed: "We couldn't confirm that was saved. What you see now is up to date, so check it before trying again.",
   failed: "That couldn't be saved. Try again.",
 } as const
 

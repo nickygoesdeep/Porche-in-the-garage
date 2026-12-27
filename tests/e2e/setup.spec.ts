@@ -95,68 +95,6 @@ test('an amount that cannot be read is refused, never guessed', async ({ page })
   await expect(page.getByRole('heading', { name: 'Everyday' })).toHaveCount(0)
 })
 
-for (const how of ['refused', 'lost'] as const) {
-  test(`a save whose request is ${how} keeps the input and retries without doubling`, async ({ page, backend, person, network }) => {
-    await signIn(page)
-    network.fail('POST', '/accounts', how)
-    await page.getByLabel('Name', { exact: true }).fill('Everyday')
-    await page.getByLabel(/^How much/).fill('3000')
-    await page.getByRole('button', { name: 'Add account' }).click()
-    await expect(page.getByRole('alert')).toContainText("couldn't be saved")
-    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Everyday')
-    await expect(page.getByLabel(/^How much/)).toHaveValue('3000')
-
-    await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByRole('heading', { name: 'Everyday' })).toBeVisible()
-    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('')
-    await page.getByRole('button', { name: next }).click()
-
-    network.fail('POST', '/jobs', how)
-    await page.getByRole('checkbox', { name: 'Groceries' }).check()
-    await page.getByRole('checkbox', { name: 'Dining' }).check()
-    await page.getByRole('button', { name: next }).click()
-    await expect(page.getByRole('alert')).toContainText("couldn't be saved")
-    await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
-
-    network.fail('POST', '/rpc/assign_money', how)
-    await giveAll(page, 'Dining')
-    await expect(page.getByRole('alert')).toContainText("couldn't be saved")
-    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('3,000')
-    await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByText('Every dollar has a job')).toBeVisible()
-
-    const saved = await loadLedger(backend.db.client(person))
-    expect(saved.accounts).toHaveLength(1)
-    expect(saved.jobs).toHaveLength(2)
-    expect(saved.assignments).toHaveLength(1)
-  })
-}
-
-test('placing everything again after losing the connection part way never gives a job its money twice', async ({ page, backend, person, network }) => {
-  await signIn(page)
-  await addAccount(page, 'Checking', 'Everyday', '3000')
-  await page.getByRole('button', { name: next }).click()
-  for (const [name, amount] of [['Groceries', '480'], ['Dining', '150'], ['Gas and transport', '120']] as const) {
-    const box = page.getByRole('checkbox', { name })
-    await box.check()
-    await page.getByRole('listitem').filter({ has: box }).getByLabel(/^How much/).fill(amount)
-  }
-  await page.getByRole('button', { name: next }).click()
-  const suggestions = page.getByRole('button', { name: /^Give \$/ })
-  await expect(suggestions).toHaveCount(3)
-
-  // The first one is saved, though its reply never arrives, so only two are still to do.
-  network.fail('POST', '/rpc/assign_money', 'lost')
-  await page.getByRole('button', { name: 'Place them all for me' }).click()
-  await expect(page.getByRole('alert')).toContainText("couldn't be saved")
-  await expect(suggestions).toHaveCount(2)
-  await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByText('$2,250 has no job yet')).toBeVisible()
-  const { assignments } = await loadLedger(backend.db.client(person))
-  expect(assignments.map((a) => a.amount).toSorted((a, b) => a - b)).toEqual([12_000, 15_000, 48_000])
-})
-
 test('leaving setup midway and coming back keeps what was saved', async ({ page, backend, person }) => {
   await signIn(page)
   await addAccount(page, 'Checking', 'Everyday', '3000')

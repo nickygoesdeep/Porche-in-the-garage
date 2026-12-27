@@ -8,8 +8,10 @@ import { emptyJobFields, readJobFields, type JobErrors, type JobFields } from '.
 import { jobsInOrder } from '../../lib/listOrder.js'
 import { starterJobs, type StarterJob } from '../../lib/starterJobs.js'
 import { useSave } from '../../lib/useSave.js'
+import { useTypedNotice } from '../../lib/useTypedNotice.js'
 import { CheckField, SelectField, TextField } from '../../ui/fields.js'
 import { Form, SaveError } from '../../ui/Form.js'
+import { Icon } from '../../ui/Icon.js'
 import { JobFormFields } from '../../ui/JobFormFields.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
@@ -21,12 +23,16 @@ const GROUPS: { name: string; kinds: Job['kind'][] }[] = [
 ]
 
 export function JobsStep({ onNext, onBack }: StepProps) {
-  const { db, data } = useApp()
+  const { db, data, readOnly } = useApp()
   const jobs = jobsInOrder(data.ledger.jobs)
   const save = useSave()
   const [picked, setPicked] = useState<Record<string, JobFields>>({})
   const [errors, setErrors] = useState<Record<string, JobErrors>>({})
   const [addingOwn, setAddingOwn] = useState(false)
+  /** Their own job has something typed that isn't added yet, and whether they were told. */
+  const [ownTyped, setOwnTyped] = useState(false)
+  const [asked, setAsked] = useState(false)
+  const isAsking = asked && ownTyped
   const starters = starterJobs(data.ledger)
 
   const change = (slug: string, part: Partial<JobFields>) =>
@@ -36,12 +42,18 @@ export function JobsStep({ onNext, onBack }: StepProps) {
   }
 
   function submit(): boolean {
-    const wanted: { slug: string; job: NewJob }[] = []
+    if (!ownTyped) return addPicked()
+    setAsked(true)
+    return true
+  }
+
+  function addPicked(): boolean {
+    const wanted: NewJob[] = []
     const found: Record<string, JobErrors> = {}
     for (const { slug } of starters.filter((s) => picked[s.slug])) {
       const read = readJobFields(picked[slug]!)
       if ('errors' in read) found[slug] = read.errors
-      else wanted.push({ slug, job: read.value })
+      else wanted.push(read.value)
     }
     setErrors(found)
     if (Object.keys(found).length > 0) return false
@@ -49,11 +61,8 @@ export function JobsStep({ onNext, onBack }: StepProps) {
       onNext()
       return true
     }
-    // Each starter has its own lasting key, so a retry skips the ones already saved.
-    const addAll = async () => {
-      for (const { slug, job } of wanted) await addJob(db, job, `starter:${slug}`)
-    }
-    void save.run(addAll).then((saved) => {
+    // Any that were saved are no longer offered, so carrying on after a failure adds only the rest.
+    void save.run(...wanted.map((job) => (key: string) => addJob(db, job, key))).then((saved) => {
       if (saved) onNext()
     })
     return true
@@ -72,7 +81,13 @@ export function JobsStep({ onNext, onBack }: StepProps) {
       )}
       {addingOwn ? (
         <section className="card" aria-label="Your own job">
-          <OwnJobForm onClose={() => setAddingOwn(false)} />
+          <OwnJobForm
+            onClose={() => setAddingOwn(false)}
+            onTyped={(isTyped) => {
+              setAsked(false)
+              setOwnTyped(isTyped)
+            }}
+          />
         </section>
       ) : (
         <button className="button outline" onClick={() => setAddingOwn(true)}>
@@ -84,9 +99,16 @@ export function JobsStep({ onNext, onBack }: StepProps) {
         submit="Continue"
         onSubmit={submit}
         actions={
-          <button type="button" className="button text" onClick={onBack}>
-            Back
-          </button>
+          <>
+            {isAsking && (
+              <button type="button" className="button text" disabled={readOnly} onClick={addPicked}>
+                Continue without it
+              </button>
+            )}
+            <button type="button" className="button text" onClick={onBack}>
+              Back
+            </button>
+          </>
         }
       >
         {GROUPS.map(({ name, kinds }) => {
@@ -115,6 +137,12 @@ export function JobsStep({ onNext, onBack }: StepProps) {
             </section>
           )
         })}
+        {isAsking && (
+          <p role="alert" className="warning">
+            <Icon name="warning" />
+            <span>There's a job still in the form. Add it first, or continue without it.</span>
+          </p>
+        )}
       </Form>
     </>
   )
@@ -142,7 +170,7 @@ function JobRow({ job }: { job: Job }) {
           className="button text"
           aria-label={`Remove ${job.name}`}
           disabled={readOnly || save.busy}
-          onClick={() => void save.run(() => removeJob(db, job.id))}
+          onClick={() => void save.run({ set: () => removeJob(db, job.id) })}
         >
           Remove
         </button>
@@ -152,12 +180,15 @@ function JobRow({ job }: { job: Job }) {
   )
 }
 
-function OwnJobForm({ onClose }: { onClose: () => void }) {
+function OwnJobForm({ onClose, onTyped }: { onClose: () => void; onTyped: (typed: boolean) => void }) {
   const { db } = useApp()
   const save = useSave()
   const [fields, setFields] = useState(emptyJobFields)
   const [errors, setErrors] = useState<JobErrors>({})
   const change = (part: Partial<JobFields>) => setFields((now) => ({ ...now, ...part }))
+  // Choosing a kind alone loses nothing worth asking about.
+  const start = emptyJobFields()
+  useTypedNotice(JSON.stringify({ ...fields, kind: start.kind }) !== JSON.stringify(start), onTyped)
 
   function submit(): boolean {
     const read = readJobFields(fields)

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createContext, useContext } from 'react'
 import type { AppData } from './savedCopy.js'
-import type { StartSave } from './useSaveLock.js'
+import type { Writer } from './useWriter.js'
 
 /** What every signed-in screen works with. */
 export interface App {
@@ -11,9 +11,9 @@ export interface App {
   /** Today for this person, as `YYYY-MM-DD`. */
   today: string
   timezone: string
-  /** The data may be out of date, or a save is still running, so nothing can be saved. */
+  /** The data may be out of date, or a save is running or not settled yet, so nothing can be saved. */
   readOnly: boolean
-  startSave: StartSave
+  writer: Writer
   /** Loads everything again. Never throws. */
   refresh: () => Promise<void>
 }

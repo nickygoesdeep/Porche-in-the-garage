@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { currentDue } from '../../../../core/src/checkin.js'
 import { formatDay } from '../../../../core/src/dates.js'
-import { saveProfile, type Profile } from '../../../../data/profile.js'
-import { finishCheckin, WriteError } from '../../../../data/writes.js'
+import { loadCheckins, saveProfile, type Profile } from '../../../../data/profile.js'
+import { finishCheckin } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { goTo } from '../../lib/useRoute.js'
 import { useSave } from '../../lib/useSave.js'
@@ -26,16 +26,11 @@ export function DayStep({ onBack }: StepProps) {
   const asIfDone = { id: '', dueDate: today, startedAt: null, finishedAt: today, finishedOn: today, unassignedAtFinish: 0 }
   const { dueDate } = currentDue(day, [asIfDone], today)
 
-  async function finish() {
-    await saveProfile(db, userId, { timezone, checkinDay: day })
-    try {
-      await finishCheckin(db, { dueDate: today, finishedOn: today, settled: null, next: null, key: 'setup' })
-    } catch (error) {
-      // The key is the same everywhere, so this means setup was already finished on another day or device.
-      if (!(error instanceof WriteError && error.code === 'key_reused')) throw error
-      console.warn('setup was already finished')
-    }
-    goTo('/')
+  const chooseDay = { set: () => saveProfile(db, userId, { timezone, checkinDay: day }) }
+  async function finish(key: string) {
+    // It may have been finished on another device since this one last loaded.
+    if ((await loadCheckins(db)).some((c) => c.finishedAt !== null)) return
+    await finishCheckin(db, { dueDate: today, finishedOn: today, settled: null, next: null, key })
   }
 
   return (
@@ -45,7 +40,7 @@ export function DayStep({ onBack }: StepProps) {
       <Form
         save={save}
         submit="Finish setup"
-        onSubmit={() => void save.run(finish)}
+        onSubmit={() => void save.run(chooseDay, finish).then((saved) => saved && goTo('/'))}
         actions={
           <button type="button" className="button text" onClick={onBack}>
             Back

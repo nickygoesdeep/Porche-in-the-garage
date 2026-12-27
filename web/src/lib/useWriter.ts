@@ -1,0 +1,146 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { settleWrite, type Outcome } from '../../../data/settle.js'
+import { WriteError } from '../../../data/writes.js'
+import { forgetUnsettled, keepUnsettled, readUnsettled } from './unsettled.js'
+
+/**
+ * One request that changes something. Most add something, and carry the key they are given so that the
+ * database can say what became of them. `set` is for one that sets a value or removes something, where
+ * doing it twice is the same as once; it has no key to ask about.
+ */
+export type Step = ((key: string) => Promise<unknown>) | { set: () => Promise<unknown> }
+
+export interface Writer {
+  /** A save is running, or one is waiting to be settled. Nothing else can be saved meanwhile. */
+  saving: boolean
+  /** Set while the outcome of a save can't be found out: `waiting` for another try, or `checking` now. */
+  unconfirmed: 'waiting' | 'checking' | null
+  /** What became of a save that couldn't be confirmed at first. Until the next save starts. */
+  settled: Outcome | null
+  /** Tries again to find out. */
+  checkAgain: () => void
+  /** Starts a save and returns how to end it, or null while another is still running. */
+  start: () => (() => void) | null
+  /** Runs the steps in order. Throws a `WriteError` unless all are saved. `onWait` runs if one can't be settled yet. */
+  write: (steps: Step[], onWait: () => void) => Promise<void>
+}
+
+const codeOf = (error: unknown) => (error instanceof WriteError ? error.code : 'failed')
+
+function record(what: string, error: unknown) {
+  console.warn(what, codeOf(error), error instanceof WriteError ? error.dbCode : 'unexpected')
+}
+
+/**
+ * Every save goes through here, one at a time across all screens, since each is worked out from figures
+ * the last one may change. Each request is sent once, under a key of its own. If no answer comes, the
+ * database is asked what happened: either it was saved, or it is cancelled and can never be saved. Until
+ * that is known nothing else can be saved, even if the app is closed and opened again.
+ */
+export function useWriter(db: SupabaseClient, userId: string, refresh: () => Promise<void>): Writer {
+  // The ref answers at once: two presses can land before the screen is drawn again.
+  const locked = useRef(false)
+  const [saving, setSaving] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState<Writer['unconfirmed']>(null)
+  const [settled, setSettled] = useState<Outcome | null>(null)
+  const wake = useRef<() => void>(() => undefined)
+  const checkAgain = useCallback(() => wake.current(), [])
+
+  const start = useCallback(() => {
+    if (locked.current) return null
+    locked.current = true
+    setSaving(true)
+    setSettled(null)
+    return () => {
+      locked.current = false
+      setSaving(false)
+    }
+  }, [])
+
+  /** Asks until there is an answer. `waited` is true if the first try got none. */
+  const settle = useCallback(
+    async (key: string, onWait: () => void): Promise<{ outcome: Outcome; waited: boolean }> => {
+      for (let waited = false; ; waited = true) {
+        try {
+          const outcome = await settleWrite(db, key)
+          forgetUnsettled(key)
+          setUnconfirmed(null)
+          if (waited) setSettled(outcome)
+          return { outcome, waited }
+        } catch (error) {
+          record('could not settle a save', error)
+        }
+        onWait()
+        const woken = new Promise<void>((resolve) => (wake.current = resolve))
+        setUnconfirmed('waiting')
+        await woken
+        setUnconfirmed('checking')
+      }
+    },
+    [db],
+  )
+
+  const write = useCallback(
+    async (steps: Step[], onWait: () => void) => {
+      for (const [i, step] of steps.entries()) {
+        if (typeof step === 'object') {
+          try {
+            await step.set()
+          } catch (error) {
+            if (codeOf(error) !== 'failed') throw error
+            record('a change got no answer', error)
+            throw new WriteError('unconfirmed')
+          }
+          continue
+        }
+        const key = crypto.randomUUID()
+        keepUnsettled(userId, key)
+        try {
+          await step(key)
+          forgetUnsettled(key)
+        } catch (error) {
+          if (codeOf(error) !== 'failed') {
+            forgetUnsettled(key)
+            throw error
+          }
+          record('a save got no answer', error)
+          const { outcome, waited } = await settle(key, onWait)
+          if (outcome === 'cancelled') throw new WriteError(i === 0 ? 'cancelled' : 'partly_saved')
+          // After a wait, the rest would be worked out from old figures.
+          if (waited && i < steps.length - 1) throw new WriteError('partly_saved')
+        }
+      }
+    },
+    [userId, settle],
+  )
+
+  // The app was closed before it knew what became of these.
+  useEffect(() => {
+    const keys = readUnsettled(userId)
+    const finish = keys.length > 0 && start()
+    if (!finish) return
+    const settleAll = async () => {
+      const outcomes: Outcome[] = []
+      for (const key of keys) outcomes.push((await settle(key, () => undefined)).outcome)
+      await refresh()
+      finish()
+      setSettled(outcomes.includes('cancelled') ? 'cancelled' : 'saved')
+    }
+    void settleAll()
+  }, [userId, start, settle, refresh])
+
+  useEffect(() => {
+    const comeBack = () => {
+      if (document.visibilityState === 'visible') checkAgain()
+    }
+    window.addEventListener('online', checkAgain)
+    document.addEventListener('visibilitychange', comeBack)
+    return () => {
+      window.removeEventListener('online', checkAgain)
+      document.removeEventListener('visibilitychange', comeBack)
+    }
+  }, [checkAgain])
+
+  return { saving, unconfirmed, settled, checkAgain, start, write }
+}

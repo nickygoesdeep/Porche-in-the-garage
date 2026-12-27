@@ -116,7 +116,7 @@ function RenameForm({ account }: { account: Account }) {
   function submit(): boolean {
     const isBlank = name.trim() === ''
     setError(isBlank ? 'Give the account a name.' : undefined)
-    if (!isBlank) void save.run(() => updateAccount(db, account.id, { name: name.trim() }))
+    if (!isBlank) void save.run({ set: () => updateAccount(db, account.id, { name: name.trim() }) })
     return !isBlank
   }
   return (
@@ -135,7 +135,7 @@ function ArchiveButton({ account }: { account: Account }) {
         className="button text"
         aria-label={`${account.archived ? 'Bring back' : 'Archive'} ${account.name}`}
         disabled={readOnly || save.busy}
-        onClick={() => void save.run(() => updateAccount(db, account.id, { archived: !account.archived }))}
+        onClick={() => void save.run({ set: () => updateAccount(db, account.id, { archived: !account.archived }) })}
       >
         {account.archived ? 'Bring back' : 'Archive'}
       </button>

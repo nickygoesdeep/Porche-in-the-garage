@@ -165,6 +165,10 @@ h1:focus {
 .warning .icon {
   margin-top: 2px;
 }
+.notices:not(:empty) {
+  display: grid;
+  gap: 10px;
+}
 .notice {
   display: flex;
   flex-wrap: wrap;

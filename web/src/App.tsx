@@ -4,9 +4,9 @@ import { AppContext, type App as AppValue } from './lib/app.js'
 import { supabase } from './lib/supabase.js'
 import { useLedger } from './lib/useLedger.js'
 import { useRoute } from './lib/useRoute.js'
-import { useSaveLock } from './lib/useSaveLock.js'
 import { useSession } from './lib/useSession.js'
 import { useToday } from './lib/useToday.js'
+import { useWriter } from './lib/useWriter.js'
 import { Accounts } from './screens/Accounts.js'
 import { Home } from './screens/Home.js'
 import { Landing } from './screens/Landing.js'
@@ -15,6 +15,7 @@ import { Settings } from './screens/Settings.js'
 import { Setup } from './screens/Setup.js'
 import { DataNotice } from './ui/DataNotice.js'
 import { Icon } from './ui/Icon.js'
+import { SaveNotice } from './ui/SaveNotice.js'
 import { Shell } from './ui/Shell.js'
 
 export const App = () => (supabase ? <WithDatabase db={supabase} /> : <Landing db={null} error={null} />)
@@ -38,15 +39,21 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   const deviceTimezone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, [])
   const timezone = (state.kind === 'ready' && state.data.profile?.timezone) || deviceTimezone
   const today = useToday(timezone, refresh)
-  const { saving, startSave } = useSaveLock()
+  const writer = useWriter(db, userId, refresh)
   const route = useRoute()
 
   if (state.kind === 'loading') return <Loading />
   if (state.kind === 'failed') return <LoadFailed onRetry={() => void refresh()} />
 
   const { data, stale } = state
-  const app: AppValue = { db, userId, data, timezone, today, readOnly: stale !== null || saving, startSave, refresh }
-  const notice = <DataNotice stale={stale} loadedAt={data.loadedAt} onRetry={() => void refresh()} />
+  const app: AppValue = { db, userId, data, timezone, today, readOnly: stale !== null || writer.saving, writer, refresh }
+  const notice = (
+    // Always present, so that a change in it is read out.
+    <div role="status" className="notices">
+      <DataNotice stale={stale} loadedAt={data.loadedAt} onRetry={() => void refresh()} />
+      <SaveNotice writer={writer} />
+    </div>
+  )
   const isSetUp = data.checkins.some((c) => c.finishedAt !== null)
   return (
     <AppContext value={app}>

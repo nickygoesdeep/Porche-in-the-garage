@@ -20,11 +20,12 @@ export function GiveJobsStep({ onNext, onBack }: StepProps) {
   const suggestions = suggest(ledger, today)
 
   const acceptAll = () =>
-    placeAll.run(async (key) => {
-      for (const { fromJobId, toJobId, amount } of suggestions) {
-        await assignMoney(db, { fromJobId, toJobId, amount, date: today, key: `${key}:${fromJobId}:${toJobId}` })
-      }
-    })
+    placeAll.run(
+      ...suggestions.map(
+        ({ fromJobId, toJobId, amount }) =>
+          (key: string) => assignMoney(db, { fromJobId, toJobId, amount, date: today, key }),
+      ),
+    )
 
   return (
     <>
@@ -47,7 +48,7 @@ export function GiveJobsStep({ onNext, onBack }: StepProps) {
           <SaveError save={placeAll} />
           {suggestions.length > 1 && (
             <button className="button outline" disabled={readOnly || placeAll.busy} onClick={() => void acceptAll()}>
-              {placeAll.canRetry ? 'Try again' : noJobYet < 0 ? 'Take it all back' : 'Place them all for me'}
+              {noJobYet < 0 ? 'Take it all back' : 'Place them all for me'}
             </button>
           )}
         </section>

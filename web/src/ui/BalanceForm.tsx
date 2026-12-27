@@ -1,11 +1,10 @@
-import { useRef, useState } from 'react'
-import { balanceCorrection } from '../../../core/src/balances.js'
+import { useState } from 'react'
 import { accountBalance } from '../../../core/src/ledger.js'
 import { formatCents } from '../../../core/src/money.js'
-import type { Account, Cents } from '../../../core/src/types.js'
+import type { Account } from '../../../core/src/types.js'
 import { enterBalance } from '../../../data/accounts.js'
 import { loadLedger } from '../../../data/loadLedger.js'
-import { addTxns, type NewTxn } from '../../../data/writes.js'
+import { correctBalance } from '../../../data/writes.js'
 import { isOwed, REVERSED_LABELS, runsReversed, signedBalance, SPENDABLE_KINDS } from '../lib/accountFields.js'
 import { useApp } from '../lib/app.js'
 import { readMoney } from '../lib/typedMoney.js'
@@ -26,44 +25,24 @@ export function BalanceForm({ account }: { account: Account }) {
   const [chosen, setReversed] = useState<boolean | null>(null)
   const reversed = chosen ?? runsReversed(kind, accountBalance(data.ledger, id))
   const [error, setError] = useState<string>()
-  const lastTry = useRef<{ balance: Cents; row: NewTxn } | null>(null)
   const isSpendable = SPENDABLE_KINDS.includes(kind)
-
-  /** Returns false when the account already holds that much. */
-  async function setBalance(balance: Cents, isRetry: boolean, key: string): Promise<boolean> {
-    // The reply to the last try may have been lost after it was saved, so the very same row goes again.
-    if (isRetry && lastTry.current?.balance === balance) {
-      await addTxns(db, [lastTry.current.row], key)
-      return true
-    }
-    lastTry.current = null
-    // What is on screen may be out of date, which would make the difference wrong.
-    const ledger = await loadLedger(db)
-    if (balance === accountBalance(ledger, id)) return false
-    if (!isSpendable) {
-      await enterBalance(db, { accountId: id, date: today, balance })
-      return true
-    }
-    const { amount: difference, debtPortion } = balanceCorrection(ledger, id, balance)
-    const text = 'Balance adjustment'
-    // Dated today, which can be the day the account starts. It counts even then: it isn't history.
-    const row = { accountId: id, date: today, amount: difference, description: text, merchant: text, confirmed: true, counted: true, debtPortion }
-    lastTry.current = { balance, row }
-    await addTxns(db, [row], key)
-    return true
-  }
 
   function submit(): boolean {
     const read = readMoney(amount)
     setError('problem' in read ? read.problem : undefined)
     if ('problem' in read) return false
     const balance = signedBalance({ kind, reversed }, read.cents)
-    const isRetry = save.canRetry
     let changed = true
+    // The database works out the difference, so it is right even if another device has changed the balance.
+    const correct = async (key: string) => {
+      changed = (await correctBalance(db, { accountId: id, balance, date: today, key })) !== 0
+    }
+    const enter = async () => {
+      changed = accountBalance(await loadLedger(db), id) !== balance
+      if (changed) await enterBalance(db, { accountId: id, date: today, balance })
+    }
     void save
-      .run(async (key) => {
-        changed = await setBalance(balance, isRetry, key)
-      })
+      .run(isSpendable ? correct : { set: enter })
       .then((saved) => {
         if (!saved) return
         if (!changed) return setError(`It's already ${formatCents(Math.abs(balance))}, so there is nothing to change.`)
