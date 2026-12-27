@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp } from '../../lib/app.js'
 import { agentName } from '../../lib/plainText.js'
 import { closeSignIn, useAgents, type OpenSignIn } from '../../lib/useAgents.js'
@@ -16,6 +16,10 @@ export function ConnectedAis() {
   const { state, reload } = useAgents()
   const panel = usePanel()
   const [said, setSaid] = useState<Said | null>(null)
+  // What was said belongs to the last change, so it goes when another begins.
+  useEffect(() => {
+    if (panel.open !== null) setSaid(null)
+  }, [panel.open])
   /** Being disconnected now, so not yet something left over. */
   const [ending, setEnding] = useState<string | null>(null)
 
