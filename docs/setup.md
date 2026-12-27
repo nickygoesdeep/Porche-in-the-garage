@@ -1,10 +1,22 @@
 # Setting it up
 
 What the owner does by hand. Nothing here happens by itself, and each step on the live project is the owner's decision.
-`example.com` addresses, `YOUR-PROJECT-REF` and `YOUR-…` keys are stand-ins: use your own, and never put a real one in this repository.
+A few parts are for whoever looks after the code, and say so.
 
-Do the steps in this order, from the top. That way there is no time at which a stranger can sign up, and nobody signs in before step 12.
-Dashboards change their wording: where a name here isn't on the screen, look for what it describes.
+For a new project, do the steps in this order, from the top. That way there is no time at which a stranger can sign up, and nobody signs in before
+step 12. For the live project, start with "What to do next" below. Dashboards change their wording: where a name here isn't on the screen, look for
+what it describes.
+
+**Stand-ins.** Put your own in place of these, and never write a real one in this repository:
+
+| Here | Yours |
+| --- | --- |
+| `YOUR-PROJECT-REF` | The letters after `/project/` in the address of your project's Supabase dashboard |
+| `YOUR-PUBLISHABLE-KEY` | In Supabase, **Settings > API Keys**. It starts with `sb_publishable_` |
+| `https://app.example.com` | The address people will visit. You choose it in step 9 |
+| `YOUR-SPARE-ADDRESS` | A second Google account of your own, for trying things out. If you have none, make one before you start |
+
+Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it in and press **Run**.
 
 ## Where the live project stands (27 December 2026)
 
@@ -12,12 +24,18 @@ Dashboards change their wording: where a name here isn't on the screen, look for
 | --- | --- |
 | 1. Sign-up closed while you set up | Past: step 3 is proven |
 | 2. Database changes | `0001` to `0010` done. **`0011` not yet** |
-| 3. Sign-up check | Done and proven. Look at the list of users once more |
-| 4. Only Google | **Next. Email is still on.** Google is off |
+| 3. Sign-up check | Done and proven |
+| 4. Only Google | **Next. Email is still on**, and the list of users has not been emptied since. Google is off |
 | 5. Who may join | The owner's address is on the list |
 | 6 to 14 | Not done. Nothing is deployed, and the OAuth server is off |
 
-Change this table when a step is done.
+What to do next, in this order:
+
+1. **Turn Email off, then empty the list of users** (step 4). This comes first: until then, someone could sign up in the owner's own name.
+2. Have `0011` applied (step 2).
+3. Go on from step 6.
+
+Change this part when a step is done.
 
 ## 1. Close sign-up while you set up
 
@@ -26,9 +44,16 @@ Only for a new project, which comes with email sign-up switched on. In Supabase,
 
 ## 2. Apply the database changes
 
-Migrations `0001` to `0011` in `supabase/migrations/`, in order, after review. `0010` makes the sign-up list, closed and empty. `0011` is
-what a connected AI's tools need, and how the app changes a job and keeps your place in a check-in. Apply it before the first deployment
-(step 9), or changing a job, marking a bill paid and keeping your place will fail.
+These are the files `0001` to `0011` in `supabase/migrations/`, in order. `0010` makes the sign-up list, closed and empty. `0011` is what a connected
+AI's tools need, and how the app changes a job and keeps your place in a check-in. It must be in before the first deployment (step 9), or changing a
+job, marking a bill paid and keeping your place will fail.
+
+- **Who:** whoever looks after the code, never on their own. So far that has been Claude, through its Supabase connector.
+- **When:** after the change has been reviewed, and you have said yes to that one change on the live project. "Apply `0011` to the live project" is enough.
+- **How:** each file whole, as one migration, unchanged. Then check that what the database stored is the same as the file, and that Supabase's security
+  advisor has nothing new to say. Not with `supabase db push`: the live project numbered the earlier ones itself, so that command would not know them
+  and would try to run them again.
+- **How you can tell:** in Supabase, look for **Database > Migrations**. The newest is `ai_tools`.
 
 ## 3. Switch on the sign-up check, and prove it
 
@@ -36,8 +61,9 @@ what a connected AI's tools need, and how the app changes a job and keeps your p
 2. Hook type: **Postgres**. Schema: `private`. Function: `before_user_created`.
 3. Enable it and save. Then **reload the page** and look again: the page can show "enabled" before anything was saved.
 4. If you did step 1, turn **Allow new users to sign up** on again, and do the next point at once. It has to stay on, or the people on your list can't join either.
-5. Prove it, while email sign-up is still on. A page that says "enabled" is not proof. A refusal is. In a terminal, with a spare address of
-   yours that is not on the list, and any long password:
+5. Prove it, while email sign-up is still on. A page that says "enabled" is not proof. A refusal is. Put your own values in the lines below in a
+   plain-text editor, paste them into a terminal (on a Mac, the app called Terminal) and press Return. The address must be a real one of yours that is not on the list. The password
+   can be any long one you make up, and you won't need it again:
 
    ```sh
    PUBLISHABLE='YOUR-PUBLISHABLE-KEY'
@@ -49,12 +75,11 @@ what a connected AI's tools need, and how the app changes a job and keeps your p
    The answer must contain `signups_closed`. `email_address_invalid` proves nothing, because Supabase turned the address down before asking
    the hook: `example.com` addresses do that. With any other answer, sign-up may be open: turn off **Allow new users to sign up** again, and
    find out why, before you go on.
-6. Look in **Authentication > Users**. Whoever joined before the hook was on is still there, and can go on signing in. Delete anyone you don't expect.
 
 From then on only an address on the list can make an account. People who already have one sign in as before.
 
 **Don't switch the hook off to let people in.** Without it, sign-up is open to everybody. The dashboard may also let any visitor run
-the function when it is switched off or changed. If that happens, switch it back on, then run:
+the function when it is switched off or changed. If that happens, switch it back on, then run this in the SQL Editor:
 
 ```sql
 revoke execute on function private.before_user_created(jsonb) from public, anon, authenticated;
@@ -70,9 +95,13 @@ linking** off too. Google itself comes in step 11. They must stay off:
 - **Phone and anonymous.** Neither has an address to look up on the list, so the day you open sign-up to everybody they would let in anyone, or any program, without limit.
 - The app has no page for any of them. If one is on, only someone going around the app would use it.
 
+**Save, reload the page and see that they are off. Then look in Authentication > Users.** Nobody has signed in with Google yet, so nobody should be there,
+**not even you**. Delete everyone, an entry with your own address included: while Email was on, anyone could have signed up in your name, and your first
+Google sign-in could then join an account that someone else made. Do this only before the first sign-in in step 12. After it, deleting your entry deletes your money records.
+
 ## 5. Say who may join
 
-In the dashboard's **SQL Editor**. Capitals and spaces around an address don't matter. It must be the address of the person's Google account.
+In the **SQL Editor**, with the person's own address in place of `sam@example.com`. Capitals and spaces around an address don't matter. It must be the address of the person's Google account.
 
 ```sql
 -- Add someone
@@ -87,7 +116,7 @@ delete from private.signup_allowlist where email = 'sam@example.com';
 
 Deleting an account doesn't take its address off this list. When someone asks for that, run the last one.
 
-To open sign-up to everybody, and to close it again:
+Not part of setting up, and a decision of its own (step 14 comes first): this opens sign-up to everybody, and closes it again.
 
 ```sql
 update private.signup_settings set signups_open = true;
@@ -101,7 +130,7 @@ account deletion is refused.
 
 1. Open the project's [JWT signing keys](https://supabase.com/dashboard/project/_/settings/jwt) page. New projects have an asymmetric key in use already: if the key **in use** is one, there is nothing to do.
 2. If it is the legacy JWT secret (`HS256`), press **Migrate JWT secret**, then **Rotate keys**. Supabase's [guide](https://supabase.com/docs/guides/auth/signing-keys) says what each does.
-3. Check: `https://YOUR-PROJECT-REF.supabase.co/auth/v1/.well-known/jwks.json` lists a key with one of those three names after `alg`.
+3. Check: open `https://YOUR-PROJECT-REF.supabase.co/auth/v1/.well-known/jwks.json` in a browser. It lists a key with one of those three names after `alg`.
 
 ## 7. What the sign-in service logs
 
@@ -116,14 +145,12 @@ database after they leave.
    delete from auth.audit_log_entries;
    ```
 
-3. After the first sign-in (step 12), check that it is still empty: `select count(*) from auth.audit_log_entries;`
-
-Supabase still keeps its own copy outside the database, which the dashboard shows. Its documentation doesn't say for how long. Ask, then fill
-that part in on the privacy page.
+Step 12 checks that it stays empty. Supabase still keeps its own copy outside the database, which the dashboard shows. Its documentation doesn't say
+for how long. Ask its support: the privacy page needs the answer in step 14.
 
 ## 8. The two keys
 
-In Supabase, **Settings > API Keys**:
+In Supabase, **Settings > API Keys**. You paste both in step 9, so keep this page open or come back to it then:
 
 - The **publishable** key starts with `sb_publishable_`. It isn't a secret: everyone who opens the site gets it, and the database's access rules decide what
   they see. The web app and the AI's tools both use it. The site can't be built with any other kind.
@@ -136,9 +163,12 @@ If the secret key may have leaked, delete it in Supabase first, then make a new 
 
 Nobody can sign in yet, so it is safe for the site to be public.
 
-1. In Vercel, make a project from this repository. `vercel.json` already says how it is built. Decide on the address people will visit, your own or
-   the one Vercel gives.
-2. In the project's **Settings > Environment Variables**, for **Production** only:
+1. **The app has to be in `main` first.** Vercel puts the `main` branch on the site, and until the app is merged that holds only documents. Whoever looks
+   after the code merges it, after you say yes. You can tell on GitHub: `main` shows the folders `web` and `api`.
+2. In Vercel, add a new project and choose this repository. `vercel.json` already says how it is built, so change nothing there. **The first build is
+   expected to stop**, saying that a `VITE_` value is wrong or missing: it has no settings yet, and nothing is on the site.
+3. Decide on the address people will visit. In the project's settings, look for **Domains**: it shows the address Vercel gives, and lets you add your own.
+4. In the project's settings, look for **Environment Variables**. Add these for **Production** only:
 
    | Name | Value |
    | --- | --- |
@@ -150,9 +180,10 @@ Nobody can sign in yet, so it is safe for the site to be public.
    | `PUBLIC_ORIGIN` | `https://app.example.com`: the address people visit, with no slash at the end. If it is another, deleting an account is refused |
    | `MCP_AUDIENCE` | Start with `authenticated`, which is what Supabase puts in a token unless told otherwise. Step 13 finds the right value |
 
-3. Deploy. If the first deployment is what tells you the address, set `PUBLIC_ORIGIN` then. **After any change here, deploy again**: a running version
-   keeps the old values.
-4. Check: the site opens at that address and shows "Continue with Google". If the build stopped, its log says which `VITE_` value is wrong, without showing it.
+5. Deploy again: under **Deployments**, open the menu of the one that stopped and look for **Redeploy**. **Do this after any change to these values**: a
+   running version keeps the old ones.
+6. Check: the site opens at that address and shows "Continue with Google". Don't press it yet. If the build stopped again, its log says which `VITE_`
+   value is wrong, without showing it.
 
 A build for a branch (a "preview") has none of these values, so it fails. That is meant: it would otherwise use the real database.
 
@@ -166,13 +197,14 @@ Before anyone signs in. In **Authentication > URL Configuration**, with your own
   - `https://app.example.com/settings/delete-account`
   - `https://app.example.com/oauth/consent**` (the address goes on with the request's number)
 
-Any other address is refused, and the person ends up at the Site URL instead. If that isn't the site itself, they can't finish signing in.
+Supabase also accepts any address on the Site URL's own site, whether or not it is listed. An address anywhere else is refused, and the person ends up at
+the Site URL instead. So if the Site URL isn't the site itself, nobody can finish signing in.
 
 ## 11. Switch on Google
 
-1. In the [Google Auth Platform](https://console.cloud.google.com/auth/overview), in a project of your own, fill in the app's name and contact address (**Branding**).
-2. **Audience:** external. While its publishing status is **Testing**, only the test users you list there are let through. Add your own address, and the
-   spare one from step 3.
+1. In the [Google Auth Platform](https://console.cloud.google.com/auth/overview), signed in with your own Google account, make a project if you have none, then fill in the app's name and contact address (**Branding**).
+2. **Audience:** external. While its publishing status is **Testing**, only the test users you list there are let through. Add your own address and the
+   spare one, which has to be a Google account.
 3. **Data Access:** only `openid`, `userinfo.email` and `userinfo.profile`.
 4. **Clients:** create one of type **Web application**.
    - Authorized JavaScript origins: `https://app.example.com`
@@ -182,11 +214,23 @@ Any other address is refused, and the person ends up at the Site URL instead. If
 
 ## 12. The first sign-in, and the check once more
 
-1. **First, with the spare Google account that is not on the list.** You should be back at the front page, reading that it isn't open to new people
-   yet, and **Authentication > Users** should not have gained anyone. If you got in, turn Google off at once and go back to step 3.
+Use a private browser window for the spare account, so that you don't mix up the two.
+
+1. **First, with the spare Google account, which must not be on the list.** You should be back at the front page, reading that it isn't open to new people
+   yet, and **Authentication > Users** should be empty. If Google itself turned you away, that proves nothing: add the address to its test users
+   (step 11) and try again.
+
+   **If you got in**, turn Google off in Supabase at once, and delete the spare account under **Authentication > Users**. Then find out why:
+   - Reload **Authentication > Hooks**. The hook must be there, on, with the values of step 3.
+   - Look at the list (step 5). The spare address must not be on it.
+   - Run `select signups_open from private.signup_settings;`. It must say `false`.
+
+   Put right what was wrong, turn Google on, and do this check again with the spare Google account, until it is refused. The proof in step 3 can't be used
+   any more: it needs Email, which stays off. If you can't find the reason, leave Google off and ask whoever looks after the code.
 2. Then sign in with your own, which is on the list.
-3. Check deleting: put the spare address on the list, sign in with it, add an account and a transaction, delete the account in Settings, and see it go from
-   **Authentication > Users**. Then take the address off the list.
+3. Check deleting: put the spare address on the list (step 5), sign in with it, add an account and a transaction, delete the account in Settings, and see it
+   go from **Authentication > Users**. Then take the address off the list.
+4. Check that the sign-in log stayed empty. `select count(*) from auth.audit_log_entries;` must say 0. If it doesn't, go back to step 7.
 
 ## 13. Let AIs connect
 
@@ -196,15 +240,47 @@ Any other address is refused, and the person ends up at the Site URL instead. If
 2. Set the **Authorization Path** to `/oauth/consent`. Supabase puts the Site URL of step 10 in front of it.
 3. Allow **dynamic client registration** there, so that Claude and ChatGPT can introduce themselves. Any app can then register, but it gets nothing until
    someone signed in says yes on the consent page. Look through the registered apps now and then.
-4. Do the connection test in `docs/decisions/001-ai-sign-in.md`, and write down what it asks for. Vercel's log says why a token was refused. If it is the
-   audience (`aud`), the log shows the one the token had: set `MCP_AUDIENCE` to the value decided there, and deploy again.
+4. Do the connection test below, first in Claude and then in ChatGPT.
 
-If a setting is missing or wrong, every call from an AI gets a "Server error", and Vercel's log says which.
+### The connection test
+
+Use the spare account, not your own: this is the first time an AI gets in.
+
+1. **Let the spare account in.** Put its address on the sign-up list again (step 5). In the Google Auth Platform, under **Audience**, see that it is still
+   among the test users. In a private browser window, open the site, sign in with it, and add an account and a transaction with invented amounts.
+2. **Add the connector**, in that same private window. The address is `https://app.example.com/api/mcp`, with your own site in front.
+   Settings on the site shows it too. It still says there that this isn't switched on, which changes in step 14.
+   - **Claude** ([its guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)): sign in at claude.ai, open the
+     connectors page (look for **Connectors** in the settings), then **Add** and **Add custom connector**. Paste the address and continue. For how to sign in,
+     choose **OAuth** with **Automatic registration (DCR)**. It needs no client ID or secret. Press **Add**, then **Connect** if it is offered. In a team or
+     company plan, only an owner can add one, in the organization's settings.
+   - **ChatGPT** ([its guide](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta)): on the web, open **Plugins**,
+     press the plus and look for **Add custom MCP server**. Give it a name and paste the address under **Connection**. For authentication, look for OAuth, with
+     no client ID or secret. Read the warning, tick that you understand, and choose **Create as a plugin**. Then install it. In older versions, look for
+     **Apps > Create** in the settings. OpenAI's guide names the Business, Enterprise and Edu plans. If yours doesn't offer it, write that down: it is a result too.
+3. **Say yes.** You are sent to the site's own page, which names the app and the address of the account. **Check that it is the spare one**, choose "Can look",
+   and allow it.
+4. **Try it.** In a new conversation, turn the connector on (Claude: the plus by the message box, then **Connectors**. ChatGPT: type `@` and choose it) and
+   ask: "Use the tool called Check the connection, and tell me the client id it gives". Then ask what the account's balance is, and compare it with the site.
+5. **Write down** what `docs/decisions/001-ai-sign-in.md` asks for, whether it worked or not.
+6. **Tidy up**, once both are tried and the developer's part below is done: remove the connector in Claude and in ChatGPT, disconnect it in the site's
+   Settings, delete the spare account there, and take its address off the list.
+
+If it doesn't work, look at the project's **Logs** in Vercel soon after, since they may not be kept for long:
+
+- **The AI is asked to sign in again and again, or says it isn't authorized** (`401`). The log has a line that starts with `token rejected`. If that line names
+  `aud`, the value after it is the one the token had, and `MCP_AUDIENCE` is a different one. Give that line to whoever looks after the code.
+  They decide the right value and write it in `docs/decisions/001-ai-sign-in.md`. Then change it in Vercel and deploy again (step 9).
+- **"Server error"** (`500`). A setting is missing or can't be used, and the log says which.
+
+**For a developer.** The rest of what `docs/decisions/001-ai-sign-in.md` asks for needs the AI's own token, which neither Claude nor ChatGPT shows. It takes a small
+OAuth test client. Nobody but the owner uses AIs with this app until it is done.
 
 ## 14. Before other people use it
 
 - Have the privacy policy and terms (`web/src/screens/Legal.tsx`) reviewed, and fill in every part in brackets: legal name, contact
   address, governing law, limits of responsibility, legal requests, minimum age, Vercel region, how long sign-in logs are kept, date, and how people hear of changes.
+- Have the developer's part of step 13 done.
 - Confirm how long backups are kept (**Database > Backups**). The policy says 7 days, which is what Supabase says for the Pro plan.
 - Connecting an AI is not live. Settings says so, in `web/src/screens/settings/HowToConnect.tsx`: change it when it is.
 - Google lets in only the listed test users until the app's publishing status is **In production**. Change that under **Audience**.
