@@ -10,7 +10,7 @@ const TIMEOUT_MS = 10_000
 
 type Answer =
   | 'wrong_origin' | 'not_allowed' | 'sign_in_again' | 'server_error'
-  /** It is certain that the account is still there. */
+  /** Supabase refused, and the account is still there. */
   | 'not_deleted'
   /** It couldn't be found out. Trying again is safe. */
   | 'unknown'
@@ -43,10 +43,14 @@ function loginOf(userId: string, ask: typeof fetch) {
       record('could not look up an account', error)
       return null
     },
-    /** Every table's rows go with the login, in the same database transaction, so it is all or nothing. */
-    async remove(): Promise<void> {
+    /** Every table's rows go with the login, in the same database transaction, so it is all or nothing. Says whether Supabase refused for certain. */
+    async remove(): Promise<'refused' | 'not_refused'> {
       const { error } = await db.auth.admin.deleteUser(userId)
-      if (error) record('account not deleted', error)
+      if (!error) return 'not_refused'
+      record('account not deleted', error)
+      // Only an answer that the request itself won't do is a refusal. After a timeout, a lost answer or a fault of theirs, it may still go through.
+      const status = error.status ?? 0
+      return status >= 400 && status < 500 && status !== 408 ? 'refused' : 'not_refused'
     },
   }
 }
@@ -66,10 +70,10 @@ async function respond(req: Request, { keys, fetch: ask = fetch }: Outside): Pro
     if (before) {
       const age = signedInAt === null ? null : Date.now() / 1000 - signedInAt
       if (age === null || age > RECENT || age < -CLOCK_SLACK) return refuse(403, 'sign_in_again')
-      await login.remove()
-      // Whatever the delete said, this is what is so.
+      const outcome = await login.remove()
+      // Whatever the delete said, someone who is gone is gone. Someone still there may be going.
       const after = await login.exists()
-      if (after !== false) return refuse(502, after ? 'not_deleted' : 'unknown')
+      if (after !== false) return refuse(502, after && outcome === 'refused' ? 'not_deleted' : 'unknown')
     }
     return Response.json({ deleted: true })
   } catch (error) {

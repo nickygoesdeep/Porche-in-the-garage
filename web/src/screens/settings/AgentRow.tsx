@@ -2,17 +2,18 @@ import { useState } from 'react'
 import { formatDay, todayIn } from '../../../../core/src/dates.js'
 import { changeAccess, disconnectAgent, type Access, type Agent } from '../../../../data/agents.js'
 import { ACCESS_NAMES, ACCESS_OPTIONS, NEVER } from '../../lib/accessWords.js'
-import { useApp } from '../../lib/app.js'
+import type { AccountTools } from '../../lib/accountTools.js'
 import type { Words as Said } from '../../lib/jobWords.js'
 import { agentName } from '../../lib/plainText.js'
 import { closeSignIn } from '../../lib/useAgents.js'
 import type { usePanel } from '../../lib/usePanel.js'
-import { useSave } from '../../lib/useSave.js'
+import { useSaveWith } from '../../lib/useSave.js'
 import { RadioField } from '../../ui/fields.js'
 import { Form } from '../../ui/Form.js'
 import { Panel } from '../../ui/Panel.js'
 
 interface Props {
+  tools: AccountTools
   agent: Agent
   panel: ReturnType<typeof usePanel<string>>
   /** It is about to be disconnected. */
@@ -21,8 +22,9 @@ interface Props {
   onDone: (said: Said | null) => Promise<void>
 }
 
-export function AgentRow({ agent, panel, onStart, onDone }: Props) {
-  const { today, timezone, readOnly } = useApp()
+export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
+  const { today, timezone } = tools
+  const readOnly = tools.isOffline || tools.writer.saving
   const name = agentName(agent.name)
   const day = (at: string) => formatDay(todayIn(timezone, new Date(at)), today)
   const change = `change-${agent.clientId}`
@@ -44,26 +46,29 @@ export function AgentRow({ agent, panel, onStart, onDone }: Props) {
       </div>
       {panel.open === change && (
         <Panel title={`What may ${name} do?`}>
-          <ChangeAccess agent={agent} name={name} onDone={onDone} />
+          <ChangeAccess tools={tools} readOnly={readOnly} agent={agent} name={name} onDone={onDone} />
         </Panel>
       )}
       {panel.open === end && (
         <Panel title={`Disconnect ${name}?`}>
-          <Disconnect agent={agent} name={name} onStart={onStart} onDone={onDone} onCancel={() => panel.show(null)} />
+          <Disconnect tools={tools} readOnly={readOnly} agent={agent} name={name} onStart={onStart} onDone={onDone} onCancel={() => panel.show(null)} />
         </Panel>
       )}
     </li>
   )
 }
 
-function ChangeAccess({ agent, name, onDone }: { agent: Agent; name: string; onDone: Props['onDone'] }) {
-  const { db } = useApp()
-  const save = useSave()
+type ChangeProps = Pick<Props, 'tools' | 'agent' | 'onDone'> & { readOnly: boolean; name: string }
+
+function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
+  const { db } = tools
+  const save = useSaveWith(tools)
   const [access, setAccess] = useState<Access>(agent.access)
   return (
     <Form
       save={save}
       submit="Save"
+      readOnly={readOnly}
       quiet
       disabled={access === agent.access}
       onSubmit={() =>
@@ -78,12 +83,12 @@ function ChangeAccess({ agent, name, onDone }: { agent: Agent; name: string; onD
   )
 }
 
-type DisconnectProps = Pick<Props, 'agent' | 'onStart' | 'onDone'> & { name: string; onCancel: () => void }
+type DisconnectProps = ChangeProps & Pick<Props, 'onStart'> & { onCancel: () => void }
 
 /** Our own table first: that is what ends its access. Then its sign-in, so that it can't come back without asking. */
-function Disconnect({ agent, name, onStart, onDone, onCancel }: DisconnectProps) {
-  const { db } = useApp()
-  const save = useSave()
+function Disconnect({ tools, readOnly, agent, name, onStart, onDone, onCancel }: DisconnectProps) {
+  const { db } = tools
+  const save = useSaveWith(tools)
   async function disconnect() {
     onStart()
     if (!(await save.run({ set: () => disconnectAgent(db, agent.clientId) }))) return onDone(null)
@@ -98,6 +103,7 @@ function Disconnect({ agent, name, onStart, onDone, onCancel }: DisconnectProps)
     <Form
       save={save}
       submit="Disconnect"
+      readOnly={readOnly}
       onSubmit={() => void disconnect()}
       actions={
         <button type="button" className="button text" onClick={onCancel}>
@@ -105,7 +111,7 @@ function Disconnect({ agent, name, onStart, onDone, onCancel }: DisconnectProps)
         </button>
       }
     >
-      <p>It loses its access at once. What it changed stays, and so does your log of it. What it has already read stays with the company that runs it.</p>
+      <p>It loses its access to your money at once. What it changed stays, and so does your log of it. What it has already read stays with the company that runs it.</p>
     </Form>
   )
 }

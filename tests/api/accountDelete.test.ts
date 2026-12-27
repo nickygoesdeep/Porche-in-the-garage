@@ -39,7 +39,7 @@ const request = (token: string | null, over: { method?: string; origin?: string 
 }
 
 /** Supabase's sign-in server, as far as deleting goes. `faults` says what becomes of the next deletes. */
-function fakeAuth(...faults: ('refused' | 'lost')[]) {
+function fakeAuth(...faults: ('refused' | 'broken' | 'late' | 'silent' | 'lost')[]) {
   const users = new Set([ME, THEM])
   const calls: string[] = []
   const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -52,7 +52,14 @@ function fakeAuth(...faults: ('refused' | 'lost')[]) {
     if (sent.method === 'GET') return users.has(id) ? Response.json({ id, email: 'sam@example.test' }) : gone()
     expect(await sent.json()).toEqual({ should_soft_delete: false })
     const fault = faults.shift()
-    if (fault === 'refused') return Response.json({ code: 500, msg: `could not delete ${id} sam@example.test` }, { status: 500 })
+    if (fault === 'refused') return Response.json({ code: 403, error_code: 'not_admin', msg: `may not delete ${id} sam@example.test` }, { status: 403 })
+    if (fault === 'broken') return Response.json({ code: 500, msg: `could not delete ${id} sam@example.test` }, { status: 500 })
+    if (fault === 'late' || fault === 'silent') {
+      // Still at it, though the answer has come or never will.
+      setTimeout(() => users.delete(id), 50)
+      if (fault === 'silent') throw new DOMException('timed out', 'TimeoutError')
+      return Response.json({ msg: 'gateway timeout' }, { status: 504 })
+    }
     if (!users.delete(id)) return gone()
     if (fault === 'lost') throw new TypeError('fetch failed')
     return Response.json({})
@@ -145,6 +152,15 @@ describe('/api/account-delete', () => {
     expect([...auth.users]).toEqual([ME, THEM])
     expect((await remove(request(token), auth)).body).toEqual({ deleted: true })
     expect([...auth.users]).toEqual([THEM])
+  })
+
+  it.each(['late', 'silent', 'broken'] as const)('claims nothing when the login is still there after a delete that was %s', async (fault) => {
+    const auth = fakeAuth(fault)
+    const token = await person()
+    const first = await remove(request(token), auth)
+    expect([first.status, first.body]).toEqual([502, { error: 'unknown' }])
+    if (fault !== 'broken') await vi.waitFor(() => expect([...auth.users]).toEqual([THEM]))
+    expect((await remove(request(token), auth)).body).toEqual({ deleted: true })
   })
 
   it('finds out for itself when the answer to the delete is lost', async () => {

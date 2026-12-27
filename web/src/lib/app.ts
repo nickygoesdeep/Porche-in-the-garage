@@ -22,8 +22,6 @@ export interface App {
   refresh: () => Promise<void>
   /** Someone has finished setup once they have finished a check-in. */
   isSetUp: boolean
-  /** The account is gone: signs out and clears this device. */
-  leaveDeleted: () => void
 }
 
 export const AppContext = createContext<App | null>(null)

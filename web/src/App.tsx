@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState, type ComponentProps } from 'react'
+import type { AccountTools } from './lib/accountTools.js'
 import { startOfActivity } from './lib/activityView.js'
 import { AppContext, type App as AppValue } from './lib/app.js'
 import { supabase } from './lib/supabase.js'
 import { useLedger } from './lib/useLedger.js'
 import { usePlaceKeeper } from './lib/usePlaceKeeper.js'
-import { goTo, jobIdIn, txnIdIn, useRoute } from './lib/useRoute.js'
+import { useOnline } from './lib/useOnline.js'
+import { goTo, jobIdIn, linkTo, txnIdIn, useRoute } from './lib/useRoute.js'
 import { forgetEverything, useSession } from './lib/useSession.js'
 import { FocusTitle, useTitleFocus } from './lib/useTitleFocus.js'
 import { useToday } from './lib/useToday.js'
@@ -23,15 +25,17 @@ import { Imports } from './screens/Imports.js'
 import { Jobs } from './screens/Jobs.js'
 import { Landing, type Deleted } from './screens/Landing.js'
 import { Rules } from './screens/Rules.js'
-import { Settings } from './screens/Settings.js'
+import { AccountOnly, Settings } from './screens/Settings.js'
 import { Setup } from './screens/Setup.js'
 import { TxnPage } from './screens/TxnPage.js'
 import { BackLink } from './ui/BackLink.js'
 import { PartMissing } from './ui/PartMissing.js'
 import { DataNotice } from './ui/DataNotice.js'
 import { Icon } from './ui/Icon.js'
+import { Problem } from './ui/Problem.js'
 import { SaveNotice } from './ui/SaveNotice.js'
 import { Shell } from './ui/Shell.js'
+import { Title } from './ui/Title.js'
 
 export const App = () => (supabase ? <WithDatabase db={supabase} /> : <Landing db={null} error={null} />)
 
@@ -55,18 +59,27 @@ const Loading = () => (
 function WithDatabase({ db }: { db: SupabaseClient }) {
   const session = useSession(db.auth)
   const [deleted, setDeleted] = useState<Deleted | null>(null)
+  /** Who tried to delete their account without hearing whether it worked. */
+  const [unsure, setUnsure] = useState<string | null>(null)
   if (session.kind === 'loading') return <Loading />
-  if (session.kind === 'signed-out') return <Landing db={db} error={session.error} deleted={deleted} />
+  if (session.kind === 'signed-out') return <Landing db={db} error={session.error} deleted={deleted} isUnsure={unsure !== null} />
   // The key throws away everything held in memory when the person changes.
-  const leaveDeleted = () => {
+  const onDeleted = () => {
     setDeleted('clearing')
     goTo('/')
     void forgetEverything(db.auth).then((ok) => setDeleted(ok ? 'cleared' : 'not_cleared'))
   }
-  return <SignedIn key={session.userId} db={db} userId={session.userId} leaveDeleted={leaveDeleted} />
+  const { userId } = session
+  return <SignedIn key={userId} db={db} userId={userId} deletion={{ isUnsure: unsure === userId, onUnsure: () => setUnsure(userId), onDeleted }} />
 }
 
-function SignedIn({ db, userId, leaveDeleted }: { db: SupabaseClient; userId: string; leaveDeleted: () => void }) {
+interface SignedInProps {
+  db: SupabaseClient
+  userId: string
+  deletion: Omit<ComponentProps<typeof DeleteAccount>, 'tools'>
+}
+
+function SignedIn({ db, userId, deletion }: SignedInProps) {
   const { state, refresh } = useLedger(db, userId)
   const deviceTimezone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, [])
   const timezone = (state.kind === 'ready' && state.data.profile?.timezone) || deviceTimezone
@@ -75,6 +88,7 @@ function SignedIn({ db, userId, leaveDeleted }: { db: SupabaseClient; userId: st
   const loaded = state.kind === 'ready' ? state.data.checkins : null
   const place = usePlaceKeeper(db, loaded, state.kind === 'ready' && state.stale === null && !writer.saving, refresh, writer)
   const route = useRoute()
+  const isOnline = useOnline()
   useTitleFocus(route)
   const jobId = jobIdIn(route)
   const txnId = txnIdIn(route)
@@ -82,24 +96,56 @@ function SignedIn({ db, userId, leaveDeleted }: { db: SupabaseClient; userId: st
   const [activity, setActivity] = useState(startOfActivity)
 
   if (state.kind === 'loading') return <Loading />
-  if (state.kind === 'failed') return <LoadFailed onRetry={() => void refresh()} />
+
+  const isDeleting = route === '/settings/delete-account'
+  const saveNotices = (
+    <>
+      <SaveNotice writer={writer} />
+      {deletion.isUnsure && !isDeleting && <DeletionUnsure />}
+    </>
+  )
+  const tools: AccountTools = { db, today, timezone, isOffline: !isOnline, writer, refresh }
+  if (state.kind === 'failed') {
+    // Nothing on these depends on the money, so there is none to load again after a save.
+    const alone: AccountTools = { ...tools, refresh: async () => undefined }
+    return (
+      <main className="page">
+        <div role="status" className="notices">
+          {saveNotices}
+        </div>
+        {isDeleting ? (
+          <DeleteAccount tools={alone} {...deletion} />
+        ) : route.startsWith('/settings') ? (
+          <AccountOnly tools={alone} problem={<LoadFailed isOnline={isOnline} onRetry={() => void refresh()} />} />
+        ) : (
+          <>
+            <Title>Something went wrong</Title>
+            <LoadFailed isOnline={isOnline} onRetry={() => void refresh()} />
+            <a {...linkTo('/settings')} className="button text start-line">
+              Export, disconnect AIs or delete your account
+            </a>
+          </>
+        )}
+      </main>
+    )
+  }
 
   const { data, stale } = state
   const isSetUp = data.checkins.some((c) => c.finishedAt !== null)
   const readOnly = stale !== null || writer.saving
-  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, refresh, isSetUp, leaveDeleted }
+  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, refresh, isSetUp }
   const notice = (
     // Always present, so that a change in it is read out.
     <div role="status" className="notices">
       <DataNotice stale={stale} loadedAt={data.loadedAt} onRetry={() => void refresh()} />
-      <SaveNotice writer={writer} />
+      {saveNotices}
     </div>
   )
   const settings = (
     <>
-      {route === '/settings' && <Settings />}
+      {route === '/settings' && <Settings tools={tools} />}
       {route === '/settings/ai-log' && <AiLog />}
-      {route === '/settings/delete-account' && <DeleteAccount />}
+      {isDeleting && <DeleteAccount tools={tools} {...deletion} />}
     </>
   )
   return (
@@ -140,17 +186,22 @@ function SignedIn({ db, userId, leaveDeleted }: { db: SupabaseClient; userId: st
   )
 }
 
-const LoadFailed = ({ onRetry }: { onRetry: () => void }) => (
-  <main className="page">
-    <h1 className="title">Something went wrong</h1>
-    <p role="alert" className="warning">
-      <Icon name="warning" />
-      <span>
-        Your money couldn't be loaded{navigator.onLine ? '' : ", because you're offline"}. Nothing has been changed or lost.
-      </span>
-    </p>
+const LoadFailed = ({ isOnline, onRetry }: { isOnline: boolean; onRetry: () => void }) => (
+  <>
+    <Problem>Your money couldn't be loaded{isOnline ? '' : ", because you're offline"}. That doesn't change or delete anything.</Problem>
     <button className="button" onClick={onRetry}>
       Try again
     </button>
-  </main>
+  </>
+)
+
+/** Follows someone who leaves the page where they tried. */
+const DeletionUnsure = () => (
+  <div className="notice">
+    <Icon name="warning" />
+    <p>We couldn't confirm that your account was deleted. What you see here may be what is left of it.</p>
+    <a {...linkTo('/settings/delete-account')} className="button outline">
+      Find out
+    </a>
+  </div>
 )

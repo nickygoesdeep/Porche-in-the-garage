@@ -1,8 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { APP_NAME } from '../../../core/src/config.js'
 import type { BlockItem } from '../lib/blockLayout.js'
 import { continueWithGoogle } from '../lib/signIn.js'
+import { usePageReturn } from '../lib/usePageReturn.js'
 import { Icon } from '../ui/Icon.js'
 import { LegalLinks } from '../ui/LegalLinks.js'
 import { MoneyMap } from '../ui/MoneyMap.js'
@@ -26,9 +27,10 @@ const THIS_DEVICE: Record<Deleted, string> = {
 }
 
 /** The public page. `db` is null on a site that has no database set up. */
-export function Landing({ db, error, deleted = null }: { db: SupabaseClient | null; error: string | null; deleted?: Deleted | null }) {
+export function Landing({ db, error, deleted = null, isUnsure = false }: { db: SupabaseClient | null; error: string | null; deleted?: Deleted | null; isUnsure?: boolean }) {
   const [failure, setFailure] = useState(error)
   const [leaving, setLeaving] = useState(false)
+  usePageReturn(useCallback(() => setLeaving(false), []))
 
   async function signIn() {
     if (!db) return
@@ -51,6 +53,12 @@ export function Landing({ db, error, deleted = null }: { db: SupabaseClient | nu
               Your account is deleted, with everything in it.
               {THIS_DEVICE[deleted]}
             </span>
+          </p>
+        )}
+        {isUnsure && !deleted && (
+          <p role="alert" className="notice words warning">
+            <Icon name="warning" />
+            <span>We couldn't confirm that your account was deleted. If you sign in again and your money is still here, it wasn't.</span>
           </p>
         )}
         <Title>Give every dollar a job</Title>

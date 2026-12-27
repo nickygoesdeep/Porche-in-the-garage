@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { WriteError } from '../../../data/writes.js'
 import { useApp } from './app.js'
 import { failedNews, savedNews } from './saveNews.js'
-import type { Step } from './useWriter.js'
+import type { Step, Writer } from './useWriter.js'
 
 export interface Save {
   busy: boolean
@@ -18,7 +18,11 @@ export interface Save {
  * A failure is always shown: by the form, or across the app if the form has gone.
  */
 export function useSave(): Save {
-  const { refresh, writer } = useApp()
+  return useSaveWith(useApp())
+}
+
+/** The same, for a screen that has to work when the money couldn't be loaded. */
+export function useSaveWith({ refresh, writer }: { refresh: () => Promise<void>; writer: Writer }): Save {
   const [status, setStatus] = useState<Pick<Save, 'busy' | 'error'>>({ busy: false, error: null })
 
   const isHere = useRef(true)

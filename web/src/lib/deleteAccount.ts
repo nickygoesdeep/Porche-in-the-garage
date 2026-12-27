@@ -2,9 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type Deletion =
   | 'deleted'
-  /** Nothing was deleted: the last sign-in is too long ago, or has ended. */
+  /** This try did nothing: the last sign-in is too long ago, or has ended. */
   | 'sign_in_again'
-  /** It is certain that it is all still there. */
+  /** This try was refused. */
   | 'not_deleted'
   /** No clear answer came. Trying again is safe, and finds out. */
   | 'unknown'
@@ -15,7 +15,7 @@ export async function deleteAccount(auth: SupabaseClient['auth']): Promise<Delet
     const { data, error } = await auth.getSession()
     if (error) {
       console.warn('no session to delete with', error.name)
-      return 'not_deleted'
+      return 'unknown'
     }
     if (!data.session) return 'sign_in_again'
     const response = await fetch('/api/account-delete', { method: 'POST', headers: { authorization: `Bearer ${data.session.access_token}` } })
@@ -29,3 +29,6 @@ export async function deleteAccount(auth: SupabaseClient['auth']): Promise<Delet
     return 'unknown'
   }
 }
+
+/** What to say after this try. An earlier one that never got an answer may still go through, so a refusal now doesn't settle it. */
+export const afterEarlier = (earlier: 'unknown' | null, now: Exclude<Deletion, 'deleted'>) => (earlier && now === 'not_deleted' ? earlier : now)

@@ -9,7 +9,7 @@ import type { Caller } from '../db/harness.js'
 import { APP_NAME as APP } from '../../core/src/config.js'
 import { faults } from './faults.js'
 import { SERVICE_KEY, type FakeClient } from './fakeBackend.js'
-import { CLIENT_URL, expect, heading, signIn, test } from './fixtures.js'
+import { CLIENT_URL, expect, heading, signIn, test, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
 /** Reading is tried again by supabase-js itself, three more times, waiting longer each time. */
@@ -248,7 +248,7 @@ test.describe('the export', () => {
     expect(Object.keys(data)).toEqual(Object.keys(EXPORTED))
     expect(data.transactions).toHaveLength(2_500)
     expect(about.contents.transactions.rows).toBe(2_500)
-    await expect(page.getByText('Your file is complete')).toBeVisible()
+    await expect(page.getByText('Your file is ready')).toBeVisible()
     const csv = await save(page, 'Download transactions')
     expect(csv.name).toMatch(/\.csv$/)
     expect(csv.text.trimEnd().split('\r\n')).toHaveLength(2_501)
@@ -325,7 +325,7 @@ test.describe('deleting the account', () => {
     await open(page, '/settings/delete-account')
     await type(page)
     await press(page)
-    await expect(page.getByRole('alert')).toContainText('Nothing was deleted')
+    await expect(page.getByRole('alert')).toContainText('sign in with Google again')
     expect(await rowsOf(backend, person)).toBeGreaterThan(1)
     backend.signedInAgo(0)
     await button(page, 'Sign in with Google again').click()
@@ -351,6 +351,42 @@ test.describe('deleting the account', () => {
     await expect(page.getByText('Your account is deleted')).toBeVisible()
   })
 
+  test('keeps saying it is not known, when what is on screen changes meanwhile', async ({ page, backend, person, network }) => {
+    await world({ backend, person })
+    await open(page, '/settings/delete-account')
+    network.fail('POST', '/api/account-delete', 'lost')
+    await type(page)
+    await press(page)
+    await expect(page.getByRole('alert')).toContainText("couldn't confirm")
+    // Everything loads again, and there is nothing.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
+    await expect(page.getByRole('alert')).toContainText("couldn't confirm")
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
+    await expect(page.getByText("We couldn't confirm that your account was deleted.")).toBeVisible()
+    await page.getByRole('link', { name: 'Find out' }).click()
+    await type(page)
+    await press(page)
+    await expect(page.getByText('Your account is deleted')).toBeVisible()
+  })
+
+  test('says it is still there only when no try can be under way', async ({ page, backend, person, network }) => {
+    await world({ backend, person })
+    await open(page, '/settings/delete-account')
+    await page.route('**/api/account-delete', (route) => route.fulfill({ status: 502, json: { error: 'not_deleted' } }))
+    await type(page)
+    await press(page)
+    await expect(page.getByRole('alert')).toContainText('was not deleted')
+    await page.unroute('**/api/account-delete')
+    network.fail('POST', '/api/account-delete')
+    await press(page)
+    await expect(page.getByRole('alert')).toContainText("couldn't confirm")
+    await page.route('**/api/account-delete', (route) => route.fulfill({ status: 502, json: { error: 'not_deleted' } }))
+    await press(page)
+    await expect(button(page, 'Delete my account for good')).toBeEnabled()
+    await expect(page.getByRole('alert')).toContainText("couldn't confirm")
+  })
+
   test('can be reached by someone who never finished setting up', async ({ page, backend, person }) => {
     await signIn(page)
     await page.getByRole('link', { name: 'Settings' }).click()
@@ -362,6 +398,54 @@ test.describe('deleting the account', () => {
     await press(page)
     await expect(page.getByText('Your account is deleted')).toBeVisible()
     expect(await rowsOf(backend, person)).toBe(0)
+  })
+})
+
+test.describe('when the money cannot be loaded', () => {
+  const failing = async (where: Where & { page: Page; network: Network }) => {
+    await world(where)
+    const ai = await connected(where, 'Helper')
+    where.network.fail('GET', '/accounts', 'refused', TRIES)
+    await signIn(where.page)
+    await where.page.getByRole('link', { name: 'Export, disconnect AIs or delete your account' }).click(SLOW)
+    await expect(heading(where.page, 'Your account')).toBeFocused()
+    return ai
+  }
+
+  test('an export, disconnecting and signing out still work', async ({ page, backend, person, network }) => {
+    const { who } = await failing({ page, backend, person, network })
+    await expect(page.getByRole('alert')).toContainText("Your money couldn't be loaded")
+    await expect(page.getByText(/\$0|Every dollar|Add your accounts/)).toHaveCount(0)
+    await expect(page.getByText('Can look and make changes')).toBeVisible()
+    expect(await faults(page)).toEqual([])
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Download everything').click()])
+    expect(JSON.parse(readFileSync(await file.path(), 'utf8')).data.accounts).toHaveLength(1)
+    network.fail('PATCH', '/agent_grants')
+    await button(page, 'Disconnect Helper').click()
+    await button(page, 'Disconnect').click()
+    await expect(ais(page).getByRole('alert')).toContainText("couldn't confirm")
+    await button(page, 'Disconnect').click()
+    await expect(ais(page).getByText('Helper is disconnected.')).toBeVisible()
+    await expect(ais(page)).toContainText('No AIs are connected')
+    await expect(loadLedger(backend.db.client(who))).rejects.toMatchObject({ code: 'no_access' })
+    expect(backend.consents(person)).toEqual([])
+    await button(page, 'Sign out').click()
+    await expect(button(page, 'Continue with Google')).toBeVisible()
+  })
+
+  test('so does deleting, even with an earlier save still in doubt', async ({ page, backend, person, network }) => {
+    network.fail('POST', '/settle_write', 'refused', 20)
+    await page.addInitScript(([id, key]) => {
+      if (Object.keys(localStorage).some((k) => k.startsWith('sb-'))) localStorage.setItem(`unsettled:${key}`, id!)
+    }, [person.sub, randomUUID()])
+    await failing({ page, backend, person, network })
+    await page.reload()
+    await page.getByRole('link', { name: 'Delete your account' }).click()
+    await expect(heading(page, 'Delete your account')).toBeVisible()
+    await page.getByLabel('Type "delete" to confirm').fill('delete')
+    await button(page, 'Delete my account for good').click()
+    await expect(page.getByText('Your account is deleted')).toBeVisible()
+    expect(await backend.db.owner('select from auth.users where id = $1', [person.sub])).toEqual([])
   })
 })
 
@@ -381,6 +465,9 @@ test.describe('the consent page', () => {
     await expect(page.getByText('sam@example.test')).toBeVisible()
     await expect(page.getByText('ai.test', { exact: true })).toBeVisible()
     await expect(page.getByText(/can't move real money, finish a check-in/)).toBeVisible()
+    await expect(page.getByText(/name, picture and email address/)).toBeVisible()
+    await expect(page.getByText(/promises, rules, imports/)).toBeVisible()
+    await expect(page.getByText(/ends that access too/)).toBeVisible()
     await expect(page.getByRole('radio', { name: /^Can look/ }).first()).toBeChecked()
     expect(await faults(page)).toEqual([])
     await page.reload()
@@ -393,7 +480,10 @@ test.describe('the consent page', () => {
     expect(await access({ backend, person })).toEqual([['Helper', 'read']])
     // Gone back to, it is over, and says so.
     await page.goto(`/oauth/consent?authorization_id=${id}`)
-    await expect(page.getByRole('alert')).toContainText('no longer open')
+    await expect(page.getByRole('alert')).toContainText('already been answered')
+    await expect(page.getByText(/nothing has been/i)).toHaveCount(0)
+    await page.getByRole('link', { name: 'Open Settings' }).click()
+    await expect(row(page, 'Helper')).toContainText('Can look')
   })
 
   test('gives more when that is chosen, and nothing when turned down', async ({ page, backend, person }) => {
@@ -421,13 +511,55 @@ test.describe('the consent page', () => {
     })
   }
 
+  test('gets someone out of a yes whose answer was lost', async ({ page, backend, person, network }) => {
+    const client = app()
+    await visit(page, backend.askToConnect(client))
+    await expect(button(page, 'Let it look')).toBeVisible()
+    network.fail('POST', '/consent', 'lost')
+    await button(page, 'Let it look').click()
+    await expect(page.getByRole('alert')).toContainText('Finish disconnecting')
+    await page.goto(`/oauth/consent?authorization_id=${backend.askToConnect(client)}`)
+    await expect(page.getByText(/"Finish disconnecting"/)).toBeVisible()
+    await page.getByRole('link', { name: 'Open Settings' }).click()
+    await button(page, 'Finish disconnecting Helper').click()
+    await expect(ais(page).getByText('Helper can no longer sign in.')).toBeVisible()
+    await page.goto(`/oauth/consent?authorization_id=${backend.askToConnect(client)}`)
+    await button(page, 'Let it look').click()
+    await back(page)
+    expect(await access({ backend, person })).toEqual([['Helper', 'read']])
+  })
+
+  test('names an app on this device as one, and is not left waiting for it', async ({ page, backend, person }) => {
+    await visit(page, backend.askToConnect(app({ backTo: 'evilapp://claude.ai/cb' })))
+    await expect(page.getByText('an app on this device (evilapp:)')).toBeVisible()
+    await expect(page.getByText('claude.ai', { exact: true })).toHaveCount(0)
+    await button(page, 'Let it look').click()
+    await expect(page.getByText('You let Helper look.')).toBeVisible()
+    await expect(page.getByText('One moment...')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Go to the app' })).toHaveAttribute('href', 'evilapp://claude.ai/cb?code=1')
+    expect(await faults(page)).toEqual([])
+    expect(await access({ backend, person })).toEqual([['Helper', 'read']])
+  })
+
+  test('works again when Google is left with Back', async ({ page }) => {
+    // An answer that leaves the page where it is, still waiting.
+    await page.route('**/authorize?**', (route) => route.fulfill({ status: 204 }))
+    for (const address of [`/oauth/consent?authorization_id=${randomUUID()}`, '/']) {
+      await page.goto(address)
+      await button(page, 'Continue with Google').click()
+      await expect(button(page, 'Continue with Google')).toBeDisabled()
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+      await expect(button(page, 'Continue with Google')).toBeEnabled()
+    }
+  })
+
   test('does not send a returning app on by itself', async ({ page, backend, person }) => {
     const client = app()
     await visit(page, backend.askToConnect(client))
     await button(page, 'Let it look').click()
     await back(page)
     await page.goto(`/oauth/consent?authorization_id=${backend.askToConnect(client)}`)
-    await expect(page.getByText('An app you connected before')).toBeVisible()
+    await expect(page.getByText('An app you said yes to before')).toBeVisible()
     await expect(page.getByText('ai.test', { exact: true })).toBeVisible()
     expect(await faults(page)).toEqual([])
     await button(page, 'Continue').click()
@@ -445,7 +577,7 @@ test.describe('the consent page', () => {
     await expect(page.getByRole('alert')).toContainText("Google sign-in didn't finish")
     await expect(page.getByText('555')).toHaveCount(0)
     await button(page, 'Continue with Google').click()
-    await expect(page.getByRole('alert')).toContainText('no longer open')
+    await expect(page.getByRole('alert')).toContainText('already been answered')
   })
 
   test('copes with a hostile name', async ({ page, backend }) => {

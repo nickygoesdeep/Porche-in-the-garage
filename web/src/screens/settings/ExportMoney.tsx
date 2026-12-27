@@ -2,15 +2,14 @@ import { useState } from 'react'
 import { APP_NAME } from '../../../../core/src/config.js'
 import { exportRows } from '../../../../data/exportRows.js'
 import { LoadError } from '../../../../data/loadLedger.js'
-import { useApp } from '../../lib/app.js'
+import type { AccountTools } from '../../lib/accountTools.js'
 import { download } from '../../lib/download.js'
 import { CSV_TABLES, exportJson, transactionsCsv } from '../../lib/exportFiles.js'
 import { Icon } from '../../ui/Icon.js'
 import { Problem } from '../../ui/Problem.js'
 
 /** Files of the person's own data, put together on this device. All of it or none. */
-export function ExportMoney() {
-  const { db, stale, today } = useApp()
+export function ExportMoney({ tools: { db, isOffline, today } }: { tools: AccountTools }) {
   const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
 
   async function make(what: 'everything' | 'transactions') {
@@ -26,7 +25,7 @@ export function ExportMoney() {
     }
   }
 
-  const isOff = state === 'busy' || stale === 'offline'
+  const isOff = state === 'busy' || isOffline
   return (
     <>
       <p>Download a copy to keep. One file has everything the app stores about your money. The other has just your transactions, for a spreadsheet.</p>
@@ -39,17 +38,17 @@ export function ExportMoney() {
         </button>
       </div>
       <p className="hint">Anyone who opens these files can read them, so keep them somewhere safe.</p>
-      {stale === 'offline' && <p className="hint">You're offline, so there's nothing to download from.</p>}
+      {isOffline && <p className="hint">You're offline, so there's nothing to download from.</p>}
       <p role="status" className={state === 'done' ? 'words good' : undefined}>
         {state === 'busy' && 'Putting your file together...'}
         {state === 'done' && (
           <>
             <Icon name="check" />
-            <span>Your file is complete, and in your downloads.</span>
+            <span>Your file is ready.</span>
           </>
         )}
       </p>
-      {state === 'failed' && <Problem>Not everything could be read, so no file was made. Try again.</Problem>}
+      {state === 'failed' && <Problem>Not all of it could be read at once, so no file was made. Try again.</Problem>}
     </>
   )
 }

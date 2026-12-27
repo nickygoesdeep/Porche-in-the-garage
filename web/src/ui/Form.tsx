@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useApp } from '../lib/app.js'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { AppContext } from '../lib/app.js'
 import type { Save } from '../lib/useSave.js'
 import { Icon } from './Icon.js'
 
@@ -20,14 +20,17 @@ interface FormProps {
   quiet?: boolean | undefined
   /** There is nothing to save, or it can't be saved yet. The page says why. */
   disabled?: boolean
+  /** Only for a screen that has to work when the money couldn't be loaded. Anywhere else the app says it. */
+  readOnly?: boolean
   children: ReactNode
   /** More buttons, beside the main one. */
   actions?: ReactNode
 }
 
 /** A form that keeps what was typed when a save fails. */
-export function Form({ save, submit, onSubmit, quiet, disabled, children, actions }: FormProps) {
-  const { readOnly } = useApp()
+export function Form({ save, submit, onSubmit, quiet, disabled, readOnly, children, actions }: FormProps) {
+  const app = useContext(AppContext)
+  const isReadOnly = readOnly ?? app?.readOnly ?? true
   const form = useRef<HTMLFormElement>(null)
   const [refusals, setRefusals] = useState(0)
   useEffect(() => {
@@ -46,7 +49,7 @@ export function Form({ save, submit, onSubmit, quiet, disabled, children, action
       {children}
       <SaveError save={save} />
       <div className="actions">
-        <button className={quiet ? 'button outline' : 'button'} disabled={save.busy || readOnly || disabled}>
+        <button className={quiet ? 'button outline' : 'button'} disabled={save.busy || isReadOnly || disabled}>
           {save.busy && !save.error ? 'Saving...' : submit}
         </button>
         {actions}

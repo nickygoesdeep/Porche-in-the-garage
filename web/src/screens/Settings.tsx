@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import type { AccountTools } from '../lib/accountTools.js'
 import { useApp } from '../lib/app.js'
 import { linkTo } from '../lib/useRoute.js'
 import { CheckinDay } from '../ui/CheckinDay.js'
@@ -8,8 +10,8 @@ import { Title } from '../ui/Title.js'
 import { ConnectedAis } from './settings/ConnectedAis.js'
 import { ExportMoney } from './settings/ExportMoney.js'
 
-export function Settings() {
-  const { isSetUp } = useApp()
+export function Settings({ tools }: { tools: AccountTools }) {
+  const { data, isSetUp } = useApp()
   return (
     <>
       <Title>Settings</Title>
@@ -20,22 +22,38 @@ export function Settings() {
           <CheckinReminder />
         </section>
       )}
-      <ConnectedAis />
-      <section className="card" aria-labelledby="your-data">
-        <h2 id="your-data">Your data</h2>
-        <ExportMoney />
-      </section>
-      <section className="card" aria-labelledby="account">
-        <h2 id="account">Your account</h2>
-        <p>Signing out also deletes the copy of your money kept on this device for reading offline.</p>
-        <div className="actions">
-          <SignOutButton />
-          <a {...linkTo('/settings/delete-account')} className="button text">
-            Delete your account
-          </a>
-        </div>
-      </section>
-      <LegalLinks />
+      <ConnectedAis tools={tools} loadedAt={data.loadedAt} />
+      <DataAndAccount tools={tools} />
     </>
   )
 }
+
+/** In place of Settings when the money couldn't be loaded. Nothing here shows or guesses at any of it. */
+export const AccountOnly = ({ tools, problem }: { tools: AccountTools; problem: ReactNode }) => (
+  <>
+    <Title>Your account</Title>
+    {problem}
+    <ConnectedAis tools={tools} loadedAt={null} />
+    <DataAndAccount tools={tools} />
+  </>
+)
+
+const DataAndAccount = ({ tools }: { tools: AccountTools }) => (
+  <>
+    <section className="card" aria-labelledby="your-data">
+      <h2 id="your-data">Your data</h2>
+      <ExportMoney tools={tools} />
+    </section>
+    <section className="card" aria-labelledby="account">
+      <h2 id="account">Leaving</h2>
+      <p>Signing out also deletes the copy of your money kept on this device for reading offline.</p>
+      <div className="actions">
+        <SignOutButton db={tools.db} />
+        <a {...linkTo('/settings/delete-account')} className="button text">
+          Delete your account
+        </a>
+      </div>
+    </section>
+    <LegalLinks />
+  </>
+)

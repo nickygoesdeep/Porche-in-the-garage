@@ -21,7 +21,8 @@ const STEPS = [AccountsStep, JobsStep, GiveJobsStep, DayStep]
  * what is there, so leaving part way loses nothing and coming back repeats nothing.
  */
 export function Setup({ notice }: { notice: ReactNode }) {
-  const { ledger } = useApp().data
+  const { db, data } = useApp()
+  const { ledger } = data
   const [step, setStep] = useState(() => (ledger.jobs.length > 0 ? 2 : 0))
   useTitleFocus(step)
   const Step = STEPS[step]!
@@ -39,7 +40,7 @@ export function Setup({ notice }: { notice: ReactNode }) {
         <a {...linkTo('/settings')} className="icon-link" aria-label="Settings">
           <Icon name="settings" />
         </a>
-        <SignOutButton quiet />
+        <SignOutButton db={db} quiet />
       </div>
       {notice}
       <Step onNext={() => setStep(step + 1)} onBack={() => setStep(step - 1)} />

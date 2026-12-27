@@ -2,7 +2,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadAgents, type Agent } from '../../../data/agents.js'
 import { LoadError } from '../../../data/loadLedger.js'
-import { useApp } from './app.js'
 
 /** An app with no access here whose sign-in Supabase still keeps. */
 export interface OpenSignIn {
@@ -42,8 +41,7 @@ export async function closeSignIn(auth: SupabaseClient['auth'], clientId: string
 }
 
 /** The connected AIs, loaded again whenever everything else is. Never kept on the device. A failed load is never an empty list. */
-export function useAgents(): { state: Agents; reload: () => Promise<void> } {
-  const { db, data } = useApp()
+export function useAgents(db: SupabaseClient, loadedAt: number | null): { state: Agents; reload: () => Promise<void> } {
   const [state, setState] = useState<Agents>({ kind: 'loading' })
   const latest = useRef(0)
   const reload = useCallback(async () => {
@@ -62,6 +60,6 @@ export function useAgents(): { state: Agents; reload: () => Promise<void> } {
   useEffect(() => {
     void reload()
     return () => void latest.current++
-  }, [reload, data.loadedAt])
+  }, [reload, loadedAt])
   return { state, reload }
 }
