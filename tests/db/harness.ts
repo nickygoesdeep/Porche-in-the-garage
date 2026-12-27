@@ -14,10 +14,16 @@ const SUPABASE = `
   create role anon nologin;
   create role authenticated nologin;
   create role service_role nologin bypassrls;
+  create role authenticator nologin noinherit;
   create role supabase_auth_admin nologin;
   create role app_owner nologin bypassrls;
-  grant anon, authenticated, service_role to app_owner;
-  grant create on database postgres to app_owner;
+  grant anon, authenticated, service_role to app_owner, authenticator;
+  -- PGlite's Postgres 17 starts in template1 with an outdated cached copy of that database's row. GRANT
+  -- uses the copy and fails; a change to the row in the same transaction refreshes it first.
+  do $$ begin
+    execute format('alter database %I connection limit -1', current_database());
+    execute format('grant create on database %I to app_owner', current_database());
+  end $$;
   alter schema public owner to app_owner;
   grant usage on schema public to anon, authenticated, service_role;
 
@@ -62,10 +68,12 @@ const sqlOf =
 export interface TestDb {
   /** One API request: a transaction as this caller, or signed out when null. */
   as<T>(caller: Caller | null, run: (sql: Sql) => Promise<T>): Promise<T>
+  /** The same, but `ending` runs as a superuser after the caller's writes and before the commit. */
+  asThen<T>(caller: Caller, run: (sql: Sql) => Promise<T>, ending: string): Promise<T>
   /** The table owner, who skips row security and grants. Triggers and checks still apply. */
   owner: Sql
-  /** The role Supabase deletes users with. */
-  deleteUser(id: string): Promise<void>
+  /** Deletes a user with no token, as the role Supabase Auth uses unless another is given. */
+  deleteUser(id: string, role?: 'supabase_auth_admin' | 'app_owner'): Promise<void>
   /** The real client library, talking to this database. */
   client(caller: Caller): SupabaseClient
   person(): Promise<Caller>
@@ -75,27 +83,34 @@ export interface TestDb {
 
 export async function createDb(): Promise<TestDb> {
   const pg = new PGlite()
+  // Supabase runs 17. From 18 on, queued triggers run as a different role, which our rules depend on.
+  const [server] = (await pg.query<{ version: string }>("select current_setting('server_version_num') as version")).rows
+  if (!/^17\d{4}$/.test(server!.version)) throw new Error(`These tests must run on Postgres 17, not ${server!.version}`)
   await pg.exec(SUPABASE)
   await pg.exec('set role app_owner')
   for (const file of readdirSync(MIGRATIONS).sort()) {
     await pg.transaction((tx) => tx.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8')))
   }
 
-  const as: TestDb['as'] = (caller, run) =>
+  const request = <T>(caller: Caller | null, run: (sql: Sql) => Promise<T>, ending?: string): Promise<T> =>
     pg.transaction(async (tx) => {
       const claims = caller && { role: 'authenticated', ...caller }
       await tx.query("select set_config('request.jwt.claims', $1, true)", [claims ? JSON.stringify(claims) : ''])
       await tx.exec(`set local role ${caller ? 'authenticated' : 'anon'}`)
-      return run(sqlOf(tx))
+      const result = await run(sqlOf(tx))
+      if (ending) await tx.exec(`set local role postgres; ${ending}`)
+      return result
     }) as never
+  const as: TestDb['as'] = (caller, run) => request(caller, run)
 
   const owner = sqlOf(pg)
   return {
     as,
+    asThen: request,
     owner,
-    async deleteUser(id) {
+    async deleteUser(id, role = 'supabase_auth_admin') {
       await pg.transaction(async (tx) => {
-        await tx.exec('set local role supabase_auth_admin')
+        await tx.exec(`set local role ${role}`)
         await tx.query('delete from auth.users where id = $1', [id])
       })
     },

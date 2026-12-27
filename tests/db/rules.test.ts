@@ -389,3 +389,85 @@ describe('one writer at a time', () => {
     expect(locks[0]![0]).not.toBe(locks[1]![0])
   })
 })
+
+describe('checks at commit', () => {
+  // On Postgres 17 a queued check runs as whatever role and token are in force at COMMIT, not those that
+  // made the change. If they can't see the rows, the check must refuse, never find nothing wrong.
+  const BAD: [string, (sql: Sql, made: { txn: Row; half: Row }) => Promise<unknown>, string][] = [
+    ['splits that do not add up', (sql) => addTxn(sql, w.checking, -100, {}, [[null, -1]]), 'splits_do_not_match'],
+    ['no splits', (sql) => addTxn(sql, w.checking, -100, {}, []), 'splits_do_not_match'],
+    ['splits taken away', (sql, { txn }) => sql('delete from transaction_splits where transaction_id = $1', [txn.id]), 'splits_do_not_match'],
+    ['a new amount', (sql, { txn }) => sql('update transactions set amount = -1 where id = $1', [txn.id]), 'splits_do_not_match'],
+    ['half a transfer added', (sql) => addTxn(sql, w.checking, -100, { transfer_id: randomUUID() }), 'invalid_transfer'],
+    ['half a transfer deleted', (sql, { half }) => sql('delete from transactions where id = $1', [half.id]), 'invalid_transfer'],
+    ['an account archived with money in it', (sql) => sql('update accounts set archived = true where id = $1', [w.checking]), 'balance_not_zero'],
+    [
+      'a balance entered on an archived account',
+      (sql) => insert(sql, 'balance_snapshots', { account_id: w.fund, date: DAY, balance: 1 }),
+      'balance_not_zero',
+    ],
+  ]
+  const claims = (value: string) => `select set_config('request.jwt.claims', '${value}', true);`
+  const ENDINGS: [string, () => string, boolean][] = [
+    ['as they were', () => 'set local role authenticated', true],
+    ['the role changed back to the API’s own', () => 'set local role authenticator', false],
+    ['the role and token both gone', () => `${claims('')} set local role authenticator`, false],
+    ['the role signed out', () => 'set local role anon', false],
+    ['the token gone', () => `${claims('')} set local role authenticated`, false],
+    ['another user’s token', () => `${claims(JSON.stringify({ sub: randomUUID() }))} set local role authenticated`, false],
+    ['a token for an app never connected', () => `${claims(JSON.stringify({ ...w.me, client_id: 'x' }))} set local role authenticated`, false],
+    ['the table owner, with no token', () => `${claims('')} set local role app_owner`, true],
+  ]
+
+  it.each(ENDINGS)('refuse every bad write with %s', async (_name, ending, sees) => {
+    const made = await mine(async (sql) => {
+      await sql('update accounts set archived = true where id = $1', [w.fund])
+      return { txn: await addTxn(sql, w.checking, -100), half: (await addTransfer(sql, w.checking, w.savings, 100)).in }
+    })
+    const state = () =>
+      db.owner(
+        `select (select jsonb_agg(t order by t.id) from transactions t where user_id = $1) as txns,
+          (select jsonb_agg(s order by s.id) from transaction_splits s where user_id = $1) as splits,
+          (select jsonb_agg(a order by a.id) from accounts a where user_id = $1) as accounts,
+          (select count(*)::int from balance_snapshots where user_id = $1) as snapshots`,
+        [w.me.sub],
+      )
+    const before = await state()
+    for (const [name, write, reason] of BAD) {
+      const call = db.asThen(w.me, (sql) => write(sql, made), ending())
+      await expect(call, name).rejects.toThrow(sees ? new RegExp(reason) : /not_allowed|permission denied/)
+      expect(await state(), name).toEqual(before)
+    }
+    // A good write goes through only when the check could see that it was good.
+    const good = db.asThen(w.me, (sql) => addTxn(sql, w.checking, -100), ending())
+    if (sees) await good
+    else await refused(good, /not_allowed|permission denied/)
+  })
+
+  it('refuse what an AI wrote if its access ends before the commit', async () => {
+    for (const parts of [[[null, -1]], [[null, -100]]] as [null, Cents][][]) {
+      const ai = await db.connect(w.me, 'edit')
+      const revoke = `update agent_grants set revoked_at = now() where client_id = '${ai.client_id}'; set local role authenticated`
+      await refused(db.asThen(ai, (sql) => addTxn(sql, w.checking, -100, {}, parts), revoke), 'not_allowed')
+    }
+    expect(await mine((sql) => sql('select 1 from transactions'))).toEqual([])
+  })
+
+  it('cannot be put off past the commit by the caller', async () => {
+    await refused(
+      mine(async (sql) => {
+        await sql('set constraints all deferred')
+        await addTxn(sql, w.checking, -100, {}, [[null, -1]])
+      }),
+      'splits_do_not_match',
+    )
+  })
+
+  it('cover every queued trigger', async () => {
+    const queued = await db.owner(
+      `select tgrelid::regclass::text as on, tgfoid::regproc::text as runs from pg_trigger
+       where tgdeferrable and not tgisinternal order by 1`,
+    )
+    expect(queued.map((t) => t.on)).toEqual(['accounts', 'balance_snapshots', 'transaction_splits', 'transactions'])
+  })
+})

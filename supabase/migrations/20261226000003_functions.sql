@@ -382,13 +382,30 @@ begin
 end
 $$;
 
--- When a user is deleted, Supabase's own role fires these. It can't read our tables, and with every
--- row going there is nothing left to check, so a delete with no signed-in caller is skipped.
+-- On Postgres 17 these run with the role and token in force at COMMIT, which need not be the ones that made
+-- the change. Row security may then hide the rows, and a check that sees none would find nothing wrong. So
+-- each ends here, and refuses if the caller could not see this user's rows. It comes last because access
+-- can end at any moment but not come back: if it is there now, it was there for the check.
+create function private.require_sight(p_user uuid) returns void
+language plpgsql set search_path = '' as $$
+begin
+  if row_security_active('public.transactions')
+    and (auth.uid() is distinct from p_user or not private.can_read()) then
+    raise exception 'not_allowed';
+  end if;
+end
+$$;
+
+-- Deleting a user in Supabase Auth deletes their rows here, and on Postgres 17 these triggers then run as
+-- Auth's own role, which can't read our tables. With the user gone there is nothing left to check. Only
+-- that role and the owner can read auth.users, so no caller of the API can get past a check this way.
 create function private.check_transaction_after() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if tg_op = 'DELETE' then
-    if auth.uid() is null then return null; end if;
+    if has_table_privilege('auth.users', 'select') then
+      if not exists (select from auth.users u where u.id = old.user_id) then return null; end if;
+    end if;
   else
     perform private.check_entry(new.user_id, new.id);
     perform private.check_archived(new.user_id, new.account_id);
@@ -397,6 +414,7 @@ begin
     if old.transfer_id is not null then perform private.check_transfer(old.user_id, old.transfer_id); end if;
     perform private.check_archived(old.user_id, old.account_id);
   end if;
+  perform private.require_sight(coalesce(new.user_id, old.user_id));
   return null;
 end
 $$;
@@ -407,11 +425,14 @@ create function private.check_split_after() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if tg_op = 'DELETE' then
-    if auth.uid() is null then return null; end if;
+    if has_table_privilege('auth.users', 'select') then
+      if not exists (select from auth.users u where u.id = old.user_id) then return null; end if;
+    end if;
     perform private.check_entry(old.user_id, old.transaction_id);
   else
     perform private.check_entry(new.user_id, new.transaction_id);
   end if;
+  perform private.require_sight(coalesce(new.user_id, old.user_id));
   return null;
 end
 $$;
@@ -422,6 +443,7 @@ create function private.check_account_after() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   perform private.check_archived(new.user_id, new.id);
+  perform private.require_sight(new.user_id);
   return null;
 end
 $$;
@@ -432,11 +454,14 @@ create function private.check_snapshot_after() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if tg_op = 'DELETE' then
-    if auth.uid() is null then return null; end if;
+    if has_table_privilege('auth.users', 'select') then
+      if not exists (select from auth.users u where u.id = old.user_id) then return null; end if;
+    end if;
     perform private.check_archived(old.user_id, old.account_id);
   else
     perform private.check_archived(new.user_id, new.account_id);
   end if;
+  perform private.require_sight(coalesce(new.user_id, old.user_id));
   return null;
 end
 $$;

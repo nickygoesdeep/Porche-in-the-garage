@@ -371,8 +371,52 @@ describe('functions', () => {
   })
 })
 
+describe('ways around the rules', () => {
+  it('are closed to an edit AI', async () => {
+    const w = await seed(db)
+    const ai = await db.connect(w.me, 'edit')
+    const { id, out, in: arrived } = await db.as(w.me, (sql) => addTransfer(sql, w.checking, w.savings, 50))
+    const tries: [string, RegExp][] = [
+      ['truncate transactions cascade', /permission denied/],
+      ['alter table transactions disable trigger all', /must be owner/],
+      ['select private.log_ai_write()', /permission denied/],
+      ['delete from auth.users', /permission denied/],
+      ['select id from auth.users', /permission denied/],
+      [`select private.unlink('${out.id}')`, /not_allowed/],
+      [`insert into transaction_splits (transaction_id, amount) values ('${arrived.id}', 50)`, /invalid_transfer/],
+      [`insert into jobs (user_id, name, kind) values ('${theirs.me.sub}', 'x', 'goal')`, /row-level security/],
+      [`insert into jobs (name, kind, key) values ('x', 'goal', 'k') on conflict (user_id, key) do update set user_id = '${theirs.me.sub}'`, /permission denied/],
+      [`with t as (insert into transactions (account_id, date, amount, transfer_id) values ('${w.checking}', '${DAY}', -5, '${id}') returning id)
+        insert into transaction_splits (transaction_id, amount) select id, -5 from t`, /invalid_transfer/],
+    ]
+    for (const [text, reason] of tries) {
+      expect(await attempt(ai, text), text).toMatch(reason)
+    }
+    // The tests connect as a superuser, who may take any role, so these are asked of the API's role itself.
+    const [may] = await db.owner(
+      `select pg_has_role('authenticated', 'app_owner', 'member') as "own", pg_has_role('authenticated', 'service_role', 'member') as "serve",
+         has_parameter_privilege('authenticated', 'session_replication_role', 'set') as "skip triggers"`,
+    )
+    expect(may).toEqual({ own: false, serve: false, 'skip triggers': false })
+  })
+
+  it('are closed to an app that lost its access, even for what it already did', async () => {
+    const ai = await db.connect(mine.me, 'edit')
+    const call = `select assign_money(null, '${mine.rent}', 1, '${DAY}', 'replayed')`
+    expect(await attempt(ai, call)).toHaveLength(1)
+    await db.as(mine.me, (sql) => sql('update agent_grants set revoked_at = now() where client_id = $1', [ai.client_id]))
+    expect(await attempt(ai, call)).toMatch('not_allowed')
+    expect(await attempt(reader, call)).toMatch('not_allowed')
+  })
+
+  it('show another user nothing through the helpers', async () => {
+    const [figures] = (await attempt(theirs.me, `select private.account_balance('${mine.checking}') as balance, private.job_available('${mine.rent}') as job`)) as Row[]
+    expect(figures).toEqual({ balance: null, job: null })
+  })
+})
+
 describe('deleting the user', () => {
-  it('removes every row, whatever state it is in', async () => {
+  it.each(['supabase_auth_admin', 'app_owner'] as const)('as %s removes every row, whatever state it is in', async (role) => {
     const w = await seed(db)
     await fill(w)
     await db.as(w.me, async (sql) => {
@@ -383,10 +427,17 @@ describe('deleting the user', () => {
     })
     await db.owner(`update promises set made_on = made_on - 5, made_at = made_at - interval '5 days' where user_id = $1`, [w.me.sub])
     await db.as(w.me, (sql) => sql("update promises set result = 'kept', decided_by = 'user'"))
-    await db.deleteUser(w.me.sub)
+    await db.deleteUser(w.me.sub, role)
+    expect(await db.owner('select 1 from auth.users where id = $1', [w.me.sub])).toEqual([])
     for (const table of tables) {
       expect(await db.owner(`select 1 from ${table} where user_id = $1`, [w.me.sub]), table).toEqual([])
     }
     expect(await db.as(theirs.me, (sql) => count(sql, 'accounts'))).toBeGreaterThan(0)
+  })
+
+  it('is the only delete that skips the checks: the owner is held to them too', async () => {
+    const { out, id } = await db.as(theirs.me, (sql) => addTransfer(sql, theirs.checking, theirs.savings, 100))
+    await refused(db.owner('delete from transactions where id = $1', [out.id]), 'invalid_transfer')
+    await db.owner('delete from transactions where transfer_id = $1', [id])
   })
 })
