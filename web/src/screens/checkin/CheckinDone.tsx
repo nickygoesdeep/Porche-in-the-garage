@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { reviewDateOf, reviewedIn, type Checkin } from '../../../../core/src/checkin.js'
 import { formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
-import { judgedPeriod, promiseProgress, type Promise_ } from '../../../../core/src/promises.js'
+import { judgedPeriod, promiseAfter, promiseProgress, type Promise_ } from '../../../../core/src/promises.js'
 import { useApp } from '../../lib/app.js'
 import { promiseTitle, promiseWords, settledWords } from '../../lib/promiseWords.js'
 import { longDay, useCheckinDue } from '../../lib/useCheckinDue.js'
@@ -24,7 +24,7 @@ export function CheckinDone({ checkin, isMine, notice }: { checkin: Checkin; isM
   const ended = promises.find((p) => reviewedIn(p, checkins)?.id === checkin.id)
   const open = promises.find((p) => p.result === 'open')
   const left = checkin.unassignedAtFinish ?? 0
-  const { line, more } = ended ? settledWords(ended, ledger, checkin.finishedOn!) : {}
+  const { line, more } = ended ? settledWords(ended, ledger, checkin.finishedOn!, promiseAfter(ended, promises)) : {}
   return (
     <>
       <CheckinTop notice={notice} />

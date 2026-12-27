@@ -1,6 +1,6 @@
 import { addDays, daysBetween } from './dates.js'
 import { accountBalance, carriedDebt } from './ledger.js'
-import type { Account, Cents, Ledger, Txn } from './types.js'
+import type { Account, Assignment, Cents, Ledger, Txn } from './types.js'
 
 /**
  * `targetId` is a card or loan account for `pay_debt`, a job for `save` and `limit`. `amount` is positive.
@@ -45,11 +45,12 @@ export function judgedPeriod(p: Promise_, reviewDate: string): { from: string; t
   return { from: p.madeOn, to: p.kind === 'pay_debt' ? lastPayDay(p, reviewDate) : reviewDate }
 }
 
+/** Whether a transaction came after the promise, going by when it was entered on the day itself. */
+const isSince = (p: Promise_, t: Txn): boolean =>
+  t.date > p.madeOn || (t.date === p.madeOn && Date.parse(t.createdAt) >= Date.parse(p.madeAt))
+
 /** Counted transactions between two dates, without those already entered when the promise was made. */
-function txnsSince(p: Promise_, l: Ledger, to: string): Txn[] {
-  const known = (t: Txn) => t.date === p.madeOn && Date.parse(t.createdAt) < Date.parse(p.madeAt)
-  return l.txns.filter((t) => t.counted && t.date >= p.madeOn && t.date <= to && !known(t))
-}
+const txnsSince = (p: Promise_, l: Ledger, to: string): Txn[] => l.txns.filter((t) => t.counted && t.date <= to && isSince(p, t))
 
 /** Net of refunds, but never below zero. */
 function spent(p: Promise_, l: Ledger, reviewDate: string): Cents {
@@ -66,10 +67,17 @@ const isFromDebt = (t: Txn, l: Ledger): boolean =>
       l.accounts.some((a) => a.id === other.accountId && (a.kind === 'card' || a.kind === 'loan')),
   )
 
-/** The payments into a card or loan that can count toward a promise. Refunds and money from another card or loan can't. */
-function paymentsTo(account: Account, p: Promise_, l: Ledger, reviewDate: string): Txn[] {
+/** Whether a later promise is about the same thing, so that what is done from then on counts for that one instead. */
+const isSameAim = (p: Promise_, next: Promise_ | null): next is Promise_ => next?.kind === p.kind && next.targetId === p.targetId
+
+/**
+ * The payments into a card or loan that can count toward a promise. Refunds and money from another card or loan can't.
+ * Nor can one that came after the `next` promise for the same debt: a payment counts toward one promise.
+ */
+function paymentsTo(account: Account, p: Promise_, l: Ledger, reviewDate: string, next: Promise_ | null): Txn[] {
   return txnsSince(p, l, lastPayDay(p, reviewDate)).filter(
-    (t) => t.accountId === account.id && t.transferId !== null && t.amount > 0 && !isFromDebt(t, l),
+    (t) =>
+      t.accountId === account.id && t.transferId !== null && t.amount > 0 && !isFromDebt(t, l) && !(isSameAim(p, next) && isSince(next, t)),
   )
 }
 
@@ -94,9 +102,12 @@ const movedDebtAway = (account: Account, p: Promise_, l: Ledger): boolean =>
   )
 
 /** Money assigned to the job less money moved out of it, from the moment of the promise. */
-function saved(p: Promise_, l: Ledger, reviewDate: string): Cents {
-  const since = l.assignments.filter((a) => Date.parse(a.createdAt) > Date.parse(p.madeAt) && a.date <= reviewDate)
-  const sum = (key: 'toJobId' | 'fromJobId') => total(since.filter((a) => a[key] === p.targetId).map((a) => a.amount))
+const saved = (p: Promise_, l: Ledger, reviewDate: string): Cents =>
+  putIn(p, l.assignments.filter((a) => Date.parse(a.createdAt) > Date.parse(p.madeAt) && a.date <= reviewDate))
+
+/** What these moves put into the promise's job, less what they took out. */
+function putIn(p: Promise_, moves: Assignment[]): Cents {
+  const sum = (key: 'toJobId' | 'fromJobId') => total(moves.filter((a) => a[key] === p.targetId).map((a) => a.amount))
   return sum('toJobId') - sum('fromJobId')
 }
 
@@ -109,12 +120,12 @@ type Because = 'amount' | 'cleared' | 'paid_as_told'
  * The number a promise is judged by and what keeps it (null for nothing), or null when only the user can say:
  * own words, no amount, or a target that is gone.
  */
-function judge(p: Promise_, l: Ledger, reviewDate: string): { actual: Cents; because: Because | null } | null {
+function judge(p: Promise_, l: Ledger, reviewDate: string, next: Promise_ | null = null): { actual: Cents; because: Because | null } | null {
   if (p.kind === 'own_words' || p.amount === null) return null
   if (p.kind === 'pay_debt') {
     const account = accountOf(p, l)
     if (!account) return null
-    const payments = paymentsTo(account, p, l, reviewDate)
+    const payments = paymentsTo(account, p, l, reviewDate, next)
     const actual = paidOff(account, payments)
     // Paying what the app said to pay is enough, even if new purchases then used part of it.
     const paidAsTold = p.payTold !== null && total(payments.map((t) => t.amount)) >= p.payTold
@@ -130,13 +141,14 @@ function judge(p: Promise_, l: Ledger, reviewDate: string): { actual: Cents; bec
   return { actual, because: actual <= p.amount ? 'amount' : null }
 }
 
-/** How a promise that is ready for review went, or null when only the user can say. */
+/** How a promise that is ready for review went, or null when only the user can say. Give the `next` one once there is one. */
 export function howItWent(
   p: Promise_,
   l: Ledger,
   reviewDate: string,
+  next: Promise_ | null = null,
 ): { actual: Cents; result: 'kept' | 'missed'; because: Because | null } | null {
-  const judged = judge(p, l, reviewDate)
+  const judged = judge(p, l, reviewDate, next)
   return judged && { ...judged, result: judged.because ? 'kept' : 'missed' }
 }
 
@@ -158,14 +170,29 @@ export function settlement(p: Promise_, l: Ledger, reviewDate: string, said: 'ke
   return { result: isOverruled ? 'kept' : went.result, actual: went.actual, decidedBy: isOverruled ? 'user' : 'app' }
 }
 
+/** The promise made after this one, or null. */
+export const promiseAfter = (p: Promise_, promises: Promise_[]): Promise_ | null =>
+  promises.filter((o) => Date.parse(o.madeAt) > Date.parse(p.madeAt)).toSorted((a, b) => Date.parse(a.madeAt) - Date.parse(b.madeAt))[0] ?? null
+
 /**
- * What a settled promise's number would be now, when something entered late has changed it, or null. The result stays.
- * Saving is left out: moves between jobs are never entered late.
+ * What a settled promise's number would be now, when something since has changed it, or null. The result stays. `review`
+ * is the day of the check-in that settled it and the moment that finished, and `next` is the promise made after it.
  */
-export function changedSince(p: Promise_, l: Ledger, reviewDate: string): Cents | null {
-  if (p.result === 'open' || p.actual === null || p.kind === 'save') return null
-  const now = howItWent(p, l, reviewDate)
-  return now === null || now.actual === p.actual ? null : now.actual
+export function changedSince(p: Promise_, l: Ledger, review: { on: string; at: string }, next: Promise_ | null): Cents | null {
+  if (p.result === 'open' || p.actual === null) return null
+  const went = howItWent(p, l, review.on, next)
+  if (went === null) return null
+  const now = p.kind === 'save' ? went.actual - sinceReview(p, l, review, next) : went.actual
+  return now === p.actual ? null : now
+}
+
+/**
+ * Of what moved in or out of a job, up to the review day, the part made after the check-in that isn't about last week:
+ * all of it when a new promise covers the job, and otherwise only money set aside, not money taken back out.
+ */
+function sinceReview(p: Promise_, l: Ledger, review: { on: string; at: string }, next: Promise_ | null): Cents {
+  const after = putIn(p, l.assignments.filter((a) => Date.parse(a.createdAt) > Date.parse(review.at) && a.date <= review.on))
+  return isSameAim(p, next) ? after : Math.max(0, after)
 }
 
 /**

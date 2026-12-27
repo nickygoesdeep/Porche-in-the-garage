@@ -24,7 +24,7 @@ export function endWords(p: Promise_, went: ReturnType<typeof howItWent>, said: 
   const { actual, because } = went
   const counted = `${formatCents(actual)} of ${formatCents(p.amount)}`
   if (said.decidedBy === 'user') return { line: { text: 'Kept, as you said', tone: 'good' }, more: `The app counted ${counted}.` }
-  if (because === 'cleared') return { line: { text: "Kept: it's all paid off", tone: 'good' }, more: `You paid ${formatCents(actual)}.` }
+  if (because === 'cleared') return { line: { text: "Kept: it's all paid off", tone: 'good' }, more: `${formatCents(actual)} came off the old balance.` }
   if (because === 'paid_as_told') {
     const paid = `You paid the ${formatCents(p.payTold!)} you planned`
     if (actual === 0) return { line: { text: 'Kept', tone: 'good' }, more: `${paid}; new purchases used it up.` }
@@ -46,13 +46,13 @@ export function payWords(p: Pick<Promise_, 'kind' | 'targetId' | 'amount'>, l: L
 
 /**
  * The same for one already settled: the number is the one recorded then, whatever has been entered since. Why it was
- * kept isn't recorded, so when the figures no longer show it, only the result is said.
+ * kept isn't recorded, so when the figures no longer show it, only the result is said. `next` is the promise after it.
  */
-export function settledWords(p: Promise_, l: Ledger, reviewDate: string): ReturnType<typeof endWords> {
+export function settledWords(p: Promise_, l: Ledger, reviewDate: string, next: Promise_ | null): ReturnType<typeof endWords> {
   const said = { result: p.result === 'kept' ? 'kept' : 'missed', decidedBy: p.decidedBy ?? 'app' } as const
   if (p.actual === null) return endWords(p, null, said)
   const isShort = gapOf(p, p.actual) > 0
-  const now = howItWent(p, l, reviewDate)
+  const now = howItWent(p, l, reviewDate, next)
   const because = said.result === 'missed' ? null : !isShort ? 'amount' : now?.actual === p.actual ? now.because : null
   if (said.result === 'kept' && said.decidedBy === 'app' && because === null) return endWords(p, null, said)
   return endWords(p, { actual: p.actual, result: said.result, because }, said)
