@@ -18,7 +18,7 @@ export async function addAccount(db: SupabaseClient, a: NewAccount, key: string)
   return toAccount(await insertOnce(db, 'accounts', row, key))
 }
 
-export type AccountPatch = Partial<Pick<Account, 'name' | 'archived' | 'startBalance' | 'startCarriedDebt'>>
+export type AccountPatch = Partial<Pick<Account, 'name' | 'archived' | 'apr' | 'startBalance' | 'startCarriedDebt'>>
 
 export async function updateAccount(db: SupabaseClient, id: string, patch: AccountPatch): Promise<Account> {
   const { startBalance, startCarriedDebt, ...rest } = patch
