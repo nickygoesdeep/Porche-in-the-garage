@@ -41,6 +41,12 @@ function cardOn(l: Ledger, cardId: string, date: string, without: string[] = [])
   return { owed: 0 - accountBalance(then, cardId), carried: carriedDebt(then, cardId) }
 }
 
+/** How much of a card's balance was old on that day. Zero on other accounts, and before the card counts. */
+export function carriedOn(l: Ledger, accountId: string, date: string, { without, countsOnStart }: Omit<Options, 'debtPart'> = {}): Cents {
+  const isCard = l.accounts.some((a) => a.id === accountId && a.kind === 'card')
+  return isCard && counts(l, accountId, date, countsOnStart) ? cardOn(l, accountId, date, without).carried : 0
+}
+
 /** The part of a payment or refund on a card that comes off its old balance. New charges are paid first. Zero elsewhere. */
 export function cardCreditPart(
   l: Ledger,

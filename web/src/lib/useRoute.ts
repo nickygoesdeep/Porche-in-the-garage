@@ -1,19 +1,24 @@
 import { useEffect, useState, type MouseEvent } from 'react'
 
-const ROUTES = ['/', '/give', '/check-in', '/jobs', '/activity', '/accounts', '/settings'] as const
-/** A screen's address. Each job has its own under Jobs. */
-export type Route = (typeof ROUTES)[number] | `/jobs/${string}`
+const ROUTES = [
+  '/', '/give', '/check-in', '/jobs', '/activity', '/activity/check', '/activity/import', '/activity/imports', '/activity/rules', '/accounts', '/settings',
+] as const
+/** A screen's address. Each job has its own under Jobs, and each transaction under Activity. */
+export type Route = (typeof ROUTES)[number] | `/jobs/${string}` | `/activity/${string}`
 
 const JOB = /^\/jobs\/([0-9a-f-]{36})$/
+const TXN = /^\/activity\/([0-9a-f-]{36})$/
 
 /** An address that isn't a screen shows Home. */
 const current = (): Route => {
   const { pathname } = window.location
-  return (ROUTES as readonly string[]).includes(pathname) || JOB.test(pathname) ? (pathname as Route) : '/'
+  return (ROUTES as readonly string[]).includes(pathname) || JOB.test(pathname) || TXN.test(pathname) ? (pathname as Route) : '/'
 }
 
 /** The job a route is about, or null. */
 export const jobIdIn = (route: Route): string | null => JOB.exec(route)?.[1] ?? null
+/** The transaction a route is about, or null. */
+export const txnIdIn = (route: Route): string | null => TXN.exec(route)?.[1] ?? null
 
 const MOVED = 'route-moved'
 

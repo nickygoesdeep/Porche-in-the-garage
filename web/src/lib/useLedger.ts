@@ -1,8 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { loadImports } from '../../../data/imports.js'
 import { loadLedger, LoadError } from '../../../data/loadLedger.js'
 import { loadCheckins, loadProfile } from '../../../data/profile.js'
 import { loadPromises } from '../../../data/promises.js'
+import { loadRules } from '../../../data/rules.js'
+import { loadDismissals } from '../../../data/suggestions.js'
 import { readCopy, writeCopy, type AppData } from './savedCopy.js'
 
 /** How long to wait before a reload in the background is tried again. */
@@ -16,8 +19,10 @@ export type LedgerState =
   | { kind: 'ready'; data: AppData; stale: 'offline' | 'failed' | null }
 
 async function loadAll(db: SupabaseClient): Promise<AppData> {
-  const [ledger, profile, checkins, promises] = await Promise.all([loadLedger(db), loadProfile(db), loadCheckins(db), loadPromises(db)])
-  return { ledger, profile, checkins, promises, loadedAt: Date.now() }
+  const [ledger, profile, checkins, promises, rules, imports, dismissed] = await Promise.all([
+    loadLedger(db), loadProfile(db), loadCheckins(db), loadPromises(db), loadRules(db), loadImports(db), loadDismissals(db),
+  ])
+  return { ledger, profile, checkins, promises, rules, imports, dismissed, loadedAt: Date.now() }
 }
 
 /**

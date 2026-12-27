@@ -2,7 +2,7 @@ import type { DraftTxn } from './csv.js'
 import { daysBetween } from './dates.js'
 import type { Cents, Txn } from './types.js'
 
-const TRANSFER_DAYS = 4
+export const TRANSFER_DAYS = 4
 
 /** The text on one line with single spaces. */
 export const tidyText = (text: string): string => text.trim().replace(/\s+/g, ' ')

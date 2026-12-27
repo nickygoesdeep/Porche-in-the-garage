@@ -10,3 +10,12 @@ export function useTitleFocus(place: unknown): void {
     document.querySelector('h1')?.focus({ preventScroll: true })
   }, [place])
 }
+
+/** For a screen that arrives later than its address does. Beside it, this moves focus once its title is there. */
+export function FocusTitle(): null {
+  useEffect(() => {
+    // Only if focus is still nowhere, so that it is never taken from something else.
+    if (document.activeElement === document.body) document.querySelector('h1')?.focus({ preventScroll: true })
+  }, [])
+  return null
+}
