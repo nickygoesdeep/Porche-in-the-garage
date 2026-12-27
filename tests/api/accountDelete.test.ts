@@ -227,7 +227,9 @@ describe('the service key', () => {
   it('is named in one file of the app, which nothing else uses', () => {
     const sources = [...['api', 'core', 'data', 'web'].flatMap(filesIn), 'vite.config.ts', 'vercel.json']
     const naming = (pattern: RegExp) => sources.filter((file) => pattern.test(readFileSync(join(root, file), 'latin1')))
-    expect(naming(/SERVICE_KEY|SERVICE_ROLE|SECRET_KEY|sb_secret/)).toEqual(['api/account-delete.ts'])
+    expect(naming(/SERVICE_KEY|SERVICE_ROLE|SECRET_KEY/)).toEqual(['api/account-delete.ts'])
+    // How such a key starts, only where one is refused.
+    expect(naming(/sb_secret/).toSorted()).toEqual(['api/_lib/moneyDb.ts', 'web/build/siteBuild.ts'])
     expect(naming(/account-delete\.js/)).toEqual([])
     expect(naming(/auth\.admin/)).toEqual(['api/account-delete.ts'])
   })

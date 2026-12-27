@@ -32,6 +32,7 @@ it('the page allows its own files and this database, and nothing else', { timeou
 
 it.each([
   'sb_secret_invented', 'eyJ.an-old-kind-of-key.invented', ' sb_publishable_invented', '', 'sb_publishable_x sb_secret_y', 'sb_publishable_x\nsb_secret_y',
+  'sb_publishable_xsb_secret_y',
 ])('is not built with the key %j, and its value is not printed', async (key) => {
   vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', key)
   const failure = await buildPage().then(() => null, (error: Error) => error)
