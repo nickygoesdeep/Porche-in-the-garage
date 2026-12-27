@@ -256,8 +256,10 @@ Use the spare account, not your own: this is the first time an AI gets in.
      company plan, only an owner can add one, in the organization's settings.
    - **ChatGPT** ([its guide](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta)): on the web, open **Plugins**,
      press the plus and look for **Add custom MCP server**. Give it a name and paste the address under **Connection**. For authentication, look for OAuth, with
-     no client ID or secret. Read the warning, tick that you understand, and choose **Create as a plugin**. Then install it. In older versions, look for
-     **Apps > Create** in the settings. OpenAI's guide names the Business, Enterprise and Edu plans. If yours doesn't offer it, write that down: it is a result too.
+     no client ID or secret. If it asks how to register, choose **dynamic client registration (DCR)**. Read the warning, tick that you
+     understand, and choose **Create as a plugin**. Then install it. In older versions, look for **Apps > Create** in the settings. OpenAI's guide names the
+     Business, Enterprise and Edu plans. On Business only admins and owners can add these, and Enterprise and Edu need an admin's permission. If yours
+     doesn't offer it, write that down: it is a result too.
 3. **Say yes.** You are sent to the site's own page, which names the app and the address of the account. **Check that it is the spare one**, choose "Can look",
    and allow it.
 4. **Try it.** In a new conversation, turn the connector on (Claude: the plus by the message box, then **Connectors**. ChatGPT: type `@` and choose it) and
