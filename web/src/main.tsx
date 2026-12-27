@@ -3,19 +3,28 @@ import { createRoot } from 'react-dom/client'
 import { APP_NAME } from '../../core/src/config.js'
 import { App } from './App.js'
 import { Consent } from './screens/Consent.js'
+import { ErrorBoundary } from './ui/ErrorBoundary.js'
 import './theme.css'
 
 document.title = APP_NAME
 
-createRoot(document.getElementById('root')!).render(
+const options = {
+  // Only the kind of error and which component: a message could quote someone's figures.
+  onCaughtError: (error: unknown, { componentStack }: { componentStack?: string | undefined }) =>
+    console.error('a screen broke', error instanceof Error ? error.name : 'unknown', componentStack),
+}
+
+createRoot(document.getElementById('root')!, options).render(
   <StrictMode>
-    {window.location.pathname === '/oauth/consent' ? (
-      <div className="page">
-        <Consent />
-      </div>
-    ) : (
-      <App />
-    )}
+    <ErrorBoundary>
+      {window.location.pathname === '/oauth/consent' ? (
+        <div className="page">
+          <Consent />
+        </div>
+      ) : (
+        <App />
+      )}
+    </ErrorBoundary>
   </StrictMode>,
 )
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { addAccount, updateAccount } from '../../../data/accounts.js'
 import type { Account, AccountKind } from '../../../core/src/types.js'
 import {
@@ -17,6 +17,8 @@ interface Props {
   onCancel?: () => void
   /** Another button on the page is the main one. */
   quiet?: boolean
+  /** Told whether the form holds anything not saved yet. */
+  onTyped?: (typed: boolean) => void
 }
 
 const amountLabel = (kind: AccountKind): string => {
@@ -25,13 +27,21 @@ const amountLabel = (kind: AccountKind): string => {
   return TRACKED_KINDS.includes(kind) ? 'How much is it worth?' : 'How much is in it?'
 }
 
-export function AccountForm({ account, onDone, onCancel, quiet }: Props) {
+export function AccountForm({ account, onDone, onCancel, quiet, onTyped }: Props) {
   const { db, today } = useApp()
   const save = useSave()
   const [fields, setFields] = useState<AccountFields>(() => (account ? fieldsOf(account) : emptyAccountFields()))
   const [errors, setErrors] = useState<FieldErrors>({})
   const change = (part: Partial<AccountFields>) => setFields((now) => ({ ...now, ...part }))
   const { kind } = fields
+  const start = account ? fieldsOf(account) : emptyAccountFields()
+  // Choosing a kind alone loses nothing worth asking about.
+  const typed = JSON.stringify({ ...fields, kind: start.kind }) !== JSON.stringify(start)
+  useEffect(() => {
+    onTyped?.(typed)
+    return () => onTyped?.(false)
+    // Only a change in the answer matters, not a new function to tell.
+  }, [typed])
 
   function submit(): boolean {
     const read = readAccountFields(fields)

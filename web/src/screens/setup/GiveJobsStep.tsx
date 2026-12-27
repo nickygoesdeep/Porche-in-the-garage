@@ -3,7 +3,7 @@ import { formatCents } from '../../../../core/src/money.js'
 import { suggest, type Suggestion } from '../../../../core/src/suggest.js'
 import { assignMoney } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
-import { freeMoneyTitle, moneyBlocks } from '../../lib/moneyBlocks.js'
+import { everyDollarHasAJob, freeMoneyTitle, moneyBlocks } from '../../lib/moneyBlocks.js'
 import { useSave } from '../../lib/useSave.js'
 import { SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
@@ -13,7 +13,7 @@ import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
 
 export function GiveJobsStep({ onNext, onBack }: StepProps) {
-  const { db, data, today, readOnly, refresh } = useApp()
+  const { db, data, today, readOnly } = useApp()
   const { ledger } = data
   const placeAll = useSave()
   const { noJobYet } = summary(ledger)
@@ -21,14 +21,8 @@ export function GiveJobsStep({ onNext, onBack }: StepProps) {
 
   const acceptAll = () =>
     placeAll.run(async (key) => {
-      try {
-        for (const { fromJobId, toJobId, amount } of suggestions) {
-          await assignMoney(db, { fromJobId, toJobId, amount, date: today, key: `${key}:${fromJobId}:${toJobId}` })
-        }
-      } catch (error) {
-        // Some may have been placed, and must not be offered again.
-        await refresh()
-        throw error
+      for (const { fromJobId, toJobId, amount } of suggestions) {
+        await assignMoney(db, { fromJobId, toJobId, amount, date: today, key: `${key}:${fromJobId}:${toJobId}` })
       }
     })
 
@@ -37,7 +31,8 @@ export function GiveJobsStep({ onNext, onBack }: StepProps) {
       <Title>Give every dollar a job</Title>
       <MoneyMap {...moneyBlocks(ledger)} compact />
       <p className={noJobYet < 0 ? 'standing warning' : 'standing'} aria-live="polite">
-        {noJobYet <= 0 && <Icon name={noJobYet === 0 ? 'check' : 'warning'} />}
+        {noJobYet < 0 && <Icon name="warning" />}
+        {everyDollarHasAJob(ledger) && <Icon name="check" />}
         <span>{freeMoneyTitle(ledger)}</span>
       </p>
       {suggestions.length > 0 && (

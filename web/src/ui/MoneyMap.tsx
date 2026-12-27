@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { formatCents } from '../../../core/src/money.js'
 import type { Cents } from '../../../core/src/types.js'
 import { GAP, LABEL_LINE, layoutBlocks, type BlockItem } from '../lib/blockLayout.js'
@@ -13,13 +13,13 @@ interface Props {
 
 /** Money as shapes: the bigger the amount, the bigger the block. Screen readers get the same as a list. */
 export function MoneyMap({ items, overspent = [], compact = false }: Props) {
-  const frame = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    const measure = () => setWidth(frame.current!.clientWidth)
+  // Runs whenever the frame appears: there is none while there is no money to draw.
+  const frame = useCallback((element: HTMLDivElement) => {
+    const measure = () => setWidth(element.clientWidth)
     measure()
     const watcher = new ResizeObserver(measure)
-    watcher.observe(frame.current!)
+    watcher.observe(element)
     return () => watcher.disconnect()
   }, [])
 
