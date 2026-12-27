@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { APP_NAME } from '../../../core/src/config.js'
 import type { Access } from '../../../data/agents.js'
-import { ACCESS_OPTIONS, NEVER } from '../lib/accessWords.js'
+import { ACCESS_OPTIONS, NEVER, WHO_YOU_ARE } from '../lib/accessWords.js'
 import { decideConsent, loadConsent, signInWithGoogle, type ConsentRequest, type ConsentView } from '../lib/consent.js'
+import { describeAddress } from '../lib/returnAddress.js'
 import { supabase } from '../lib/supabase.js'
+import { usePageReturn } from '../lib/usePageReturn.js'
 import { RadioField } from '../ui/fields.js'
 import { LegalLinks } from '../ui/LegalLinks.js'
 import { Problem } from '../ui/Problem.js'
@@ -34,6 +36,7 @@ export function Consent() {
               Try again
             </button>
           )}
+          <OpenSettings />
         </>
       )}
       {view.kind === 'signed-out' && <SignInFirst error={view.error} />}
@@ -47,6 +50,7 @@ export function Consent() {
 function SignInFirst({ error }: { error: string | null }) {
   const [failure, setFailure] = useState(error)
   const [leaving, setLeaving] = useState(false)
+  usePageReturn(useCallback(() => setLeaving(false), []))
   async function signIn() {
     setLeaving(true)
     setFailure(null)
@@ -57,7 +61,7 @@ function SignInFirst({ error }: { error: string | null }) {
   }
   return (
     <>
-      <p className="lead">An AI's app would like to connect to your money in {APP_NAME}. Sign in to see which one, and to choose what it may do.</p>
+      <p className="lead">Sign in to see which app is asking to connect to your money in {APP_NAME}, and to choose what it may do.</p>
       {failure && <Problem>{failure}</Problem>}
       <button className="button" disabled={leaving} onClick={() => void signIn()}>
         Continue with Google
@@ -65,6 +69,12 @@ function SignInFirst({ error }: { error: string | null }) {
     </>
   )
 }
+
+const OpenSettings = () => (
+  <p>
+    <a href="/settings">Open Settings</a>
+  </p>
+)
 
 /** The end of it, in place of the question. Focus moves here, because the buttons are gone. */
 function Outcome({ children }: { children: ReactNode }) {
@@ -77,38 +87,60 @@ function Outcome({ children }: { children: ReactNode }) {
   )
 }
 
-const Address = ({ url }: { url: string }) => (
-  <dl className="card facts">
-    <div>
-      <dt>It will send you to</dt>
-      <dd>{new URL(url).host || new URL(url).protocol}</dd>
+function Address({ url }: { url: string }) {
+  const { where, address, isLookAlike } = describeAddress(url)
+  return (
+    <div className="card">
+      <dl className="facts">
+        <div>
+          <dt>It will send you to</dt>
+          <dd>{where}</dd>
+        </div>
+        <div>
+          <dt>Address</dt>
+          <dd className="address">{address}</dd>
+        </div>
+      </dl>
+      {isLookAlike && <Problem>This name uses letters that can pass for others, so it may be made to look like a site you know.</Problem>}
     </div>
-    <div>
-      <dt>Full address</dt>
-      <dd className="address">{url.split(/[?#]/)[0]}</dd>
-    </div>
-  </dl>
-)
+  )
+}
 
 function Ask({ request }: { request: ConsentRequest }) {
   const [access, setAccess] = useState<Access>('read')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  /** Answered, and on the way to the app. An app on this device leaves this page open, and Back brings it back. */
+  const [sent, setSent] = useState<{ choice: Access | 'none'; goTo: string } | null>(null)
 
   async function decide(choice: Access | 'none') {
     setBusy(true)
     const answer = await decideConsent(supabase!, request, choice)
-    if ('goTo' in answer) window.location.assign(answer.goTo)
-    else setProblem(answer.problem)
+    if ('problem' in answer) return setProblem(answer.problem)
+    setSent({ choice, goTo: answer.goTo })
+    window.location.assign(answer.goTo)
   }
 
   if (problem !== null) {
     return (
       <Outcome>
         <Problem>{problem}</Problem>
+        <OpenSettings />
+      </Outcome>
+    )
+  }
+  if (sent) {
+    const { name } = request
+    return (
+      <Outcome>
         <p>
-          <a href="/settings">Open Settings</a>
+          {sent.choice === 'none' ? `You turned ${name} down.` : sent.choice === 'read' ? `You let ${name} look.` : `You let ${name} look and make changes.`} Settings
+          shows what it may do now.
         </p>
+        <p>
+          <a href={sent.goTo}>Go to the app</a>, if it didn't open by itself.
+        </p>
+        <OpenSettings />
       </Outcome>
     )
   }
@@ -124,7 +156,8 @@ function Ask({ request }: { request: ConsentRequest }) {
       <div className="card">
         <RadioField legend="What may it do?" options={ACCESS_OPTIONS} value={access} onChange={setAccess} />
         <p>{NEVER}</p>
-        <p className="hint">What it reads goes to the company that runs it, and is then under that company's terms. You can disconnect it at any time in Settings.</p>
+        <p>{WHO_YOU_ARE}</p>
+        <p className="hint">What it reads goes to the company that runs it, and is then under that company's terms. You can disconnect it in Settings.</p>
       </div>
       <div className="actions">
         <button className="button" disabled={busy} onClick={() => void decide(access)}>
@@ -134,6 +167,7 @@ function Ask({ request }: { request: ConsentRequest }) {
           Don't connect
         </button>
       </div>
+      <p className="hint">If this app already had access, "Don't connect" ends that access too.</p>
       <p role="status">{busy && 'One moment...'}</p>
     </>
   )
@@ -145,18 +179,20 @@ function Returning({ url }: { url: string }) {
     return (
       <Outcome>
         <p>You weren't sent on. To end an app's access for good, disconnect it in Settings.</p>
-        <p>
-          <a href="/settings">Open Settings</a>
-        </p>
+        <OpenSettings />
       </Outcome>
     )
   }
   return (
     <>
-      <p className="lead">An app you connected before wants to sign in again. Continue only if you started this yourself.</p>
+      <p className="lead">An app you said yes to before wants to sign in again. Continue only if you started this yourself.</p>
       <Address url={url} />
       <div className="card">
-        <p>What it may do stays as it is in Settings, under Connected AIs. If you disconnected it there, it still has no access.</p>
+        <p>Continuing doesn't change what it may do. Settings shows that, under Connected AIs.</p>
+        <p>
+          If the app can't see your money afterwards, look for "Finish disconnecting" beside its name in Settings and press it. Then connect it again from the app.
+        </p>
+        <OpenSettings />
       </div>
       <div className="actions">
         <button className="button" onClick={() => window.location.assign(url)}>

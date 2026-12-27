@@ -1,6 +1,7 @@
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import { connectAgent, disconnectAgent, type Access } from '../../../data/agents.js'
 import { agentName } from './plainText.js'
+import { isSafeAddress } from './returnAddress.js'
 import { continueWithGoogle, signInProblem } from './signIn.js'
 
 /** An AI's app asking to connect. */
@@ -21,24 +22,17 @@ export type ConsentView =
   | { kind: 'ask'; request: ConsentRequest }
   /** Supabase remembers an earlier yes and has let the app sign in again, without saying which app it is. */
   | { kind: 'returning'; url: string }
+  /** What is connected can't be told from any of these, so none of them says. */
   | { kind: 'error'; message: string; canRetry: boolean }
 
 const record = (what: string, error: unknown) => console.warn(what, error instanceof Error ? error.name : 'unknown')
 
-/** A page of its own, or an app on this device. Never something that would run here, or be readable on the way. */
-export function isSafeAddress(address: unknown): address is string {
-  if (typeof address !== 'string' || !URL.canParse(address)) return false
-  const { protocol, hostname } = new URL(address)
-  if (protocol === 'http:') return ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
-  return !['javascript:', 'data:', 'vbscript:', 'blob:', 'file:', 'about:', 'filesystem:'].includes(protocol)
-}
-
 const over = (message: string): ConsentView => ({ kind: 'error', message, canRetry: false })
-const UNREACHABLE: ConsentView = { kind: 'error', message: "We couldn't reach the sign-in service. Nothing has been connected.", canRetry: true }
+const UNREACHABLE: ConsentView = { kind: 'error', message: "We couldn't reach the sign-in service, so this request can't be shown.", canRetry: true }
 
 export async function loadConsent({ auth }: Pick<SupabaseClient, 'auth'>, id: string | null): Promise<ConsentView> {
   // The id is placed in an API path, so anything but a plain token is refused.
-  if (!id || !/^[\w-]{1,200}$/.test(id)) return over('This link is incomplete, so nothing has been connected. Start again from your AI app.')
+  if (!id || !/^[\w-]{1,200}$/.test(id)) return over('This link is incomplete. Start again from your AI app.')
   try {
     // A failed return from Google is reported only here; getSession() just finds no session.
     const { error: returned } = await auth.initialize()
@@ -55,10 +49,10 @@ export async function loadConsent({ auth }: Pick<SupabaseClient, 'auth'>, id: st
     if (error) {
       record('could not load a request to connect', error)
       if (isAuthRetryableFetchError(error)) return UNREACHABLE
-      return over('This request is no longer open, so nothing has been connected. Start again from your AI app.')
+      return over("This request can't be opened. It may have already been answered, or have expired. Settings shows what is connected now.")
     }
     const backTo = 'authorization_id' in data ? data.redirect_uri : data.redirect_url
-    if (!isSafeAddress(backTo)) return over("This app gave an address we can't safely send you to, so nothing has been connected.")
+    if (!isSafeAddress(backTo)) return over("This app gave an address we can't safely send you to, so we stopped here. Settings shows what is connected now.")
     if (!('authorization_id' in data)) return { kind: 'returning', url: backTo }
     return { kind: 'ask', request: { id, clientId: data.client.id, name: agentName(data.client.name), backTo, email: data.user.email } }
   } catch (error) {
@@ -88,9 +82,10 @@ async function answer(auth: SupabaseClient['auth'], id: string, isYes: boolean):
   return null
 }
 
-const NOT_CONNECTED = "Something went wrong, so it wasn't connected and has no access. Start again from your AI app."
+const NOT_CONNECTED =
+  'Something went wrong, so this app has no access to your money. If Settings has "Finish disconnecting" beside its name, press that first. Then start again from your AI app.'
 const NOT_SURE =
-  "Something went wrong, and we couldn't make sure that this app has no access. Open Settings, then Connected AIs, and disconnect it if it is there."
+  "Something went wrong, and we couldn't make sure that this app has no access to your money. Open Settings, then Connected AIs, and disconnect it if it is there."
 
 /**
  * Connects the app with this access, or with `none`, turns it down. What it may do is in our own table, which the database
@@ -107,10 +102,10 @@ export async function decideConsent(db: SupabaseClient, r: ConsentRequest, acces
     }
   }
   if (access === 'none') {
-    // It may have had access from before.
+    // It may have had access from before. Whoever says no to an app expects it to have none, and the page says so.
     const unsure = await takeBack()
     const goTo = await answer(db.auth, r.id, false)
-    return unsure ?? (goTo === null ? { problem: "It wasn't connected and has no access. You can close this page." } : { goTo })
+    return unsure ?? (goTo === null ? { problem: "It has no access to your money, but we couldn't tell the app so. You can close this page." } : { goTo })
   }
   try {
     await connectAgent(db, { clientId: r.clientId, name: r.name, access })

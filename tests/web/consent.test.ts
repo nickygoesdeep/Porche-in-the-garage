@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { AuthRetryableFetchError } from '@supabase/supabase-js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SIGNUPS_CLOSED } from '../../core/src/config.js'
-import { decideConsent, isSafeAddress, loadConsent, signInWithGoogle, type ConsentRequest } from '../../web/src/lib/consent.js'
+import { decideConsent, loadConsent, signInWithGoogle, type ConsentRequest } from '../../web/src/lib/consent.js'
+import { isSafeAddress } from '../../web/src/lib/returnAddress.js'
 import { signInProblem } from '../../web/src/lib/signIn.js'
 
 const signedIn = { data: { session: {} }, error: null }
@@ -86,9 +87,12 @@ describe('opening the consent page', () => {
 
   it('has fixed words for a request that is over, and another try for a lost connection', async () => {
     const over = await loadConsent(fake({ details: { data: null, error: { name: 'AuthApiError', message: 'secret words', code: 'x' } } }).db, 'abc123')
-    expect(over).toMatchObject({ kind: 'error', canRetry: false, message: expect.stringContaining('no longer open') })
+    expect(over).toMatchObject({ kind: 'error', canRetry: false, message: expect.stringContaining('already been answered') })
+    // It may have been answered with a yes, so nothing is said about what is connected.
+    expect(JSON.stringify(over)).not.toMatch(/nothing has been|not connected|no access/i)
     const lost = await loadConsent(fake({ details: { data: null, error: new AuthRetryableFetchError('secret words', 0) } }).db, 'abc123')
     expect(lost).toMatchObject({ kind: 'error', canRetry: true })
+    expect(JSON.stringify(lost)).not.toMatch(/nothing has been/i)
     expect(JSON.stringify([over, lost])).not.toContain('secret words')
   })
 
@@ -124,6 +128,11 @@ describe('deciding', () => {
     expect(answer).toMatchObject({ problem: expect.stringContaining('has no access') })
     expect(JSON.stringify(answer)).not.toContain('nope')
     expect(happened).toEqual(['on edit', 'approved', 'off'])
+  })
+
+  it('says how to get out of a yes that only Supabase kept', async () => {
+    const { db } = fake({ decision: () => { throw new TypeError('fetch failed') } })
+    await expect(decideConsent(db, request, 'read')).resolves.toMatchObject({ problem: expect.stringContaining('"Finish disconnecting"') })
   })
 
   it('says so when it cannot be sure that access is off', async () => {
