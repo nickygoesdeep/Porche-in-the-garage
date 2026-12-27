@@ -23,7 +23,7 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | Step | |
 | --- | --- |
 | 1. Sign-up closed while you set up | Past: step 3 is proven |
-| 2. Database changes | `0001` to `0010` done. **`0011` not yet** |
+| 2. Database changes | `0001` to `0011` done |
 | 3. Sign-up check | Done and proven |
 | 4. Only Google | **Next. Email is still on**, and the list of users has not been emptied since. Google is off |
 | 5. Who may join | The owner's address is on the list |
@@ -32,8 +32,7 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 What to do next, in this order:
 
 1. **Turn Email off, then empty the list of users** (step 4). This comes first: until then, someone could sign up in the owner's own name.
-2. Have `0011` applied (step 2).
-3. Go on from step 6.
+2. Go on from step 6.
 
 Change this part when a step is done.
 
