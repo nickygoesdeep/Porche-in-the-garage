@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { WriteError } from '../../../data/writes.js'
 import { useApp } from './app.js'
+import { failedNews, savedNews } from './saveNews.js'
 import type { Step } from './useWriter.js'
 
 export interface Save {
@@ -14,27 +15,47 @@ export interface Save {
  * One form's saves. `run` finishes once it is certain what happened and everything is loaded again, and
  * returns true when it was all saved. Nothing is ever sent again: after a failure, the next press is a new
  * save, worked out from the figures then on screen. If loading fails, the app is read-only until it works.
+ * A failure is always shown: by the form, or across the app if the form has gone.
  */
 export function useSave(): Save {
   const { refresh, writer } = useApp()
   const [status, setStatus] = useState<Pick<Save, 'busy' | 'error'>>({ busy: false, error: null })
 
+  const isHere = useRef(true)
+  /** A failure not on screen yet. The reload it ends with can take the form away before it is drawn. */
+  const unseen = useRef<WriteError | null>(null)
+  useEffect(() => {
+    if (status.error) unseen.current = null
+  }, [status])
+  const { announce } = writer
+  useEffect(() => {
+    isHere.current = true
+    return () => {
+      isHere.current = false
+      if (unseen.current) announce(failedNews(unseen.current))
+      unseen.current = null
+    }
+  }, [announce])
+
   async function run(...steps: Step[]): Promise<boolean> {
     const finish = writer.start()
     if (!finish) return false
     setStatus({ busy: true, error: null })
-    let error: string | null = null
+    let error: WriteError | null = null
+    let hasWaited = false
     try {
-      await writer.write(steps, () => setStatus({ busy: true, error: UNKNOWN }))
+      hasWaited = await writer.write(steps, () => setStatus({ busy: true, error: UNKNOWN }))
     } catch (failure) {
-      const known = failure instanceof WriteError ? failure : new WriteError('failed')
-      console.warn('not saved', known.code, known.dbCode)
-      error = known.message
+      error = failure instanceof WriteError ? failure : new WriteError('failed')
+      console.warn('not saved', error.code, error.dbCode)
     }
     // Part of it may have been saved, or it was refused because the screen is out of date.
     await refresh()
     finish()
-    setStatus({ busy: false, error })
+    if (!error && hasWaited) announce(savedNews())
+    if (error && !isHere.current) announce(failedNews(error))
+    else unseen.current = error
+    setStatus({ busy: false, error: error?.message ?? null })
     return error === null
   }
 

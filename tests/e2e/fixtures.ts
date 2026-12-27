@@ -11,6 +11,8 @@ type Failure = { method: string; path: string; how: 'refused' | 'lost' | 'late';
 export interface Network {
   /** Makes the next matching requests fail. `path` is the end of the address, such as `/accounts`. */
   fail(method: string, path: string, how?: Failure['how'], times?: number): void
+  /** Keeps the next POST to `path` waiting until the returned function says what becomes of it. */
+  hold(path: string): (how: 'dropped' | 'sent') => void
   /** Lets the `late` requests through at last, and returns how each was answered. */
   deliverLate(): Promise<{ status: number; message: string }[]>
   /** No connection at all, as the browser and the app both see it. */
@@ -46,11 +48,14 @@ export const test = base.extend<Fixtures, { backend: FakeBackend }>({
     async ({ backend, context, baseURL }, use) => {
       const failures: Failure[] = []
       const late: Request[] = []
+      const held: { path: string; released: Promise<'dropped' | 'sent'> }[] = []
       let offline = false
       const answer = async (route: Route) => {
         const sent = route.request()
         const { pathname } = new URL(sent.url())
         const failure = failures.find((f) => f.times > 0 && f.method === sent.method() && pathname.endsWith(f.path))
+        const slow = held.findIndex((h) => sent.method() === 'POST' && pathname.endsWith(h.path))
+        if (slow >= 0 && (await held.splice(slow, 1)[0]!.released) === 'dropped') return route.abort('connectionfailed')
         if (offline) return route.abort('internetdisconnected')
         if (failure) failure.times--
         if (failure?.how === 'refused') return route.abort('connectionfailed')
@@ -79,6 +84,11 @@ export const test = base.extend<Fixtures, { backend: FakeBackend }>({
       )
       await use({
         fail: (method, path, how = 'refused', times = 1) => void failures.push({ method, path, how, times }),
+        hold: (path) => {
+          let release!: (how: 'dropped' | 'sent') => void
+          held.push({ path, released: new Promise((resolve) => (release = resolve)) })
+          return (how) => release(how)
+        },
         deliverLate: async () => {
           const answers = []
           for (const request of late.splice(0)) {

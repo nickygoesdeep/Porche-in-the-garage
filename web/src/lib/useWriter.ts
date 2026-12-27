@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { settleWrite, type Outcome } from '../../../data/settle.js'
 import { WriteError } from '../../../data/writes.js'
+import { reopenedNews, type SaveNews } from './saveNews.js'
 import { forgetUnsettled, keepUnsettled, readUnsettled } from './unsettled.js'
 
 /**
@@ -16,14 +17,19 @@ export interface Writer {
   saving: boolean
   /** Set while the outcome of a save can't be found out: `waiting` for another try, or `checking` now. */
   unconfirmed: 'waiting' | 'checking' | null
-  /** What became of a save that couldn't be confirmed at first. Until the next save starts. */
-  settled: Outcome | null
+  /** What to say across the app about earlier saves. Bad news stays until dismissed, good news until the next save. */
+  news: SaveNews[]
+  announce: (item: SaveNews) => void
+  dismiss: (id: string) => void
   /** Tries again to find out. */
   checkAgain: () => void
   /** Starts a save and returns how to end it, or null while another is still running. */
   start: () => (() => void) | null
-  /** Runs the steps in order. Throws a `WriteError` unless all are saved. `onWait` runs if one can't be settled yet. */
-  write: (steps: Step[], onWait: () => void) => Promise<void>
+  /**
+   * Runs the steps in order. Throws a `WriteError` unless all are saved. `onWait` runs if one can't be
+   * settled yet, and the answer is whether that happened.
+   */
+  write: (steps: Step[], onWait: () => void) => Promise<boolean>
 }
 
 const codeOf = (error: unknown) => (error instanceof WriteError ? error.code : 'failed')
@@ -43,15 +49,17 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
   const locked = useRef(false)
   const [saving, setSaving] = useState(false)
   const [unconfirmed, setUnconfirmed] = useState<Writer['unconfirmed']>(null)
-  const [settled, setSettled] = useState<Outcome | null>(null)
+  const [news, setNews] = useState<SaveNews[]>([])
   const wake = useRef<() => void>(() => undefined)
   const checkAgain = useCallback(() => wake.current(), [])
+  const announce = useCallback((item: SaveNews) => setNews((now) => [...now, item]), [])
+  const dismiss = useCallback((id: string) => setNews((now) => now.filter((n) => n.id !== id)), [])
 
   const start = useCallback(() => {
     if (locked.current) return null
     locked.current = true
     setSaving(true)
-    setSettled(null)
+    setNews((now) => now.filter((n) => !n.isGood))
     return () => {
       locked.current = false
       setSaving(false)
@@ -66,7 +74,6 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
           const outcome = await settleWrite(db, key)
           forgetUnsettled(key)
           setUnconfirmed(null)
-          if (waited) setSettled(outcome)
           return { outcome, waited }
         } catch (error) {
           record('could not settle a save', error)
@@ -83,6 +90,7 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
 
   const write = useCallback(
     async (steps: Step[], onWait: () => void) => {
+      let hasWaited = false
       for (const [i, step] of steps.entries()) {
         if (typeof step === 'object') {
           try {
@@ -109,8 +117,10 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
           if (outcome === 'cancelled') throw new WriteError(i === 0 ? 'cancelled' : 'partly_saved')
           // After a wait, the rest would be worked out from old figures.
           if (waited && i < steps.length - 1) throw new WriteError('partly_saved')
+          hasWaited ||= waited
         }
       }
+      return hasWaited
     },
     [userId, settle],
   )
@@ -125,10 +135,10 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
       for (const key of keys) outcomes.push((await settle(key, () => undefined)).outcome)
       await refresh()
       finish()
-      setSettled(outcomes.includes('cancelled') ? 'cancelled' : 'saved')
+      announce(reopenedNews(outcomes))
     }
     void settleAll()
-  }, [userId, start, settle, refresh])
+  }, [userId, start, settle, refresh, announce])
 
   useEffect(() => {
     const comeBack = () => {
@@ -142,5 +152,5 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
     }
   }, [checkAgain])
 
-  return { saving, unconfirmed, settled, checkAgain, start, write }
+  return { saving, unconfirmed, news, announce, dismiss, checkAgain, start, write }
 }

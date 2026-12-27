@@ -361,6 +361,64 @@ test.describe('while it still cannot be found out', () => {
   })
 })
 
+test.describe('a save that fails after its form has closed', () => {
+  test('says so wherever they are, until dismissed', async ({ page, backend, person, network }) => {
+    await finishSetup(page)
+    const card = await openEveryday(page)
+    await card.getByLabel('What is the balance now?').fill('3120')
+    const release = network.hold('/rpc/correct_balance')
+    await button(page, 'Save balance').click()
+    await page.getByRole('link', { name: 'Home' }).click()
+    release('dropped')
+    await expect(page.getByRole('status')).toContainText("Your last change wasn't saved")
+    expect((await ledgerOf({ backend, person })).txns).toEqual([])
+
+    // Another save going well doesn't take it away.
+    await openEveryday(page)
+    await card.getByLabel('What is the balance now?').fill('3120')
+    await button(page, 'Save balance').click()
+    await expect(card.getByText('$3,120', { exact: true })).toBeVisible()
+    await expect(page.getByRole('status')).toContainText("Your last change wasn't saved")
+    await button(page, 'Dismiss').click()
+    await expect(page.getByRole('status')).toHaveText('')
+  })
+
+  test('gives the reason when it was refused', async ({ page, backend, person, network }) => {
+    await giveGroceries(page)
+    await page.getByLabel('From', { exact: true }).selectOption({ label: 'Groceries ($480)' })
+    const release = network.hold('/rpc/assign_money')
+    await giveAll(page, 'Dining')
+    await button(page, 'Back').click()
+    await expect(heading(page, 'Pick some jobs')).toBeVisible()
+    const groceries = (await ledgerOf({ backend, person })).jobs.find((j) => j.name === 'Groceries')!.id
+    await backend.db.as(person, (sql) => sql(`select assign_money($1, null, 48000, '${today()}', 'elsewhere')`, [groceries]))
+    release('sent')
+    await expect(page.getByRole('status')).toContainText("Your last change wasn't saved. There isn't enough money for that.")
+    await button(page, 'Dismiss').click()
+    await expect(page.getByRole('status')).toHaveText('')
+  })
+
+  test('is not said twice while the form is still there', async ({ page, network }) => {
+    await finishSetup(page)
+    const card = await openEveryday(page)
+    await card.getByLabel('What is the balance now?').fill('3120')
+    network.fail('POST', '/rpc/correct_balance', 'refused')
+    await button(page, 'Save balance').click()
+    await expect(card.getByRole('alert')).toContainText(NOT_SAVED)
+    await expect(page.getByRole('status')).toHaveText('')
+  })
+})
+
+test('opening the app with several saves to settle says when only some were saved', async ({ page, backend, person }) => {
+  await giveGroceries(page)
+  const [saved, lost] = [crypto.randomUUID(), crypto.randomUUID()]
+  const dining = (await ledgerOf({ backend, person })).jobs.find((j) => j.name === 'Dining')!.id
+  await backend.db.as(person, (sql) => sql(`select assign_money(null, $1, 100, '${today()}', $2)`, [dining, saved]))
+  await page.evaluate(([keys, id]) => keys!.forEach((k) => localStorage.setItem(`unsettled:${k}`, id)), [[saved, lost], person.sub!] as const)
+  await page.reload()
+  await expect(page.getByRole('status')).toContainText("some of your last changes weren't saved")
+})
+
 test.describe('placing everything', () => {
   const amounts = async (where: Pick<Where, 'backend' | 'person'>) =>
     (await ledgerOf(where)).assignments.map((a) => a.amount).toSorted((a, b) => a - b)
@@ -380,6 +438,8 @@ test.describe('placing everything', () => {
     await button(page, 'Place them all for me').click()
     await checkAgain(page).click()
     await expect(page.getByRole('alert')).toContainText('Only part of that was saved')
+    // The form has said it, and nothing says otherwise.
+    await expect(page.getByRole('status')).toHaveText('')
     await expect(button(page, /^Give \$/)).toHaveCount(2)
     await button(page, 'Place them all for me').click()
     await expect(page.getByText('$2,250 has no job yet')).toBeVisible()

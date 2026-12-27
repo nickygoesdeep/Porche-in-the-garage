@@ -45,7 +45,6 @@ export function GiveJobsStep({ onNext, onBack }: StepProps) {
               <SuggestionRow key={`${s.fromJobId}-${s.toJobId}`} suggestion={s} locked={placeAll.busy} />
             ))}
           </ul>
-          <SaveError save={placeAll} />
           {suggestions.length > 1 && (
             <button className="button outline" disabled={readOnly || placeAll.busy} onClick={() => void acceptAll()}>
               {noJobYet < 0 ? 'Take it all back' : 'Place them all for me'}
@@ -53,6 +52,7 @@ export function GiveJobsStep({ onNext, onBack }: StepProps) {
           )}
         </section>
       )}
+      <SaveError save={placeAll} />
       {ledger.jobs.length > 0 ? (
         <section className="card" aria-labelledby="move-money">
           <h2 id="move-money">Choose for yourself</h2>
