@@ -10,7 +10,7 @@ import { asTransfer, defaultName } from '../../lib/transferFields.js'
 import { CHOOSE_JOB } from '../../lib/txnFields.js'
 import type { Step } from '../../lib/useWriter.js'
 import { useSave } from '../../lib/useSave.js'
-import { SelectField } from '../../ui/fields.js'
+import { CheckField, SelectField } from '../../ui/fields.js'
 import { Form } from '../../ui/Form.js'
 import { JobSelect } from '../../ui/JobSelect.js'
 
@@ -21,10 +21,11 @@ export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (b
   const save = useSave()
   const [otherId, setOther] = useState('')
   const [choice, setChoice] = useState<string | null>(null)
+  const [inStart, setInStart] = useState<boolean>()
   const [tried, setTried] = useState(false)
   const isOut = txn.amount < 0
   const other = ledger.accounts.find((a) => a.id === otherId)
-  const move = other ? asTransfer(ledger, txn, otherId, choice ?? undefined) : null
+  const move = other ? asTransfer(ledger, txn, otherId, choice ?? undefined, inStart) : null
   const suggested = move?.splits[0]?.jobId ?? ''
   const job = choice ?? suggested
   const asksJob = move?.plan.jobs === 'any'
@@ -32,7 +33,7 @@ export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (b
   function submit(): boolean {
     setTried(true)
     if (!move || (asksJob && job === '')) return false
-    const { partner, outDebtPortion, inDebtPortion, splits } = move
+    const { partner, otherCounts, outDebtPortion, inDebtPortion, splits } = move
     const link = (half: Txn) => {
       const [out, back] = isOut ? [txn, half] : [half, txn]
       return saveTransfer(db, { outTxnId: out.id, inTxnId: back.id, outDebtPortion, inDebtPortion, splits, seen: [out, back] })
@@ -41,11 +42,11 @@ export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (b
     if (partner) steps.push({ set: () => link(partner) })
     else {
       const words = defaultName(ledger, isOut ? otherId : txn.accountId)
-      const row = { accountId: otherId, date: txn.date, amount: -txn.amount, description: words, merchant: words, confirmed: true, counted: true }
+      const row = { accountId: otherId, date: txn.date, amount: -txn.amount, description: words, merchant: words, confirmed: true, counted: otherCounts }
       let added: Txn | null = null
       steps.push(async (key) => {
         const [id] = await addTxns(db, [row], key)
-        if (id) added = { ...withNew(ledger, row).txns.at(-1)!, ...row, id, counted: other!.startDate <= txn.date }
+        if (id) added = { ...withNew(ledger, row).txns.at(-1)!, ...row, id }
       })
       // If its reply was lost it is there, but not under a name known here. The pair is then suggested instead.
       steps.push({ set: () => (added ? link(added) : Promise.reject(new WriteError('partly_saved'))) })
@@ -68,7 +69,7 @@ export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (b
       <SelectField
         label={isOut ? 'Which account did it go to?' : 'Which account did it come from?'}
         value={otherId}
-        onChange={(id) => (setOther(id), setChoice(null))}
+        onChange={(id) => (setOther(id), setChoice(null), setInStart(undefined))}
         error={tried && !other ? 'Choose an account.' : undefined}
       >
         <option value="">Choose an account</option>
@@ -84,6 +85,9 @@ export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (b
             ? `${other.name} has the other side already, from ${formatDay(move.partner.date, today)}. They'll be joined into one.`
             : `The other side isn't in ${other.name} yet, so ${formatCents(Math.abs(txn.amount))} ${isOut ? 'in' : 'out'} will be added there. If it's in a bank file you import later, we'll point it out so it isn't added twice.`}
         </p>
+      )}
+      {other && move?.asksIfInStart && (
+        <CheckField label={`It was already in the balance ${other.name} started with`} checked={!move.otherCounts} onChange={setInStart} />
       )}
       {move && move.inDebtPortion > 0 && <p className="hint">{formatCents(move.inDebtPortion)} of it comes off the old balance.</p>}
       {asksJob && (

@@ -1,3 +1,4 @@
+import { placeOf } from '../../../core/src/activity.js'
 import { NO_JOB } from '../../../core/src/activityList.js'
 import { daysBetween } from '../../../core/src/dates.js'
 import { TRANSFER_DAYS } from '../../../core/src/dedupe.js'
@@ -137,33 +138,41 @@ export function transferPatch(l: Ledger, seen: Halves, value: Omit<NewTransfer, 
 export interface AsTransfer {
   /** The other half, if it is there already. */
   partner: Txn | null
+  /** It isn't there, and this was the other account's first day, so its starting balance may have the money already. */
+  asksIfInStart: boolean
+  /** Whether the other half counts, or will once it is added. */
+  otherCounts: boolean
   plan: TransferPlan
   outDebtPortion: Cents
   inDebtPortion: Cents
   splits: Split[]
 }
 
-export function asTransfer(l: Ledger, row: Txn, otherId: string, choice?: string): AsTransfer {
+/** `inStart` is their answer for the other half. Until they give one, it is as for the row that is there. */
+export function asTransfer(l: Ledger, row: Txn, otherId: string, choice?: string, inStart = !row.counted): AsTransfer {
   const gap = (t: Txn) => Math.abs(daysBetween(t.date, row.date))
   const partner =
     l.txns
       .filter((t) => t.accountId === otherId && t.amount === -row.amount && t.transferId === null && !t.adjustment && gap(t) <= TRANSFER_DAYS)
       .toSorted((a, b) => gap(a) - gap(b))[0] ?? null
-  return { partner, ...planOf(l, row, otherId, partner, choice) }
+  const place = placeOf(l, { accountId: otherId, date: row.date, inStart })
+  const otherCounts = partner?.counted ?? place.counted
+  return { partner, asksIfInStart: !partner && place.isFirstDay, otherCounts, ...planOf(l, row, otherId, partner, otherCounts, choice) }
 }
 
 /** The same for two rows that are both there. */
-export const joinPlan = (l: Ledger, out: Txn, back: Txn, choice?: string) => planOf(l, out, back.accountId, back, choice)
+export const joinPlan = (l: Ledger, out: Txn, back: Txn, choice?: string) => planOf(l, out, back.accountId, back, back.counted, choice)
 
-function planOf(l: Ledger, row: Txn, otherId: string, partner: Txn | null, choice?: string): Omit<AsTransfer, 'partner'> {
+type Parts = Omit<AsTransfer, 'partner' | 'asksIfInStart' | 'otherCounts'>
+function planOf(l: Ledger, row: Txn, otherId: string, partner: Txn | null, otherCounts: boolean, choice?: string): Parts {
   const isOut = row.amount < 0
   const [from, to] = isOut ? [row.accountId, otherId] : [otherId, row.accountId]
-  const [out, back] = isOut ? [row, partner] : [partner, row]
+  const [outCounts, backCounts] = isOut ? [row.counted, otherCounts] : [otherCounts, row.counted]
   const amount = Math.abs(row.amount)
   const plan = planTransfer(
     l,
-    { fromAccountId: from, toAccountId: to, amount, date: back?.date ?? row.date },
-    { without: partner ? [row.id, partner.id] : [row.id], countsOnStart: back?.counted ?? row.counted, ...(out && { outCounts: out.counted }) },
+    { fromAccountId: from, toAccountId: to, amount, date: (isOut ? partner : row)?.date ?? row.date },
+    { without: partner ? [row.id, partner.id] : [row.id], countsOnStart: backCounts, outCounts },
   )
   const jobId = choice === undefined || choice === '' ? debtJobOf(l, to) : choice === NO_JOB ? null : choice
   return { plan, outDebtPortion: plan.outDebtPortion, inDebtPortion: plan.inDebtPortion, splits: transferSplits(l, plan, amount, jobId) }

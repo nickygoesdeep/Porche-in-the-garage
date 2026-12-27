@@ -107,6 +107,18 @@ describe('asTransfer', () => {
     const near = txn('visa', usd(350), { id: 'near', date: '2026-01-14' })
     expect(asTransfer(withTxns(l, out), out, 'visa')).toMatchObject({ partner: null, inDebtPortion: usd(150), splits: [{ jobId: 'visaDebt' }, { jobId: null }] })
     expect(asTransfer(withTxns(l, out, near, txn('visa', usd(350), { date: '2026-01-19' })), out, 'visa')).toMatchObject({ partner: { id: 'near' }, inDebtPortion: usd(150) })
+    // On the other account's first day the answer decides, and to begin with it is what this row's own is.
+    const first = (counted: boolean) => txn('checking', usd(-350), { id: 'first', date: '2026-01-01', counted })
+    for (const counted of [true, false]) {
+      const seen = first(counted)
+      expect(asTransfer(withTxns(l, seen), seen, 'visa')).toMatchObject({ asksIfInStart: true, otherCounts: counted })
+      expect(asTransfer(withTxns(l, seen), seen, 'visa', undefined, false)).toMatchObject({ otherCounts: true, inDebtPortion: usd(150), plan: { spending: counted ? usd(150) : 0 } })
+      expect(asTransfer(withTxns(l, seen), seen, 'visa', undefined, true)).toMatchObject({ otherCounts: false, inDebtPortion: 0, splits: [{ jobId: null }] })
+    }
+    // Money that came from an account whose starting balance is without it already was never in a job.
+    const into = txn('visa', usd(350), { id: 'into', date: '2026-01-01' })
+    expect(asTransfer(withTxns(l, into), into, 'checking', undefined, true)).toMatchObject({ otherCounts: false, inDebtPortion: usd(150), plan: { jobs: 'none' }, splits: [{ jobId: null }] })
+    expect(asTransfer(withTxns(l, out), out, 'visa')).toMatchObject({ asksIfInStart: false, otherCounts: true })
     // From the other side: this row is the money that arrived.
     expect(asTransfer(withTxns(l, near), near, 'checking')).toMatchObject({ partner: null, inDebtPortion: usd(150), splits: [{ jobId: 'visaDebt' }, { jobId: null }] })
   })

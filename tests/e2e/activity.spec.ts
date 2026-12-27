@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { addDays, addMonths, formatDay } from '../../core/src/dates.js'
-import { accountBalance } from '../../core/src/ledger.js'
+import { accountBalance, summary } from '../../core/src/ledger.js'
 import type { Txn } from '../../core/src/types.js'
 import { dismiss, loadDismissals } from '../../data/suggestions.js'
 import { loadRules } from '../../data/rules.js'
@@ -422,6 +422,74 @@ test.describe('changing', () => {
     const l = await w.load()
     expect(accountBalance(l, w.accounts.Visa!)).toBe(usd(-400))
     expect(new Set(l.txns.map((t) => t.transferId)).size).toBe(1)
+  })
+
+  test.describe('on the day both accounts were set up', () => {
+    /** A $200 move out of checking today, from the bank's file, so the balance typed in today has it already. */
+    const setUpToday = async (where: Where & { page: Page }, counted: boolean) => {
+      const w = new World(where)
+      await w.account('Everyday', 'checking', usd(1000), 0, today)
+      await w.account('Rainy day', 'savings', usd(500), 0, today)
+      await w.account('Visa', 'card', usd(-500), usd(500), today)
+      await w.ready()
+      if (counted) await add(w, 'Moved', -200)
+      else {
+        const row = { date: today, amount: usd(-200), description: 'Moved', merchant: 'Moved', fingerprint: 'a' }
+        const map = { date: 'Date', description: 'Description', amount: 'Amount', dateFormat: 'MDY', flipSign: false } as const
+        await importTxns(w.db, w.accounts.Everyday!, [row], map, crypto.randomUUID())
+      }
+      await signIn(where.page)
+      await activity(where.page)
+      await openRow(where.page, 'Moved')
+      await button(where.page, "It's a move between my accounts").click()
+      return w
+    }
+    const figures = async (w: World) => {
+      const l = await w.load()
+      const { netWorth, noJobYet } = summary(l)
+      return { netWorth, noJobYet, savings: accountBalance(l, w.accounts['Rainy day']!), visa: accountBalance(l, w.accounts.Visa!) }
+    }
+    const NOW = { netWorth: usd(1000), noJobYet: usd(1500), savings: usd(500), visa: usd(-500) }
+    const inStart = (page: Page, account: string) => page.getByRole('checkbox', { name: `It was already in the balance ${account} started with` })
+
+    for (const other of ['Rainy day', 'Visa']) {
+      test(`a move to ${other} that the starting balances have already changes no figure`, async ({ page, backend, person }) => {
+        const w = await setUpToday({ page, backend, person }, false)
+        expect(await figures(w)).toEqual(NOW)
+        await page.getByLabel('Which account did it go to?').selectOption({ label: other })
+        await expect(inStart(page, other)).toBeChecked()
+        await expect(page.getByText('comes off the old balance')).toHaveCount(0)
+        await button(page, 'Save as a transfer').click()
+        await expect(page.getByText('Saved as one transfer.')).toBeVisible()
+        expect(await figures(w)).toEqual(NOW)
+        expect((await w.load()).txns.map((t) => [t.counted, t.debtPortion, t.transferId !== null])).toEqual([[false, 0, true], [false, 0, true]])
+      })
+    }
+
+    test('one that no starting balance has only moves money, and says what comes off the card', async ({ page, backend, person }) => {
+      const w = await setUpToday({ page, backend, person }, true)
+      await page.getByLabel('Which account did it go to?').selectOption({ label: 'Visa' })
+      await expect(inStart(page, 'Visa')).not.toBeChecked()
+      await expect(page.getByText('$200 of it comes off the old balance.')).toBeVisible()
+      await button(page, 'Save as a transfer').click()
+      await expect(page.getByText('Saved as one transfer.')).toBeVisible()
+      expect(await figures(w)).toEqual({ ...NOW, noJobYet: usd(1300), visa: usd(-300) })
+    })
+
+    test('the answer decides for the other side alone', async ({ page, backend, person }) => {
+      const w = await setUpToday({ page, backend, person }, false)
+      await page.getByLabel('Which account did it go to?').selectOption({ label: 'Visa' })
+      await inStart(page, 'Visa').uncheck()
+      await expect(page.getByText('$200 of it comes off the old balance.')).toBeVisible()
+      // Another account is another question.
+      await page.getByLabel('Which account did it go to?').selectOption({ label: 'Rainy day' })
+      await expect(inStart(page, 'Rainy day')).toBeChecked()
+      await inStart(page, 'Rainy day').uncheck()
+      expect(await faults(page)).toEqual([])
+      await button(page, 'Save as a transfer').click()
+      await expect(page.getByText('Saved as one transfer.')).toBeVisible()
+      expect(await figures(w)).toEqual({ ...NOW, netWorth: usd(1200), noJobYet: usd(1700), savings: usd(700) })
+    })
   })
 
   test('says what was saved when only the other half was', async ({ page, backend, person, network }) => {

@@ -26,8 +26,8 @@ export class World {
     this.db = backend.db.client(person)
     this.#userId = person.sub
   }
-  async account(name: string, kind: AccountKind, startBalance: Cents, startCarriedDebt = 0): Promise<string> {
-    const row = { name, kind, startDate: addDays(this.today, -60), startBalance, startCarriedDebt }
+  async account(name: string, kind: AccountKind, startBalance: Cents, startCarriedDebt = 0, startDate = addDays(this.today, -60)): Promise<string> {
+    const row = { name, kind, startDate, startBalance, startCarriedDebt }
     return (this.accounts[name] = (await addAccount(this.db, row, crypto.randomUUID())).id)
   }
   async job(name: string, kind: Job['kind'], over: Partial<NewJob> = {}, holding: Cents = 0): Promise<string> {
