@@ -351,7 +351,7 @@ describe('the AI log and undo', () => {
       ['transactions', () => addTxns(ai, [row(), row({ amount: 500 })], 'k')],
       ['splits', () => saveSplits(ai, { txnId: id, splits: [{ jobId: w.dining, amount: -1_000 }] })],
       ['money', () => assignMoney(ai, { fromJobId: null, toJobId: w.rent, amount: 700, date: DAY, key: 'a' })],
-      ['a job', () => db.as(editor, (sql) => sql("update jobs set name = 'Renamed', target = 5, archived = true where id = $1", [w.rent]))],
+      ['a job', () => db.as(editor, (sql) => sql("update jobs set name = 'Renamed', target = 5 where id = $1", [w.rent]))],
       ['a promise', () => db.as(editor, (sql) => insert(sql, 'promises', { kind: 'own_words', text: 'x', made_on: TODAY }))],
       [
         'several tables at once',

@@ -394,10 +394,10 @@ describe('functions', () => {
     }
   })
 
-  // Not correct_balance or create_transfer: the rows they add are confirmed.
-  const AI_CALLS = ['add_transactions', 'archive_job', 'assign_money', 'propose_jobs', 'save_splits', 'settle_write', 'update_job']
+  // Not correct_balance or create_transfer: the rows they add are confirmed. Nor archive_job: only the person archives.
+  const AI_CALLS = ['add_transactions', 'assign_money', 'propose_jobs', 'save_splits', 'settle_write', 'update_job']
 
-  it('refuse other users, readers and revoked apps, and give an edit AI only its seven', async () => {
+  it('refuse other users, readers and revoked apps, and give an edit AI only its six', async () => {
     const txn = await db.as(mine.me, (sql) => addTxn(sql, mine.checking, -100))
     const { id: transfer } = await db.as(mine.me, (sql) => addTransfer(sql, mine.checking, mine.savings, 100))
     const [batch] = await db.as(mine.me, (sql) => sql('select id from import_batches'))

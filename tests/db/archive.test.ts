@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { beforeAll, beforeEach, expect, it } from 'vitest'
 import { loadLedger } from '../../data/loadLedger.js'
-import { archiveJob, undoAgentAction, WriteError, type WriteErrorCode } from '../../data/writes.js'
+import { archiveJob, WriteError, type WriteErrorCode } from '../../data/writes.js'
 import { addTxn, DAY, refused, seed, type World } from './fixtures.js'
 import { createDb, type Sql, type TestDb } from './harness.js'
 
@@ -55,10 +55,7 @@ it('is only for the owner and an AI that may edit', async () => {
   expect(await isArchived()).toBe(false)
 })
 
-it('is logged when an AI does it, and can be undone', async () => {
-  await archiveJob(db.client(await db.connect(w.me, 'edit')), w.rent, 0)
-  const [log] = await mine((sql) => sql('select call_id, table_name from agent_actions'))
-  expect(log).toMatchObject({ table_name: 'jobs' })
-  await undoAgentAction(me, log!.call_id)
+it('is not for an AI', async () => {
+  await fails(archiveJob(db.client(await db.connect(w.me, 'edit')), w.rent, 0), 'not_allowed')
   expect(await isArchived()).toBe(false)
 })

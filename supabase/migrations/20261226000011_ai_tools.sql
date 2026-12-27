@@ -1,5 +1,6 @@
 -- What a connected AI's tools need: giving many rows their jobs without confirming them, keys that stay used, and
--- changing a job without its name and amounts in the address. And no AI ever confirms a transaction.
+-- changing a job without its name and amounts in the address. And no AI ever confirms a transaction,
+-- archives a job or marks a bill paid.
 -- Also for the app itself: keeping the place in a check-in without the person's answer in the address.
 
 ------------------------------------------------------------------------------------------------------
@@ -116,6 +117,39 @@ create trigger e_unconfirm after insert or delete on public.transaction_splits
 
 revoke all on function private.refuse_ai_confirming(), private.unconfirm_ai_splits() from public;
 grant execute on function private.refuse_ai_confirming(), private.unconfirm_ai_splits() to authenticated;
+
+------------------------------------------------------------------------------------------------------
+-- An AI never archives a job or marks a bill paid
+------------------------------------------------------------------------------------------------------
+
+-- The person does both, and takes them back. Changing a bill's amount or schedule also moves these dates, to keep what was
+-- paid before (editBill in core), so they may change along with one of those. After a new schedule the due date is always
+-- unpaid, so one that is paid already is refused. With a new amount alone the dates can't be judged here: that would
+-- take the whole of billHistory in core.
+create function private.check_ai_job() returns trigger
+language plpgsql volatile set search_path = '' as $$
+declare
+  reschedules boolean;
+begin
+  if not private.is_ai() then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.archived or new.paid_through is not null or new.payments_after is not null then raise exception 'not_allowed'; end if;
+    return new;
+  end if;
+  reschedules := (new.due_date, new.repeat) is distinct from (old.due_date, old.repeat);
+  if new.archived <> old.archived
+    or (reschedules and new.paid_through >= new.due_date)
+    or (not reschedules and new.target is not distinct from old.target
+      and (new.paid_through, new.payments_after) is distinct from (old.paid_through, old.payments_after)) then
+    raise exception 'not_allowed';
+  end if;
+  return new;
+end
+$$;
+create trigger b_person_only before insert or update on public.jobs
+  for each row execute function private.check_ai_job();
+revoke all on function private.check_ai_job() from public;
+grant execute on function private.check_ai_job() to authenticated;
 
 ------------------------------------------------------------------------------------------------------
 -- Changing a job

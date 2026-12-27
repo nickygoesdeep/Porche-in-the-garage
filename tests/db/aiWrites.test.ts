@@ -222,6 +222,52 @@ describe('an AI never confirms a row', () => {
   })
 })
 
+describe('an AI never archives a job or marks a bill paid', () => {
+  const bill = (over: Row = {}) =>
+    mine(async (sql) => (await insert(sql, 'jobs', { name: 'Electric', kind: 'bill', target: 6_000, due_date: '2026-01-10', repeat: 'monthly', ...over })).id as string)
+  const job = async (id: string) => (await loadLedger(me)).jobs.find((j) => j.id === id)!
+  const set = (id: string, what: string) => db.as(editor, (sql) => sql(`update jobs set ${what} where id = $1`, [id]))
+  const denied = (call: Promise<unknown>) => expect(call).rejects.toThrow('not_allowed')
+
+  it('whichever way it tries', async () => {
+    const id = await bill()
+    const before = await job(id)
+    await fails(updateJob(ai, id, { archived: true }, { today: TODAY }), 'not_allowed')
+    await fails(markBillPaid(ai, id, '2026-01-10'), 'not_allowed')
+    for (const what of [
+      'archived = true', "paid_through = '2026-01-10'", "payments_after = '2026-01-10'", "name = 'Power', paid_through = '2026-01-10'",
+      // A new schedule never leaves its own due date paid.
+      "due_date = '2026-01-12', paid_through = '2026-01-12'", "repeat = 'weekly', paid_through = '2026-01-10'",
+    ]) await denied(set(id, what))
+    expect(await job(id)).toEqual(before)
+    for (const over of [{ archived: true }, { paid_through: '2026-01-10' }, { payments_after: '2026-01-10' }]) {
+      await denied(db.as(editor, (sql) => insert(sql, 'jobs', { name: 'New', kind: 'bill', target: 1, due_date: '2026-01-10', ...over })))
+    }
+  })
+
+  it('nor takes either back', async () => {
+    const [paid, archived] = [await bill({ paid_through: '2026-01-10' }), await bill({ archived: true })]
+    await denied(set(paid, 'paid_through = null'))
+    await denied(set(archived, 'archived = false'))
+    // A date for the bill that is already said to be paid.
+    await denied(set(paid, "due_date = '2026-01-05'"))
+  })
+
+  it('but may change a bill that has been paid from, which keeps what was paid', async () => {
+    const id = await bill()
+    await mine((sql) => addTxn(sql, w.checking, -6_000, { date: '2026-01-10' }, [[id, -6_000]]))
+    await updateJob(ai, id, { target: 9_000 }, { today: TODAY })
+    expect(await job(id)).toMatchObject({ target: 9_000, paidThrough: '2026-01-10', paymentsAfter: '2026-01-10' })
+    await updateJob(ai, id, { dueDate: '2026-02-05' }, { today: TODAY })
+    expect(await job(id)).toMatchObject({ dueDate: '2026-02-05', paidThrough: '2026-01-10' })
+    await updateJob(ai, id, { dueDate: '2026-01-08', repeat: 'weekly' }, { today: TODAY })
+    expect(await job(id)).toMatchObject({ dueDate: '2026-01-08', repeat: 'weekly', paidThrough: '2026-01-07' })
+    await updateJob(ai, id, { dueDate: null, repeat: null }, { today: TODAY })
+    await undoAgentAction(me, await lastCall())
+    expect(await job(id)).toMatchObject({ dueDate: '2026-01-08' })
+  })
+})
+
 describe('changing a job that was seen', () => {
   it('is refused if anything about it differs by then, whatever its kind', async () => {
     const job = async (id: string) => (await loadLedger(me)).jobs.find((j) => j.id === id)!
