@@ -34,11 +34,9 @@ export const faults = (page: Page) =>
       range.selectNodeContents(amount)
       if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) found.push(`an amount cut in two: ${amount.textContent}`)
     }
-    // A word that has room on a line of its own never needs cutting. A longer one, such as a name of 40 letters, does.
-    // So does a web address, which is one long word.
+    // No real word is so long that it needs cutting. An invented name of 40 letters is, and so is a web address.
+    const LONGEST_WORD = 20
     for (const box of document.querySelectorAll<HTMLElement>('.card, .tile, .block, .notice, .lead, .title')) {
-      const style = getComputedStyle(box)
-      const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
       const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
       while (texts.nextNode()) {
         const text = texts.currentNode
@@ -48,8 +46,8 @@ export const faults = (page: Page) =>
           range.setStart(text, index)
           range.setEnd(text, index + word.length)
           const pieces = [...range.getClientRects()].filter((r) => r.width > 0)
-          const width = pieces.reduce((sum, r) => sum + r.width, 0)
-          if (new Set(pieces.map((r) => Math.round(r.top))).size > 1 && (width <= room || word.length <= 12)) found.push(`a word cut in two: ${word}`)
+          const isCut = new Set(pieces.map((r) => Math.round(r.top))).size > 1
+          if (isCut && word.length <= LONGEST_WORD) found.push(`a word cut in two: ${word}, in ${text.textContent}`)
         }
       }
     }

@@ -720,7 +720,8 @@ a.button {
   color: inherit;
   text-decoration: none;
 }
-.bills .words {
+.bills .words,
+.bills .words > span {
   /* Never inside an amount, so a card is at least as wide as its longest word beside the icon. */
   overflow-wrap: normal;
   font-size: 0.875rem;
