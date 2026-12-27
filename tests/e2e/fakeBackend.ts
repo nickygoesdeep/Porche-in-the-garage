@@ -141,7 +141,7 @@ export async function createBackend(): Promise<FakeBackend> {
       const challenge = url.searchParams.get('code_challenge')
       const fail = (error_description: string) => {
         const said = { error: 'access_denied', error_description, error_code: '403' }
-        // Supabase says it twice, and in the query and after the #.
+        // Supabase says it twice: in the query, and after the #.
         for (const [key, value] of Object.entries(said)) back.searchParams.set(key, value)
         back.hash = new URLSearchParams({ ...said, sb: '' }).toString()
       }

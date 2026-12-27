@@ -117,7 +117,7 @@ test('says so to someone who has to sign in again to delete their account', asyn
   await page.getByRole('button', { name: 'Delete my account for good' }).click()
   network.fail('POST', '/token')
   await page.getByRole('button', { name: 'Sign in with Google again' }).click()
-  await expect(alert(page)).toContainText("That sign-in didn't finish, so nothing was deleted.")
+  await expect(alert(page)).toContainText("That sign-in with Google didn't finish.")
   await expect(page).toHaveURL('/settings/delete-account')
   backend.signedInAgo(0)
   await page.getByRole('button', { name: 'Sign in with Google again' }).click()

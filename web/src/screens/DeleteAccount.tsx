@@ -107,7 +107,7 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
         <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
           <TextField label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} error={error} />
           {outcome === 'sign_in_again' && <Problem>This needs a more recent sign-in. To go on, sign in with Google again, then finish here.</Problem>}
-          {isNotRenewed && !tried && !failure && <Problem>That sign-in didn't finish, so nothing was deleted. You can sign in again.</Problem>}
+          {isNotRenewed && !tried && !failure && <Problem>That sign-in with Google didn't finish. To go on, sign in with Google again, then finish here.</Problem>}
           {outcome === 'not_deleted' && <Problem>That was refused, so your account was not deleted. You can try again.</Problem>}
           {outcome === 'unknown' && (
             <Problem>We couldn't confirm that your account was deleted. It may or may not be gone. It's safe to press the button again to find out.</Problem>
