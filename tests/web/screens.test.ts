@@ -65,6 +65,8 @@ describe('starter jobs', () => {
     })
     const names = starterJobs(l).map((s) => s.name)
     expect(names).toContain('Visa debt')
+    const smiles = { ...account('long', 'card', usd(-10), usd(10)), name: 'a' + '\u{1F600}'.repeat(60) }
+    expect(starterJobs({ ...l, accounts: [smiles] }).at(-1)!.name).toBe(`${smiles.name} debt`)
     for (const absent of ['Amex debt', 'Car loan payments', 'Groceries']) expect(names).not.toContain(absent)
   })
 })

@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { parseCsv, type CsvMap, type DraftTxn } from '../../core/src/csv.js'
 import { formatCents } from '../../core/src/money.js'
-import { FIRST_DATE, LAST_DATE, MOST_CENTS, MOST_MAP, MOST_TEXT } from '../../core/src/limits.js'
+import { FIRST_DATE, LAST_DATE, MOST_CENTS, MOST_MAP, MOST_NAME, MOST_TEXT } from '../../core/src/limits.js'
+import { addJob } from '../../data/jobs.js'
 import { importTxns } from '../../data/writes.js'
 import { seed, type World } from './fixtures.js'
 import { createDb } from './harness.js'
@@ -73,4 +74,10 @@ describe('reading a file and saving it agree', () => {
     expect(read('2026-01-06', '-1.00', 'Shop', over)).toEqual({ rows: [], errors: [{ line: 1, reason: 'the column names are too long' }] })
     await expect(save({ ...fits.rows[0]!, fingerprint: 'other' }, over)).rejects.toMatchObject({ code: 'invalid' })
   })
+})
+
+it('a job name holds as many characters as the app cuts one to', async () => {
+  const add = (length: number) => addJob(me, { name: '\u{1F600}'.repeat(length), kind: 'goal', target: null, dueDate: null, repeat: null, accountId: null }, randomUUID())
+  await add(MOST_NAME)
+  await expect(add(MOST_NAME + 1)).rejects.toMatchObject({ code: 'invalid' })
 })

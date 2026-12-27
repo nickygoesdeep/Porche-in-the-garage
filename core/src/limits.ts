@@ -12,8 +12,21 @@ export const FIRST_DATE = '1900-01-01'
 export const LAST_DATE = '2200-01-01'
 /** Characters in a description or a merchant. */
 export const MOST_TEXT = 1_000
+/** Characters in the name of a job or an account. */
+export const MOST_NAME = 100
 /** Characters in the columns remembered for an account, as the database writes them. */
 export const MOST_MAP = 4_000
 
 /** How long a text is to the database, which counts whole characters: an emoji is one, not two. */
 export const lengthOf = (text: string): number => [...text].length
+
+/** The start of a text, at most this long to the database. What reads as one character, such as a joined emoji, is never split. */
+export function cutTo(text: string, most: number): string {
+  let [kept, room] = ['', most]
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
+    room -= lengthOf(segment)
+    if (room < 0) break
+    kept += segment
+  }
+  return kept.trim()
+}

@@ -1,3 +1,4 @@
+import { cutTo, MOST_NAME } from '../../../core/src/limits.js'
 import { debtsWithoutJob } from '../../../core/src/shortfall.js'
 import type { Job, Ledger } from '../../../core/src/types.js'
 
@@ -25,8 +26,8 @@ const COMMON: StarterJob[] = [
   starter('trip', 'Trip', 'goal'),
 ]
 
-/** Job names are at most 100 letters, and an account's own name can be that long. */
-const shortened = (name: string) => name.slice(0, 85).trim()
+/** An account's own name can be as long as a job's, so this leaves room for the word after it. */
+const shortened = (name: string) => cutTo(name, MOST_NAME - 15)
 
 /** Jobs worth offering: the common ones, and one for each debt being paid over time. Those already there are left out. */
 export function starterJobs(l: Ledger): StarterJob[] {

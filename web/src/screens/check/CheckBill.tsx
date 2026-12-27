@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { formatDay } from '../../../../core/src/dates.js'
+import { cutTo, MOST_NAME } from '../../../../core/src/limits.js'
 import { formatCents } from '../../../../core/src/money.js'
 import { oneBankName, repeatDismissal, ruleFor, type RepeatingPayment } from '../../../../core/src/review.js'
 import type { Ledger } from '../../../../core/src/types.js'
@@ -29,7 +30,7 @@ export function CheckBill({ bill, onDone }: Props) {
   const [typed, setTyped] = useState<Partial<JobFields>>({})
   const [always, setAlways] = useState(false)
   const [errors, setErrors] = useState<JobErrors>({})
-  const fields: JobFields = { ...emptyJobFields({ kind: 'bill', name: merchant, amount: moneyText(amount), due: nextDate, repeat }), ...typed }
+  const fields: JobFields = { ...emptyJobFields({ kind: 'bill', name: cutTo(merchant, MOST_NAME), amount: moneyText(amount), due: nextDate, repeat }), ...typed }
   const change = (part: Partial<JobFields>) => setTyped((before) => ({ ...before, ...part }))
   const suggestion = repeatDismissal(bill)
   const bankName = oneBankName(ledger.txns.filter((t) => t.merchant.trim().toLowerCase() === merchant.trim().toLowerCase()))
