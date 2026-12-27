@@ -4,7 +4,7 @@ import type { CsvMap, DraftTxn } from '../core/src/csv.js'
 import type { Promise_ } from '../core/src/promises.js'
 import { billStatus, dueDateAfter } from '../core/src/shortfall.js'
 import type { Assignment, Cents, Job, Split } from '../core/src/types.js'
-import { loadLedger, toAssignment, toJob } from './loadLedger.js'
+import { loadLedger, toAssignment, toCheckin, toJob } from './loadLedger.js'
 
 const MESSAGES = {
   not_allowed: "This connection isn't allowed to do that.",
@@ -47,7 +47,7 @@ export class WriteError extends Error {
   }
 }
 
-function toWriteError({ code, message }: { code?: string; message?: string }): WriteError {
+export function toWriteError({ code, message }: { code?: string; message?: string }): WriteError {
   const known = (code === 'P0001' && message && Object.hasOwn(MESSAGES, message) ? message : null) as WriteErrorCode | null
   const kind = code?.slice(0, 2)
   const byCode: WriteErrorCode =
@@ -246,14 +246,7 @@ export async function finishCheckin(db: SupabaseClient, c: FinishCheckin): Promi
     },
     p_key: c.key,
   })
-  return {
-    id: row.id,
-    dueDate: row.due_date,
-    startedAt: row.started_at,
-    finishedAt: row.finished_at,
-    finishedOn: row.finished_on,
-    unassignedAtFinish: row.unassigned_at_finish,
-  }
+  return toCheckin(row)
 }
 
 /** Undoes everything one AI call wrote, or throws and changes nothing. */

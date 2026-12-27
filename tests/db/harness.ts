@@ -76,6 +76,8 @@ export interface TestDb {
   deleteUser(id: string, role?: 'supabase_auth_admin' | 'app_owner'): Promise<void>
   /** The real client library, talking to this database. `before` runs ahead of each request. */
   client(caller: Caller, before?: () => Promise<void>): SupabaseClient
+  /** One HTTP request to the database's API, answered as this caller, or as signed out when null. */
+  api(caller: Caller | null, request: Request): Promise<Response>
   person(): Promise<Caller>
   /** An AI connected to this person. */
   connect(person: Caller, access: 'read' | 'edit'): Promise<Caller>
@@ -124,6 +126,7 @@ export async function createDb(): Promise<TestDb> {
           },
         },
       }),
+    api: (caller, request) => respond((run) => as(caller, run), request),
     async person() {
       const sub = randomUUID()
       await owner('insert into auth.users (id) values ($1)', [sub])
@@ -212,14 +215,23 @@ async function queryTable(sql: Sql, req: Request, table: string, url: URL, body:
     const limit = Math.min(Number(url.searchParams.get('limit') ?? ROW_CAP), ROW_CAP)
     return rows(`public.${table}`, `${filter} ${order ? `order by t.${name(order)}` : ''} limit ${limit}`)
   }
+  const changed = async (write: string) =>
+    (await sql(
+      `with changed as (${write} returning *)
+       select coalesce(json_agg(r), '[]') as result from (select ${columns.join(', ')} from changed t) r`,
+      params,
+    ))[0]!.result
+  if (req.method === 'POST') {
+    const names = Object.keys(JSON.parse(body!) as Row).map(name).join(', ')
+    params.push(body)
+    return changed(`insert into public.${table} (${names}) select ${names} from jsonb_populate_record(null::public.${table}, $1::jsonb)`)
+  }
+  // Supabase refuses to change or delete every row at once.
+  if (!filter) throw Object.assign(new Error('A WHERE clause is required'), { code: '21000' })
+  if (req.method === 'DELETE') return changed(`delete from public.${table} t ${filter}`)
   if (req.method !== 'PATCH') throw new Error(`Unexpected method: ${req.method}`)
   const patch = JSON.parse(body!) as Row
   params.push(body)
   const set = Object.keys(patch).map((c) => `${name(c)} = (jsonb_populate_record(null::public.${table}, $${params.length}::jsonb)).${c}`)
-  const [row] = await sql(
-    `with changed as (update public.${table} t set ${set.join(', ')} ${filter} returning *)
-     select coalesce(json_agg(r), '[]') as result from (select ${columns.join(', ')} from changed t) r`,
-    params,
-  )
-  return row!.result
+  return changed(`update public.${table} t set ${set.join(', ')} ${filter}`)
 }

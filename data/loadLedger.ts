@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Checkin } from '../core/src/checkin.js'
 import type { Account, Assignment, Job, Ledger, Snapshot, Split, Txn } from '../core/src/types.js'
 
 /** Asked for per page. The server may send fewer, so only an empty page is the end. */
@@ -12,9 +13,9 @@ export class LoadError extends Error {
   }
 }
 
-type Row = Record<string, any>
+export type Row = Record<string, any>
 
-async function readAll(db: SupabaseClient, table: string, columns: string): Promise<Row[]> {
+export async function readAll(db: SupabaseClient, table: string, columns: string): Promise<Row[]> {
   const rows: Row[] = []
   for (;;) {
     let query = db.from(table).select(columns).order('id').limit(PAGE_SIZE)
@@ -82,6 +83,15 @@ export const toAssignment = (r: Row): Assignment => ({
   createdAt: r.created_at,
 })
 
+export const toCheckin = (r: Row): Checkin => ({
+  id: r.id,
+  dueDate: r.due_date,
+  startedAt: r.started_at,
+  finishedAt: r.finished_at,
+  finishedOn: r.finished_on,
+  unassignedAtFinish: r.unassigned_at_finish,
+})
+
 /** Whether every transaction has its splits, every transfer both its rows, and nothing points at a missing account or job. */
 function isWhole({ accounts, snapshots, txns, jobs, assignments }: Ledger): boolean {
   const accountIds = new Set(accounts.map((a) => a.id))
@@ -101,7 +111,7 @@ function isWhole({ accounts, snapshots, txns, jobs, assignments }: Ledger): bool
 }
 
 /** Without access every table looks empty, so an empty answer means nothing until this has passed. */
-async function requireAccess(db: SupabaseClient): Promise<void> {
+export async function requireAccess(db: SupabaseClient): Promise<void> {
   const { data, error } = await db.rpc('my_access')
   if (error) throw new LoadError(error.code || 'network')
   if (data !== 'person' && data !== 'edit' && data !== 'read') throw new LoadError('no_access')

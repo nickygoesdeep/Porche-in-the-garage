@@ -1,0 +1,42 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Checkin } from '../core/src/checkin.js'
+import { LoadError, readAll, requireAccess, toCheckin } from './loadLedger.js'
+import { toWriteError } from './writes.js'
+
+/** `checkinDay` 0 is Sunday. */
+export interface Profile {
+  timezone: string
+  checkinDay: 0 | 1 | 2 | 3 | 4 | 5 | 6
+}
+
+/** Null until the person has saved one. Access is checked last, because without it there also seems to be none. */
+export async function loadProfile(db: SupabaseClient): Promise<Profile | null> {
+  const { data, error } = await db.from('profiles').select('timezone,checkin_day').limit(1)
+  if (error) throw new LoadError(error.code || 'network')
+  if (!Array.isArray(data)) throw new LoadError('no_data')
+  await requireAccess(db)
+  const row = data[0]
+  return row ? { timezone: row.timezone, checkinDay: row.checkin_day } : null
+}
+
+export async function loadCheckins(db: SupabaseClient): Promise<Checkin[]> {
+  const rows = await readAll(db, 'checkins', 'id,due_date,started_at,finished_at,finished_on,unassigned_at_finish')
+  await requireAccess(db)
+  return rows.map(toCheckin)
+}
+
+/** Saves the timezone and check-in day, whether or not there was a profile. */
+export async function saveProfile(db: SupabaseClient, userId: string, p: Profile): Promise<void> {
+  const row = { timezone: p.timezone, checkin_day: p.checkinDay }
+  const change = () => db.from('profiles').update(row).eq('user_id', userId).select('user_id')
+  const changed = await change()
+  if (changed.error) throw toWriteError(changed.error)
+  if (changed.data.length > 0) return
+  const added = await db.from('profiles').insert(row).select('user_id')
+  if (!added.error) return
+  const refused = toWriteError(added.error)
+  // Another device, or an earlier try whose reply was lost, added it in between.
+  if (refused.code !== 'duplicate') throw refused
+  const again = await change()
+  if (again.error) throw toWriteError(again.error)
+}
