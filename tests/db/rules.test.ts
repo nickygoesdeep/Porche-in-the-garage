@@ -253,6 +253,99 @@ describe('assignments', () => {
   })
 })
 
+describe('access that ends part way through a call', () => {
+  /** Disconnects the AI just before or after one of the private functions runs, for this one call. */
+  async function endingAt(when: 'before' | 'after', fn: string, args: Record<string, string>, returns: string, run: () => Promise<void>) {
+    const signature = `(${Object.entries(args).map(([arg, type]) => `${arg} ${type}`).join(', ')})`
+    const real = `private.real_${fn}(${Object.keys(args).join(', ')})`
+    await db.owner(`alter function private.${fn}${signature} rename to real_${fn}`)
+    await db.owner(`create function private.disconnect() returns void language sql security definer as $$
+      update public.agent_grants set revoked_at = now() where client_id = auth.jwt() ->> 'client_id' $$`)
+    const call = returns === 'void' ? `perform ${real};` : `result := ${real};`
+    const end = 'perform private.disconnect();'
+    await db.owner(`create function private.${fn}${signature} returns ${returns} language plpgsql as $$
+      ${returns === 'void' ? '' : `declare result ${returns};`}
+      begin ${when === 'before' ? end + call : call + end} ${returns === 'void' ? '' : 'return result;'} end $$`)
+    try {
+      await run()
+    } finally {
+      await db.owner(`drop function private.${fn}${signature}`)
+      await db.owner('drop function private.disconnect()')
+      await db.owner(`alter function private.real_${fn}${signature} rename to ${fn}`)
+    }
+  }
+  const TOO_MUCH = 90_000_000
+  const viaFunction = (sql: Sql) => sql('select assign_money(null, $1, $2, $3, $4)', [w.rent, TOO_MUCH, DAY, randomUUID()])
+  const direct = (sql: Sql) => assign(sql, null, w.rent, TOO_MUCH)
+
+  it('stops an assignment before its jobs are read', async () => {
+    const ai = await db.connect(w.me, 'edit')
+    await endingAt('after', 'settle', {}, 'void', async () => {
+      for (const write of [viaFunction, direct]) await refused(db.as(ai, write), 'not_allowed')
+    })
+    expect(await mine((sql) => available(sql, w.rent))).toBe(0)
+  })
+
+  it('stops an assignment between reading its jobs and the free money', async () => {
+    const ai = await db.connect(w.me, 'edit')
+    await endingAt('before', 'no_job_yet', {}, 'bigint', async () => {
+      for (const write of [viaFunction, direct]) await refused(db.as(ai, write), 'not_allowed')
+    })
+    expect(await mine((sql) => available(sql, w.rent))).toBe(0)
+  })
+
+  it('stops a promise before its figure is worked out', async () => {
+    const ai = await db.connect(w.me, 'edit')
+    const promise = { kind: 'pay_debt', account_id: w.visa, amount: 500, text: '', made_on: TODAY }
+    await endingAt('after', 'settle', {}, 'void', () => refused(db.as(ai, (sql) => insert(sql, 'promises', promise)), 'not_found'))
+  })
+
+  it('stops a repeated call that can no longer see the first one', async () => {
+    const ai = await db.connect(w.me, 'edit')
+    const calls = [
+      `assign_money(null, '${w.rent}', 5, '${DAY}', 'a')`,
+      `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'b')`,
+      `create_transfer('${w.checking}', '${w.savings}', 5, '${DAY}', 'x', 0, 0, null, 'c')`,
+    ]
+    await db.as(ai, async (sql) => {
+      for (const call of calls) await sql(`select ${call}`)
+    })
+    const count = () => mine((sql) => sql('select (select count(*) from transactions) as t, (select count(*) from assignments) as a'))
+    const before = await count()
+    await endingAt('after', 'check_key', { p_key: 'text' }, 'void', async () => {
+      for (const call of calls) await refused(db.as(ai, (sql) => sql(`select ${call}`)), /not_allowed|not_found|row-level security|duplicate key/)
+    })
+    expect(await count()).toEqual(before)
+  })
+
+  it('never says splits were saved when they were not', async () => {
+    const ai = await db.connect(w.me, 'edit')
+    const txn = await mine((sql) => addTxn(sql, w.checking, -100, { confirmed: false }))
+    const save = (sql: Sql) => sql('select save_splits($1, $2, true)', [txn.id, JSON.stringify([{ job_id: null, amount: -100 }])])
+    await endingAt('after', 'put_splits', { p_txn: 'uuid', p_splits: 'jsonb' }, 'void', () => refused(db.as(ai, save), 'not_allowed'))
+  })
+
+  it('takes effect without waiting for a write in progress', async () => {
+    const [{ locks } = { locks: null }] = await mine(async (sql) => {
+      await sql("update agent_grants set revoked_at = now()")
+      return sql("select count(*)::int as locks from pg_locks where locktype = 'advisory'")
+    })
+    expect(locks).toBe(0)
+  })
+})
+
+describe('an assignment written with no token', () => {
+  it('is refused, and deleting the account still works', async () => {
+    await refused(
+      db.owner('insert into assignments (user_id, to_job_id, amount, date) values ($1, $2, 1, $3)', [w.me.sub, w.rent, DAY]),
+      'not_found',
+    )
+    await mine((sql) => assign(sql, null, w.rent, 5))
+    await db.deleteUser(w.me.sub)
+    expect(await db.owner('select id from assignments where user_id = $1', [w.me.sub])).toEqual([])
+  })
+})
+
 describe('an empty job', () => {
   it('can’t be taken from, however much free money there is', async () => {
     await refused(mine((sql) => assign(sql, w.dining, w.rent, 1)), 'not_enough_money')

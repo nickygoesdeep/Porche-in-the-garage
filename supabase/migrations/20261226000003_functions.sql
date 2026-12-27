@@ -165,7 +165,8 @@ create trigger b_prepare before insert on public.transactions
 
 -- Whether a row is only being recounted because its account's start date moved. That can be tens of
 -- thousands of rows, and `counted` matters to none of the rules on a row. It does to the balance of an
--- archived account, which the change to the account checks once. No caller can update from inside a trigger.
+-- archived account, which the change to the account checks once. Supabase's API can't update from inside a
+-- trigger. Someone able to send SQL could, from a trigger on a temporary table, and so set `counted` freely.
 create function private.is_recount(was public.transactions, row_now public.transactions) returns boolean
 language sql stable set search_path = '' as $$
   select pg_trigger_depth() > 0 and to_jsonb(was) - 'counted' = to_jsonb(row_now) - 'counted'
@@ -200,15 +201,18 @@ create trigger b_recount after update on public.accounts
 create function private.check_assignment() returns trigger
 language plpgsql set search_path = '' as $$
 declare
+  named bigint;
+  found_jobs bigint;
   overdrawn boolean;
   newly_held bigint;
+  free bigint := 0;
 begin
   -- Rows still waiting for their check can say anything, so check them before believing any figure.
   perform private.settle();
   -- Only what lifts a job above zero is newly held.
-  select bool_or(m.taken and v.available < 0),
+  select count(*), count(v.job_id), bool_or(m.taken and v.available < 0),
     sum(greatest(0, v.available) - greatest(0, v.available - m.change))
-  into overdrawn, newly_held
+  into named, found_jobs, overdrawn, newly_held
   from (
     select x.job_id, sum(x.change) as change, bool_or(x.change < 0) as taken
     from (
@@ -218,8 +222,13 @@ begin
     ) x
     where x.job_id is not null group by 1
   ) m
-  join private.jobs_available() v on v.job_id = m.job_id;
-  if overdrawn or (newly_held > 0 and private.no_job_yet() < 0) then raise exception 'not_enough_money'; end if;
+  left join private.jobs_available() v on v.job_id = m.job_id;
+  if named = 0 then return null; end if;
+  if newly_held > 0 then free := private.no_job_yet(); end if;
+  -- If access ended before either read, it saw no rows and its figure means nothing.
+  perform private.require_sight(auth.uid());
+  if found_jobs <> named then raise exception 'not_found'; end if;
+  if (overdrawn or free < 0) is not false then raise exception 'not_enough_money'; end if;
   return null;
 end
 $$;
@@ -261,13 +270,18 @@ create function private.prepare_promise() returns trigger
 language plpgsql set search_path = '' as $$
 declare
   account_kind text;
+  new_charges bigint := 0;
 begin
   if new.kind <> 'pay_debt' then return new; end if;
   select a.kind into account_kind from public.accounts a where a.user_id = new.user_id and a.id = new.account_id;
   if account_kind is null or account_kind not in ('card', 'loan') then raise exception 'invalid'; end if;
   perform private.settle();
-  new.pay_told := new.amount + case when account_kind = 'card'
-    then greatest(0, -private.account_balance(new.account_id) - private.carried_debt(new.account_id)) else 0 end;
+  if account_kind = 'card' then
+    new_charges := -private.account_balance(new.account_id) - private.carried_debt(new.account_id);
+    -- greatest() would turn a balance that can't be seen into no charges.
+    if new_charges is null then raise exception 'not_found'; end if;
+  end if;
+  new.pay_told := new.amount + greatest(0, new_charges);
   return new;
 end
 $$;
@@ -373,6 +387,7 @@ begin
   end if;
   select a.kind into out_kind from public.accounts a where a.user_id = p_user and a.id = money_out.account_id;
   select a.kind into in_kind from public.accounts a where a.user_id = p_user and a.id = money_in.account_id;
+  if out_kind is null or in_kind is null then raise exception 'not_found'; end if;
   if (out_kind <> 'card' and money_out.debt_portion <> 0) or (in_kind <> 'card' and money_in.debt_portion <> 0) then
     raise exception 'invalid_debt_part';
   end if;
@@ -402,6 +417,7 @@ begin
     return;
   end if;
   select a.kind into account_kind from public.accounts a where a.user_id = p_user and a.id = txn.account_id;
+  if account_kind is null then raise exception 'not_found'; end if;
   -- Only a refund or a payment: a purchase never moves carried debt.
   if txn.debt_portion <> 0 and (account_kind <> 'card' or txn.amount < 0) then raise exception 'invalid_debt_part'; end if;
   perform private.check_splits(
@@ -413,7 +429,7 @@ create function private.check_archived(p_user uuid, p_account uuid) returns void
 language plpgsql stable set search_path = '' as $$
 begin
   if exists (select from public.accounts a where a.user_id = p_user and a.id = p_account and a.archived)
-    and private.account_balance(p_account) <> 0 then
+    and private.account_balance(p_account) is distinct from 0 then
     raise exception 'balance_not_zero';
   end if;
 end
@@ -579,12 +595,14 @@ end
 $$;
 
 -- Runs the end-of-call checks now: at the end of a function, so the caller gets the error from it, and
--- before any rule reads a balance, because until then the rows behind it may not add up.
+-- before any rule reads a balance, because until then the rows behind it may not add up. It also refuses if
+-- access has ended, so no function reports success after its reads or updates found nothing.
 create function private.settle() returns void
 language plpgsql set search_path = '' as $$
 begin
   set constraints all immediate;
   set constraints all deferred;
+  perform private.require_sight(auth.uid());
 end
 $$;
 
