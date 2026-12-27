@@ -1,9 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { formatCents } from '../../../../core/src/money.js'
+import type { Job } from '../../../../core/src/types.js'
+import { updateJob } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { moneyBlocks } from '../../lib/moneyBlocks.js'
 import { usePanel } from '../../lib/usePanel.js'
+import { useSave } from '../../lib/useSave.js'
 import { CoverJob } from '../../ui/CoverJob.js'
+import { SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
 import { Panel } from '../../ui/Panel.js'
 import { Title } from '../../ui/Title.js'
@@ -15,6 +19,14 @@ export function CoverStep({ nav }: { nav: Nav }) {
   const { overspent } = moneyBlocks(data.ledger)
   const panel = usePanel<string>()
   const [moved, setMoved] = useState<{ id: string; name: string } | null>(null)
+  const [back, setBack] = useState<string | null>(null)
+  const { id: coverId } = panel.opener(back ?? '')
+  useEffect(() => {
+    // Its own button has gone, and the way to cover it is there instead.
+    if (back === null || readOnly) return
+    document.getElementById(coverId)?.focus()
+    setBack(null)
+  }, [back, readOnly, coverId])
   const left = moved && overspent.find(({ job }) => job.id === moved.id)
 
   return (
@@ -45,16 +57,19 @@ export function CoverStep({ nav }: { nav: Nav }) {
                     {job.name} is overspent by {formatCents(by)}
                   </span>
                 </span>
-                <button
-                  {...opener}
-                  className="button text"
-                  aria-label={`Cover ${job.name}`}
-                  disabled={readOnly}
-                  onClick={() => (setMoved(null), onClick())}
-                >
-                  Cover it
-                </button>
+                {!job.archived && (
+                  <button
+                    {...opener}
+                    className="button text"
+                    aria-label={`Cover ${job.name}`}
+                    disabled={readOnly}
+                    onClick={() => (setMoved(null), onClick())}
+                  >
+                    Cover it
+                  </button>
+                )}
               </div>
+              {job.archived && <Archived job={job} onBack={() => (setMoved(null), setBack(job.id))} />}
               {panel.open === job.id && (
                 <Panel title={`Cover ${job.name}`}>
                   <CoverJob job={job} onSaved={() => (setMoved(job), panel.show(null))} onCancel={() => panel.show(null)} />
@@ -65,6 +80,24 @@ export function CoverStep({ nav }: { nav: Nav }) {
         })}
       </ul>
       <StepActions nav={nav} leave={overspent.length > 0 ? 'Leave it for later' : undefined} />
+    </>
+  )
+}
+
+/** An archived job can't be given money. Something added since can still leave it overspent, so it can come back from here. */
+function Archived({ job, onBack }: { job: Job; onBack: () => void }) {
+  const { db, today, readOnly } = useApp()
+  const save = useSave()
+  const bringBack = () => save.run({ set: () => updateJob(db, job.id, { archived: false }, { today }) }).then((saved) => saved && onBack())
+  return (
+    <>
+      <p className="hint">It's archived, so bring it back to cover it.</p>
+      <SaveError save={save} />
+      <div className="actions">
+        <button type="button" className="button outline" aria-label={`Bring back ${job.name}`} disabled={readOnly} onClick={() => void bringBack()}>
+          Bring it back
+        </button>
+      </div>
     </>
   )
 }

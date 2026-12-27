@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { currentDue } from '../../../core/src/checkin.js'
 import { saveProfile } from '../../../data/profile.js'
 import { useApp } from '../lib/app.js'
-import { longDay } from '../lib/useCheckinDue.js'
+import { longDay, useCheckinDue } from '../lib/useCheckinDue.js'
 import { useSave } from '../lib/useSave.js'
 import { DayChoice } from './DayChoice.js'
 import { Form } from './Form.js'
@@ -17,6 +17,9 @@ export function CheckinDay() {
   const [isDone, setDone] = useState(false)
   const day = chosen ?? saved
   const { dueDate, isOpen } = currentDue(day, data.checkins, today)
+  // The place is kept for the day the check-in was due, so on another day it starts from the first step.
+  const underway = useCheckinDue()
+  const losesPlace = underway.isUnderway && underway.dueDate !== dueDate
   return (
     <Form
       save={save}
@@ -32,6 +35,17 @@ export function CheckinDay() {
     >
       <DayChoice value={day} onChange={(value) => (setChosen(value), setDone(false))} />
       <p aria-live="polite">{isOpen ? 'Your check-in is ready now.' : `Your next check-in is ${longDay(dueDate, today)}.`}</p>
+      <div aria-live="polite">
+        {losesPlace && (
+          <p className="warning">
+            <Icon name="warning" />
+            <span>
+              You're part way through a check-in. If you save this, your place and your answer about the last promise are lost. Everything else you did in
+              it stays.
+            </span>
+          </p>
+        )}
+      </div>
       <p role="status" className="words good">
         {isDone && (
           <>

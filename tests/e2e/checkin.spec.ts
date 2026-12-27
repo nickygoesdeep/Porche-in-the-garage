@@ -5,7 +5,7 @@ import type { Cents } from '../../core/src/types.js'
 import { loadCheckins, saveProfile } from '../../data/profile.js'
 import { loadPromises } from '../../data/promises.js'
 import { loadMark, saveCheckinPlace } from '../../data/checkins.js'
-import { addTxns, finishCheckin, giveJobs, saveTransfer, type FinishCheckin } from '../../data/writes.js'
+import { addTxns, finishCheckin, giveJobs, saveTransfer, updateJob, type FinishCheckin } from '../../data/writes.js'
 import { faults } from './faults.js'
 import { expect, heading, signIn, test as base } from './fixtures.js'
 import type { FakeBackend } from './fakeBackend.js'
@@ -20,7 +20,7 @@ const TITLES = {
 /** The clock of the person, the database and sign-in, all together. Everything here starts on Sunday, Jan 3, 2027. */
 interface Clock {
   /** Makes it this moment everywhere, and enters what the world adds from now on that day. */
-  to(moment: string, w?: World): Promise<void>
+  to(moment: string, w?: World, zone?: string): Promise<void>
 }
 const START = '2027-01-03T18:00:00Z'
 const DAY0 = '2027-01-03'
@@ -36,8 +36,8 @@ const test = base.extend<{ clock: Clock }>({
   clock: async ({ backend, context }, use) => {
     await setTo(backend, context, START)
     await use({
-      to: async (moment, w) => {
-        const day = await setTo(backend, context, moment)
+      to: async (moment, w, zone) => {
+        const day = await setTo(backend, context, moment, zone)
         if (w) w.today = day
       },
     })
@@ -714,5 +714,147 @@ test('a purchase entered late changes the number, not the result, and Home says 
   await spend(w, 16)
   await comeBack(page)
   await expect(page.getByRole('note')).toContainText("was settled at $79. With what has been added since, it comes to $95. The result stays as it was.")
+  await expect(page.getByRole('note')).toContainText('Your promise from Jan 3, Dining under $80,')
   expect(await promises(w)).toMatchObject([{ result: 'kept', actual: usd(79) }])
+})
+
+/** Finishes the Jan 10 check-in elsewhere, with this result for the promise that was open. */
+const settle = async (w: World, result: 'kept' | 'missed', actual: Cents, next: FinishCheckin['next']) =>
+  finish(w, { settled: { promiseId: (await promises(w)).find((p) => p.result === 'open')!.id, result, actual, decidedBy: 'app', mark: await loadMark(w.db) }, next })
+
+test('that note goes a week after the check-in, when it is old news', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await settle(w, 'kept', 0, null)
+  w.today = '2027-01-08'
+  await spend(w, 95)
+  await clock.to('2027-01-17T18:00:00Z', w)
+  await signIn(page)
+  await expect(page.getByRole('note')).toContainText('it comes to $95')
+  await clock.to('2027-01-18T18:00:00Z', w)
+  await page.reload()
+  await expect(page.getByText('Net worth')).toBeVisible()
+  await expect(page.getByRole('note')).toHaveCount(0)
+})
+
+for (const covers of [true, false]) {
+  test(`a debt payment made after the check-in counts for ${covers ? 'the new promise only' : 'the old one when there is no new one'}`, async ({ page, backend, person, clock }) => {
+    const pay = (w: World): FinishCheckin['next'] => ({ kind: 'pay_debt', targetId: w.accounts.Visa!, amount: usd(150), text: '$150 to Visa', payTold: usd(150) })
+    const w = await promised({ backend, person }, pay, { card: true })
+    await clock.to('2027-01-10T18:00:00Z', w)
+    await settle(w, 'missed', 0, covers ? pay(w) : null)
+    await clock.to('2027-01-10T21:00:00Z', w)
+    await saveTransfer(w.db, {
+      fromAccountId: w.accounts.Everyday!, toAccountId: w.accounts.Visa!, amount: usd(150), inDebtPortion: usd(150), date: w.today, description: 'Payment', key: crypto.randomUUID(),
+    })
+    await signIn(page)
+    await expect(page.getByText('Net worth')).toBeVisible()
+    if (covers) {
+      await expect(page.getByRole('region', { name: "This week's promise" })).toContainText('$150 paid')
+      await expect(page.getByRole('note')).toHaveCount(0)
+    } else await expect(page.getByRole('note')).toContainText('it comes to $150')
+  })
+}
+
+test('money moved back out after the check-in is mentioned', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, (w) => ({ kind: 'save', targetId: w.jobs.Rent!, amount: usd(50), text: '$50 to Rent', payTold: null }))
+  await clock.to('2027-01-06T18:00:00Z', w)
+  await w.assign('Dining', 'Rent', usd(50))
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await settle(w, 'kept', usd(50), null)
+  await clock.to('2027-01-10T19:00:00Z', w)
+  await w.assign('Rent', 'Dining', usd(30))
+  await signIn(page)
+  await expect(page.getByRole('note')).toContainText('was settled at $50. With what has been moved out since, it comes to $20.')
+})
+
+test('an archived job that is overspent can be brought back and covered', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await w.job('Fun', 'spending')
+  await w.spend('Fun', usd(38))
+  await updateJob(w.db, w.jobs.Fun!, { archived: true }, { today: w.today })
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await reaches(page, TITLES.cover)
+  await expect(page.getByText("It's archived, so bring it back to cover it.")).toBeVisible()
+  await expect(button(page, 'Cover Fun')).toHaveCount(0)
+  expect(await faults(page)).toEqual([])
+  await button(page, 'Bring back Fun').click()
+  await expect(button(page, 'Cover Fun')).toBeFocused()
+  await button(page, 'Cover Fun').click()
+  await button(page, 'Move money').click()
+  await expect(page.getByText('Nothing is overspent now.')).toBeVisible()
+  expect((await w.find('Fun')).archived).toBe(false)
+})
+
+test('changing the day part way through a check-in says first what is lost', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await signIn(page)
+  await page.getByRole('link', { name: 'Settings' }).first().click()
+  const warning = page.getByText(/^You're part way through a check-in/)
+  await page.getByRole('radio', { name: 'Thursday' }).check()
+  await expect(page.getByText(/^Your (next )?check-in is/)).toBeVisible()
+  await expect(warning).toHaveCount(0)
+  await saveCheckinPlace(w.db, { dueDate: '2027-01-10', step: 'make_promise' })
+  await comeBack(page)
+  await expect(warning).toBeVisible()
+  await expect(warning).toContainText('your place and your answer about the last promise')
+  await page.getByRole('radio', { name: 'Sunday' }).check()
+  await expect(warning).toHaveCount(0)
+})
+
+test('a result that can\u2019t be checked is not saved, and says so', async ({ page, backend, person, clock, network }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await toReview(page)
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  network.fail('POST', '/rpc/ledger_mark')
+  await button(page, 'Finish check-in').click()
+  await expect(page.getByRole('alert')).toContainText('Nothing was saved.')
+  expect(await promises(w)).toMatchObject([{ result: 'open' }])
+  await expect(page.getByRole('radio', { name: 'No promise this week' })).toBeChecked()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+})
+
+test.describe('in Tokyo, where the day comes before it does in UTC', () => {
+  const TOKYO = 'Asia/Tokyo'
+  test.use({ timezoneId: TOKYO })
+  test('a check-in opens on the person\u2019s own Sunday, and their week ends on their own Saturday', async ({ page, backend, person, clock }) => {
+    const w = new World({ backend, person })
+    // Eight on Sunday morning there, still Saturday in UTC.
+    await clock.to('2027-01-02T23:00:00Z', w, TOKYO)
+    expect(w.today).toBe('2027-01-03')
+    await w.account('Everyday', 'checking', usd(1000))
+    await w.job('Dining', 'spending', {}, usd(1000))
+    await saveProfile(w.db, person.sub, { timezone: TOKYO, checkinDay: 0 })
+    await finish(w, { next: DINING_80(w) })
+    await spend(w, 40)
+    // Half past eleven on Saturday night there.
+    await clock.to('2027-01-09T14:30:00Z', w, TOKYO)
+    expect(w.today).toBe('2027-01-09')
+    await spend(w, 39)
+    await signIn(page)
+    await expect(page.getByRole('link', { name: /^Next check-in/ })).toContainText('Sunday, Jan 10')
+    // Seven on Sunday morning, still Saturday in UTC.
+    await clock.to('2027-01-09T22:00:00Z', w, TOKYO)
+    expect(w.today).toBe('2027-01-10')
+    await spend(w, 30)
+    await page.reload()
+    await openCheckin(page)
+    await next(page)
+    await expect(promiseEnd(page)).toContainText('Kept: $79 of $80')
+    await expect(promiseEnd(page)).toContainText('Jan 3 to Jan 9')
+    await next(page)
+    await page.getByRole('radio', { name: 'No promise this week' }).check()
+    await button(page, 'Finish check-in').click()
+    await reaches(page, TITLES.done)
+    await expect(page.getByRole('region', { name: 'Next check-in' })).toContainText('Sunday, Jan 17')
+    expect(await promises(w)).toMatchObject([{ result: 'kept', actual: usd(79), madeOn: '2027-01-03' }])
+    expect(await kept(w)).toMatchObject({ finishedOn: '2027-01-10' })
+  })
 })
