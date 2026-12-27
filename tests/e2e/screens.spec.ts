@@ -104,6 +104,23 @@ test('every main screen fits, and grows, when the browser is set to text twice t
   expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('32px')
 })
 
+test('words are not cut in two on a wide screen with text twice the size either', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  const browser = await page.context().newCDPSession(page)
+  await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+  // Wide enough for the six job tiles on Home, at this size of text too.
+  await page.setViewportSize({ width: 1800, height: 900 })
+  await noFaults(page, w)
+})
+
+test('the job tiles on Home cut no word in two at the narrowest they are shown', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await page.setViewportSize({ width: 900, height: 800 })
+  await noFaults(page, w)
+})
+
 test('nothing moves on any main screen for someone who asked for less motion', async ({ page, backend, person, clock }) => {
   const w = await world({ backend, person })
   await clock.to('2027-01-10T18:00:00Z', w)

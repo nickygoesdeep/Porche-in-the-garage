@@ -38,7 +38,7 @@ export function CheckinDone({ checkin, isMine, notice, onNext }: Props) {
       <CheckinTop notice={notice} />
       <Title>Your check-in is done</Title>
       {onNext && (
-        <section className="card" aria-label="A new check-in">
+        <section className="card next-ready" aria-label="A new check-in">
           <h2>Your next check-in is ready</h2>
           <button type="button" className="button" onClick={onNext}>
             Start it

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-/** Text running past the edge of its tile or card, amounts cut in two, anything wider than the screen, and targets under 44px. */
+/** Text running past the edge of its tile or card, amounts and words cut in two, anything wider than the screen, and targets under 44px. */
 export const faults = (page: Page) =>
   page.evaluate(() => {
     const found: string[] = []
@@ -33,6 +33,25 @@ export const faults = (page: Page) =>
       const range = document.createRange()
       range.selectNodeContents(amount)
       if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) found.push(`an amount cut in two: ${amount.textContent}`)
+    }
+    // A word that has room on a line of its own never needs cutting. A longer one, such as a name of 40 letters, does.
+    // So does a web address, which is one long word.
+    for (const box of document.querySelectorAll<HTMLElement>('.card, .tile, .block, .notice, .lead, .title')) {
+      const style = getComputedStyle(box)
+      const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+      while (texts.nextNode()) {
+        const text = texts.currentNode
+        if (text.parentElement!.closest('.unseen, .address, option, script, style')) continue
+        for (const { 0: word, index } of text.textContent!.matchAll(/[\p{L}\p{N}']+/gu)) {
+          const range = document.createRange()
+          range.setStart(text, index)
+          range.setEnd(text, index + word.length)
+          const pieces = [...range.getClientRects()].filter((r) => r.width > 0)
+          const width = pieces.reduce((sum, r) => sum + r.width, 0)
+          if (new Set(pieces.map((r) => Math.round(r.top))).size > 1 && (width <= room || word.length <= 12)) found.push(`a word cut in two: ${word}`)
+        }
+      }
     }
     for (const target of document.querySelectorAll<HTMLElement>('main button, main a:not(p a), select, input')) {
       const { width, height } = (target.closest('label') ?? target).getBoundingClientRect()

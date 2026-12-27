@@ -84,6 +84,10 @@ export const Privacy = () => (
         use your unlocked device could read it. Signing out deletes it, so sign out on a device you share. We use this storage only to make the app work, not to
         follow you, and there are no analytics or advertising trackers.
       </p>
+      <p>
+        It also keeps what you typed in setup but haven't saved, and which balances you said match your bank in a check-in you haven't finished. Those stay in
+        the one tab until you close the tab or sign out. Your answer about this device's timezone, once you have given one, stays until you sign out.
+      </p>
     </Part>
     <Part title="If you connect an AI">
       <p>

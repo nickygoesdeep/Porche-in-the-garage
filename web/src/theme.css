@@ -505,10 +505,10 @@ legend {
   font-weight: 600;
 }
 
-/* Job tiles */
+/* Job tiles: two in a row, unless large text leaves no room for a whole word in each. */
 .tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(8.5rem, 50% - 5px)), 1fr));
   gap: 10px;
 }
 .tiles li {
@@ -652,6 +652,17 @@ legend {
 .row > .button {
   flex: none;
   margin-right: -8px;
+}
+/* With large text the button goes under the words, so that no word is cut in two. */
+.row.wraps {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.row.wraps > :first-child {
+  flex: 1 1 9rem;
+}
+.row.wraps > .button {
+  margin-left: auto;
 }
 .button.start {
   display: flex;
@@ -1196,6 +1207,7 @@ input[type='file']::file-selector-button {
 }
 .suggestion {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   width: 100%;
@@ -1207,6 +1219,8 @@ input[type='file']::file-selector-button {
   cursor: pointer;
 }
 .suggestion > span {
+  /* With large text the words go under the amount, so that none is cut in two. */
+  flex: 1 1 7rem;
   min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -1236,6 +1250,7 @@ input[type='file']::file-selector-button {
 .checkin form,
 .checkin .promise-end,
 .checkin .smaller,
+.checkin .next-ready,
 .checkin .panel {
   max-width: 42.5rem;
 }
@@ -1454,13 +1469,20 @@ nav .rail-only {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .tiles.six {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .landing {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-content: center;
     align-items: center;
     min-height: 100vh;
+  }
+}
+
+/* Six job tiles in a row only once each has room for a long word. */
+@media (min-width: 80em) {
+  .tiles.six {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 

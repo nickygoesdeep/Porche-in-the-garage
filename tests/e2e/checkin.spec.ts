@@ -821,6 +821,8 @@ test('an app left open on a finished check-in offers the next one once it is due
   await comeBack(page)
   const ready = page.getByRole('region', { name: 'A new check-in' })
   await expect(ready).toContainText('Your next check-in is ready')
+  const widthOf = async (name: string) => (await page.getByRole('region', { name, exact: true }).boundingBox())!.width
+  expect(await widthOf('A new check-in')).toBe(await widthOf('Next check-in'))
   expect(await faults(page)).toEqual([])
   await button(page, 'Start it').click()
   await reaches(page, TITLES.catchUp)

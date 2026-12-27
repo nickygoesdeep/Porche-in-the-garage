@@ -26,6 +26,12 @@ it('the privacy policy names what is kept without being typed in, and what outli
   expect(page).toMatch(/This stays after you disconnect it.+until you delete your account/)
 })
 
+it('the privacy policy names everything kept in the browser, and until when', () => {
+  const page = renderToStaticMarkup(createElement(Privacy))
+  expect(page).toMatch(/what you typed in setup but haven&#x27;t saved, and which balances you said match your bank.+until you close the tab or sign out/)
+  expect(page).toMatch(/Your answer about this device&#x27;s timezone.+until you sign out/)
+})
+
 it('choosing to let an AI make changes says what it can do, and not what only the person can', () => {
   const { hint } = ACCESS_OPTIONS.find((option) => option.value === 'edit')!
   expect(hint).toContain('which job a transaction is for')

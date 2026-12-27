@@ -50,7 +50,7 @@ export function Home() {
           {overspent.length > 0 && (
             <ul className="cards" aria-label="Overspent jobs">
               {overspent.map(({ job, by }) => (
-                <li key={job.id} className="card row">
+                <li key={job.id} className="card row wraps">
                   <span className="warning">
                     <Icon name="warning" />
                     <span>
