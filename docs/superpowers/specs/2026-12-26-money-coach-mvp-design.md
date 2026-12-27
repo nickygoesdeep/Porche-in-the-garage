@@ -283,9 +283,7 @@ The MVP is done when all of these are shown working on the live site:
 
 ## 13. Needs Nicky
 
-- **Database location (proposed).** Nicky asked to avoid paying for another project by using an existing one. Proposal: a separate project in a new *Free* Supabase organization, which costs $0. Nicky creates the organization.
-  - Why not share a SlipTrack project: both apps would share one user list and one sign-in system. An AI connected to this app would hold a token SlipTrack's own access rules accept; SlipTrack's server key could read everyone's finances; and deleting a SlipTrack account deletes the shared login.
-  - Free limits: 500 MB database, 50,000 monthly users, no automatic backups, paused after a week without activity. Before opening to the public, move to a paid plan or add our own backups.
+- **Database location [Nicky, 2026-12-26].** A separate project in Nicky's existing paid Supabase organization, at $10 a month. It has its own users and keys, so SlipTrack stays separate, and it doesn't pause when idle.
 - A Google sign-in client, created in Nicky's own Google account (steps will be provided).
 - The app's public name. "Garage" is the working name, kept in one setting. **[Call]**
 
