@@ -15,6 +15,12 @@ export function SaveNotice({ writer: { unconfirmed, news, checkAgain, dismiss } 
       return left[Math.min(at, left.length - 1)]
     })
   }
+  // Two can say the same words, and their buttons still need names of their own.
+  const nameOf = (at: number) => {
+    const { text } = news[at]!
+    const earlier = news.slice(0, at).filter((n) => n.text === text).length
+    return `Dismiss: ${text}${earlier > 0 ? ` (${earlier + 1})` : ''}`
+  }
   // With nothing in it, it would still take up a gap.
   if (!unconfirmed && news.length === 0) return null
   return (
@@ -32,7 +38,7 @@ export function SaveNotice({ writer: { unconfirmed, news, checkAgain, dismiss } 
         <div key={id} className="notice">
           <Icon name={isGood ? 'check' : 'warning'} />
           <p>{text}</p>
-          <button className="button text dismiss" aria-label={`Dismiss: ${text}`} onClick={() => close(id, at)}>
+          <button className="button text dismiss" aria-label={nameOf(at)} onClick={() => close(id, at)}>
             Dismiss
           </button>
         </div>

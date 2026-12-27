@@ -144,6 +144,27 @@ test('several notices are told apart, and closing them one by one keeps focus', 
   await expect(heading(page, 'Jobs')).toBeFocused()
 })
 
+test('two notices with the same words can be told apart by their buttons', async ({ page, backend, person, network }) => {
+  await world({ backend, person })
+  await signIn(page)
+  const goTo = (name: string) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click()
+  for (const count of [1, 2]) {
+    await goTo('Accounts')
+    await button(page, 'Change Everyday').click()
+    await page.getByLabel('What is the balance now?').fill('900')
+    network.fail('POST', '/rpc/correct_balance')
+    const release = network.hold('/rpc/correct_balance')
+    await button(page, 'Save balance').click()
+    await goTo('Jobs')
+    release('sent')
+    await expect(page.locator('.dismiss')).toHaveCount(count)
+  }
+  const texts = await page.locator('.notice', { has: page.locator('.dismiss') }).locator('p').allTextContents()
+  expect(new Set(texts).size).toBe(1)
+  const names = await button(page, /^Dismiss: /).evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
+  expect(new Set(names).size).toBe(2)
+})
+
 test('money owed is said as "You owe" wherever a balance is', async ({ page, backend, person }) => {
   const w = await world({ backend, person })
   await w.account('Visa', 'card', usd(-500), usd(500))
