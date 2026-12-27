@@ -1,5 +1,5 @@
 import { firstOfNextMonth, formatDay, monthName } from './dates.js'
-import { afterMove, jobAvailable, summary } from './ledger.js'
+import { afterMove, jobAvailable, missingMoney, summary } from './ledger.js'
 import { formatCents } from './money.js'
 import { isDueSoon, isNextMonthSoon, isSpread, nextDue, nextMonthShortfall, shortfall } from './shortfall.js'
 import type { Cents, Job, Ledger } from './types.js'
@@ -103,9 +103,15 @@ const GROUPS: Group[] = [
   shortNow((job) => job.kind === 'goal', (a, b) => a.short - b.short),
 ]
 
+/** The whole gap, in words. "Assigned" only when the jobs really hold that much. */
+export function missingWords(l: Ledger): string {
+  const { total, short } = missingMoney(l)
+  return short > 0 ? `You're ${formatCents(total)} short` : `You've assigned ${formatCents(total)} more than you have`
+}
+
 /** Which jobs could give money back when more is assigned than exists. */
 function takeBack(l: Ledger, today: string): Suggestion[] {
-  const missing = 0 - summary(l).noJobYet
+  const words = missingWords(l)
   const ofKind = (kind: Job['kind']) => l.jobs.filter((j) => j.kind === kind)
   const latestFirst =
     (undated: string): Compare =>
@@ -120,12 +126,12 @@ function takeBack(l: Ledger, today: string): Suggestion[] {
   ]
 
   const suggestions: Suggestion[] = []
-  let gap = missing
+  let gap = missingMoney(l).total
   for (const job of givers) {
     const amount = Math.min(gap, jobAvailable(l, job.id))
     if (amount <= 0) continue
     gap -= amount
-    const reason = `You've assigned ${formatCents(missing)} more than you have. ${job.name} can give back ${formatCents(amount)}`
+    const reason = `${words}. ${job.name} can give back ${formatCents(amount)}`
     suggestions.push({ fromJobId: job.id, toJobId: null, amount, freeUsed: 0, reason })
   }
   return suggestions

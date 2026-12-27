@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAssign, summary } from '../../core/src/ledger.js'
+import { canAssign, missingMoney, summary } from '../../core/src/ledger.js'
 import { suggest } from '../../core/src/suggest.js'
 import type { Account, Job, Ledger } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, usd, withAssignments, withTxns } from './build.js'
@@ -245,6 +245,20 @@ describe('suggest: more assigned than there is', () => {
     ])
   })
 
+  it('says how much of the gap no job can give back, when it is more than they hold', () => {
+    const l = ledger({
+      accounts: [cash(1000), account('visa', 'card', usd(-1500))],
+      jobs: [goal('vacation', { name: 'Vacation' })],
+      assignments: [hold('vacation', 100)],
+    })
+    expect(missingMoney(l)).toEqual({ total: usd(600), fromJobs: usd(100), short: usd(500) })
+    expect(suggest(l, TODAY)).toMatchObject([{ amount: usd(100), reason: "You're $600 short. Vacation can give back $100" }])
+  })
+
+  it('has nothing missing while money is free', () => {
+    expect(missingMoney(withJobs(10))).toEqual({ total: 0, fromJobs: 0, short: 0 })
+  })
+
   it('goes on to debts, spending, then bills with the latest due date first, skipping empty jobs', () => {
     const jobs = [
       rent({ id: 'bill-soon' }),
@@ -259,9 +273,9 @@ describe('suggest: more assigned than there is', () => {
     const held = ['bill-soon', 'bill-later', 'bill-undated', 'food', 'card-debt', 'trip']
     const l = ledger({ accounts: [cash(0)], jobs, assignments: held.map((id) => hold(id, 10)), txns: [spend('dining', 5)] })
     expect(names(l)).toEqual(['trip', 'card-debt', 'food', 'bill-undated', 'bill-later', 'bill-soon'])
-    // Each reason states the whole gap and what that one job can give.
-    expect(new Set(reasons(l).map((r) => r.split('.')[0]))).toEqual(new Set(["You've assigned $65 more than you have"]))
-    expect(reasons(l)[0]).toBe("You've assigned $65 more than you have. trip can give back $10")
+    // Each reason states the whole gap, $5 of it overspending that no job holds, and what that one job can give.
+    expect(new Set(reasons(l).map((r) => r.split('.')[0]))).toEqual(new Set(["You're $65 short"]))
+    expect(reasons(l)[0]).toBe("You're $65 short. trip can give back $10")
   })
 
   it('takes from the goal furthest away first, and undated goals last', () => {

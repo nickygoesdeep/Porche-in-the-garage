@@ -8,12 +8,12 @@ import { MoveMoney } from './MoveMoney.js'
 import { Suggestions } from './Suggestions.js'
 
 /** Giving every dollar a job: where it stands, the suggestions, and choosing for yourself. In setup and after it. */
-export function GiveMoney({ noJobs }: { noJobs: ReactNode }) {
+export function GiveMoney({ noJobs, jobsLink = false }: { noJobs: ReactNode; jobsLink?: boolean }) {
   const { ledger } = useApp().data
   const { noJobYet } = summary(ledger)
   return (
     <>
-      <MoneyMap {...moneyBlocks(ledger)} compact />
+      <MoneyMap {...moneyBlocks(ledger)} compact jobsLink={jobsLink} />
       <p className={noJobYet < 0 ? 'standing warning' : 'standing'} aria-live="polite">
         {noJobYet < 0 && <Icon name="warning" />}
         {everyDollarHasAJob(ledger) && <Icon name="check" />}

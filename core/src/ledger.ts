@@ -106,6 +106,17 @@ export function summary(l: Ledger): {
   }
 }
 
+/**
+ * How far free money is below zero. `fromJobs` is as much of it as jobs hold and could give back. `short` is
+ * the rest: cash less new card charges is itself below zero by that much, so no job can make it up.
+ */
+export function missingMoney(l: Ledger): { total: Cents; fromJobs: Cents; short: Cents } {
+  const { noJobYet, spendable } = summary(l)
+  const missing = Math.max(0, 0 - noJobYet)
+  const short = Math.min(missing, Math.max(0, 0 - spendable))
+  return { total: missing, fromJobs: missing - short, short }
+}
+
 /** What there is at one end of a move: a job's money, or the free money for null. */
 export const availableIn = (l: Ledger, jobId: string | null): Cents =>
   jobId === null ? summary(l).noJobYet : jobAvailable(l, jobId)

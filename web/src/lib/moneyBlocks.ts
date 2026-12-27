@@ -1,5 +1,6 @@
 import { jobAvailable, summary } from '../../../core/src/ledger.js'
 import { formatCents } from '../../../core/src/money.js'
+import { missingWords } from '../../../core/src/suggest.js'
 import type { Cents, Job, Ledger } from '../../../core/src/types.js'
 import type { BlockItem } from './blockLayout.js'
 
@@ -12,8 +13,7 @@ export const holdsMoney = (l: Ledger): boolean => l.jobs.some((j) => jobAvailabl
 export function freeMoneyTitle(l: Ledger): string {
   const { noJobYet } = summary(l)
   if (noJobYet > 0) return `${formatCents(noJobYet)} has no job yet`
-  if (noJobYet < 0 && !holdsMoney(l)) return `You're ${formatCents(-noJobYet)} short`
-  if (noJobYet < 0) return `You've assigned ${formatCents(-noJobYet)} more than you have`
+  if (noJobYet < 0) return missingWords(l)
   return everyDollarHasAJob(l) ? 'Every dollar has a job' : 'No money to give a job yet'
 }
 

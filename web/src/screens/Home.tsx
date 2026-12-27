@@ -1,4 +1,4 @@
-import { summary } from '../../../core/src/ledger.js'
+import { missingMoney, summary } from '../../../core/src/ledger.js'
 import { formatCents } from '../../../core/src/money.js'
 import { useApp } from '../lib/app.js'
 import { homeTiles } from '../lib/homeTiles.js'
@@ -34,8 +34,8 @@ export function Home() {
       </div>
       <div className="home">
         <div className="home-main">
-          {noJobYet < 0 && <TooMuch by={-noJobYet} holding={items.length > 0} />}
-          <MoneyMap items={items} />
+          {noJobYet < 0 && <TooMuch />}
+          <MoneyMap items={items} jobsLink />
           {noJobYet > 0 && (
             <a {...linkTo('/give')} className="button outline phone-only">
               Give it a job
@@ -82,14 +82,22 @@ export function Home() {
   )
 }
 
-/** Less than no free money: what that means, and which jobs could give some back. */
-function TooMuch({ by, holding }: { by: number; holding: boolean }) {
+/** Less than no free money: why, what jobs could give back, and what they can't. */
+function TooMuch() {
+  const { ledger } = useApp().data
+  const { fromJobs, short } = missingMoney(ledger)
+  const { cash, cardNew } = summary(ledger)
+  const why =
+    cardNew > 0 && cash >= 0
+      ? `Your new card charges are ${formatCents(short)} more than your cash`
+      : `${formatCents(short)} more has gone out than you had`
   return (
     <>
       <p className="lead">
-        {holding
-          ? `Your jobs hold ${formatCents(by)} that isn't there. Choose where to take it back from, and the rest is real again.`
-          : 'More has gone out, or is owed on your cards, than you have in cash. No job holds money to take back, so this clears as money comes in.'}
+        {short === 0 && `Your jobs hold ${formatCents(fromJobs)} that isn't there. Choose where to take it back from, and the rest is real again.`}
+        {short > 0 && fromJobs > 0 && `Your jobs can give back ${formatCents(fromJobs)}. `}
+        {short > 0 && fromJobs === 0 && 'No job holds money to take back. '}
+        {short > 0 && `${why}, so you stay ${formatCents(short)} short until money comes in.`}
       </p>
       <Suggestions />
     </>

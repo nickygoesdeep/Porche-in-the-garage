@@ -12,6 +12,7 @@ export function Give() {
     <>
       <Title>Give every dollar a job</Title>
       <GiveMoney
+        jobsLink
         noJobs={
           <p>
             You don't have any jobs yet. <a {...linkTo('/jobs')}>Add one in Jobs</a>, then come back.
