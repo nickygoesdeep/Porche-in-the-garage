@@ -175,7 +175,7 @@ PHONE: Home                         Tabs
 - **Setup**: add accounts, say how much of each card balance is being paid now or over time, pick from starter jobs, give every dollar a job.
 - **Public pages**: a short landing page, privacy policy, terms.
 
-Look: calm and confident, readable at a glance, one-thumb on a phone. Not SlipTrack's dark sports look, not a casino, not a spreadsheet. Light and dark. Status never by colour alone; 44pt touch targets; reduced motion respected. Visual detail is left to the builder, but Nicky sees Home, Jobs and the check-in before the rest is styled.
+Look: calm and confident, readable at a glance, one-thumb on a phone. Not SlipTrack's dark sports look, not a casino, not a spreadsheet. Light and dark. Status never by colour alone; 44pt touch targets; reduced motion respected. Nicky chose the *Blocks* look on 2026-12-26: see `docs/design/look.md`.
 
 ## 6. Getting data in
 
