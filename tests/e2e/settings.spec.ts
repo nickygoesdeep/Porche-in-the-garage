@@ -386,6 +386,35 @@ test.describe('deleting the account', () => {
     await expect(page.getByRole('alert')).toContainText("couldn't confirm")
   })
 
+  for (const [what, words, next] of [
+    ['a refusal', 'was not deleted', 'Delete my account for good'],
+    ['that a new sign-in is needed', 'sign in with Google again', 'Sign in with Google again'],
+  ] as const) {
+    test(`says ${what} when the answer comes after the screen has changed`, async ({ page, backend, person }) => {
+      await world({ backend, person })
+      await open(page, '/settings/delete-account')
+      let answer!: () => void
+      const held = new Promise<void>((resolve) => (answer = resolve))
+      await page.route('**/api/account-delete', async (route) => {
+        await held
+        await route.fulfill({ status: 502, json: { error: what === 'a refusal' ? 'not_deleted' : 'sign_in_again' } })
+      })
+      await type(page)
+      await press(page)
+      await expect(button(page, 'Deleting...')).toBeVisible()
+      await backend.db.owner('delete from checkins where user_id = $1', [person.sub])
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      answer()
+      await expect(page.getByRole('alert')).toContainText(words)
+      await expect(button(page, next)).toBeEnabled()
+      // Nothing is in doubt, so nothing follows them.
+      await page.getByRole('link', { name: 'Settings', exact: true }).click()
+      await expect(page.getByText("We couldn't confirm that your account was deleted.")).toHaveCount(0)
+    })
+  }
+
   test('says it is still there only when no try can be under way', async ({ page, backend, person, network }) => {
     await world({ backend, person })
     await open(page, '/settings/delete-account')
@@ -468,7 +497,7 @@ test.describe('when the money cannot be loaded', () => {
         await failing({ page, backend, person, network })
         await page.reload()
       }
-      await expect(page.getByText("We couldn't confirm that was saved.")).toBeVisible(SLOW)
+      await expect(page.getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible(SLOW)
       const access = async () => (await loadAgents(backend.db.client(person))).map((a) => a.access)
       await button(page, 'Change what Helper may do').click()
       await page.getByRole('radio', { name: /^Can look(?! and)/ }).check()
@@ -484,7 +513,7 @@ test.describe('when the money cannot be loaded', () => {
       await expect(ais(page).getByText('Helper is disconnected.')).toBeVisible()
       expect(await access()).toEqual([])
       // The doubt itself is untouched.
-      await expect(page.getByText("We couldn't confirm that was saved.")).toBeVisible()
+      await expect(page.getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible()
     })
   }
 

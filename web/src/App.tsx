@@ -3,6 +3,7 @@ import { lazy, Suspense, useMemo, useState, type ComponentProps } from 'react'
 import type { AccountTools } from './lib/accountTools.js'
 import { startOfActivity } from './lib/activityView.js'
 import { AppContext, type App as AppValue } from './lib/app.js'
+import { afterTry, type Tried } from './lib/deleteAccount.js'
 import { supabase } from './lib/supabase.js'
 import { useLedger } from './lib/useLedger.js'
 import { usePlaceKeeper } from './lib/usePlaceKeeper.js'
@@ -59,10 +60,10 @@ const Loading = () => (
 function WithDatabase({ db }: { db: SupabaseClient }) {
   const session = useSession(db.auth)
   const [deleted, setDeleted] = useState<Deleted | null>(null)
-  /** Who tried to delete their account without hearing whether it worked. */
-  const [unsure, setUnsure] = useState<string | null>(null)
+  /** Who tried to delete their account, and how that went. */
+  const [tries, setTries] = useState<(Tried & { userId: string }) | null>(null)
   if (session.kind === 'loading') return <Loading />
-  if (session.kind === 'signed-out') return <Landing db={db} error={session.error} deleted={deleted} isUnsure={unsure !== null} />
+  if (session.kind === 'signed-out') return <Landing db={db} error={session.error} deleted={deleted} isUnsure={tries?.isUnsure} />
   // The key throws away everything held in memory when the person changes.
   const onDeleted = () => {
     setDeleted('clearing')
@@ -70,7 +71,14 @@ function WithDatabase({ db }: { db: SupabaseClient }) {
     void forgetEverything(db.auth).then((ok) => setDeleted(ok ? 'cleared' : 'not_cleared'))
   }
   const { userId } = session
-  return <SignedIn key={userId} db={db} userId={userId} deletion={{ isUnsure: unsure === userId, onUnsure: () => setUnsure(userId), onDeleted }} />
+  const mine = (all: typeof tries) => (all?.userId === userId ? all : null)
+  const deletion = {
+    tried: mine(tries),
+    onTry: () => setTries((all) => ({ userId, isUnsure: mine(all)?.isUnsure ?? false, outcome: null })),
+    onNotDeleted: (outcome: Parameters<typeof afterTry>[1]) => setTries((all) => ({ userId, ...afterTry(mine(all), outcome) })),
+    onDeleted,
+  }
+  return <SignedIn key={userId} db={db} userId={userId} deletion={deletion} />
 }
 
 interface SignedInProps {
@@ -101,7 +109,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   const saveNotices = (
     <>
       <SaveNotice writer={writer} />
-      {deletion.isUnsure && !isDeleting && <DeletionUnsure />}
+      {deletion.tried?.isUnsure && !isDeleting && <DeletionUnsure />}
     </>
   )
   const tools: AccountTools = { db, today, timezone, isOffline: !isOnline, writer, refresh }

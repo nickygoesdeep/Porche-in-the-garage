@@ -30,5 +30,16 @@ export async function deleteAccount(auth: SupabaseClient['auth']): Promise<Delet
   }
 }
 
-/** What to say after this try. An earlier one that never got an answer may still go through, so a refusal now doesn't settle it. */
-export const afterEarlier = (earlier: 'unknown' | null, now: Exclude<Deletion, 'deleted'>) => (earlier && now === 'not_deleted' ? earlier : now)
+/** How deleting went so far, for one person. */
+export interface Tried {
+  /** Some try got no answer, so it may still go through. */
+  isUnsure: boolean
+  /** What to say about the last try, or null while one is under way. */
+  outcome: Exclude<Deletion, 'deleted'> | null
+}
+
+/** After a try. A refusal now doesn't settle an earlier try that never got an answer. */
+export function afterTry(before: Tried | null, now: Exclude<Deletion, 'deleted'>): Tried {
+  const isUnsure = now === 'unknown' || (before?.isUnsure ?? false)
+  return { isUnsure, outcome: isUnsure && now === 'not_deleted' ? 'unknown' : now }
+}

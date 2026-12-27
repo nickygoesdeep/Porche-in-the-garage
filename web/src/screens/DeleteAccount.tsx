@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { APP_NAME } from '../../../core/src/config.js'
 import type { AccountTools } from '../lib/accountTools.js'
-import { afterEarlier, deleteAccount, type Deletion } from '../lib/deleteAccount.js'
+import { deleteAccount, type Deletion, type Tried } from '../lib/deleteAccount.js'
 import { continueWithGoogle } from '../lib/signIn.js'
 import { BackLink } from '../ui/BackLink.js'
 import { TextField } from '../ui/fields.js'
@@ -13,18 +13,19 @@ const WORD = 'delete'
 
 interface Props {
   tools: AccountTools
-  /** An earlier try got no answer. Kept by the app, since what is on screen can change completely once the account is gone. */
-  isUnsure: boolean
-  onUnsure: () => void
+  /** How earlier tries went. Kept by the app, since this can be drawn afresh before the answer comes, by a change of layout. */
+  tried: Tried | null
+  onTry: () => void
+  onNotDeleted: (outcome: Exclude<Deletion, 'deleted'>) => void
   onDeleted: () => void
 }
 
-export function DeleteAccount({ tools, isUnsure, onUnsure, onDeleted }: Props) {
+export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: Props) {
   const { db, isOffline, writer } = tools
   const [email, setEmail] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
   const [error, setError] = useState<string>()
-  const [state, setState] = useState<'idle' | 'busy' | Exclude<Deletion, 'deleted'>>('idle')
+  const [isBusy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const form = useRef<HTMLFormElement>(null)
 
@@ -48,21 +49,20 @@ export function DeleteAccount({ tools, isUnsure, onUnsure, onDeleted }: Props) {
     // Nothing else may be saved while it is being deleted. A save still in doubt goes with the rest, so it can't stand in the way.
     const finish = writer.start()
     if (!finish && !writer.unconfirmed) return
-    setState('busy')
+    setBusy(true)
+    onTry()
     const outcome = await deleteAccount(db.auth)
     if (outcome === 'deleted') return onDeleted()
     finish?.()
-    if (outcome === 'unknown') onUnsure()
-    setState(afterEarlier(isUnsure ? 'unknown' : null, outcome))
+    onNotDeleted(outcome)
+    setBusy(false)
   }
 
   async function signInAgain() {
     setFailure(await continueWithGoogle(db.auth, `${window.location.origin}/settings/delete-account`))
   }
 
-  const isBusy = state === 'busy'
-  // The answer can come after this was drawn afresh, which a change of layout does.
-  const outcome = state === 'idle' && isUnsure ? 'unknown' : state
+  const outcome = tried?.outcome
   return (
     <>
       <BackLink to="/settings">Settings</BackLink>
@@ -96,15 +96,15 @@ export function DeleteAccount({ tools, isUnsure, onUnsure, onDeleted }: Props) {
         <p className="hint">If it's more than ten minutes since you signed in, you'll be asked to sign in with Google again first.</p>
         <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
           <TextField label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} error={error} />
-          {state === 'sign_in_again' && <Problem>This needs a more recent sign-in. To go on, sign in with Google again, then finish here.</Problem>}
-          {state === 'not_deleted' && <Problem>That was refused, so your account was not deleted. You can try again.</Problem>}
+          {outcome === 'sign_in_again' && <Problem>This needs a more recent sign-in. To go on, sign in with Google again, then finish here.</Problem>}
+          {outcome === 'not_deleted' && <Problem>That was refused, so your account was not deleted. You can try again.</Problem>}
           {outcome === 'unknown' && (
             <Problem>We couldn't confirm that your account was deleted. It may or may not be gone. It's safe to press the button again to find out.</Problem>
           )}
           {failure && <Problem>{failure}</Problem>}
           {isOffline && <p className="hint">You're offline, so this can't be done now.</p>}
           <div className="actions">
-            {state === 'sign_in_again' ? (
+            {outcome === 'sign_in_again' ? (
               <button type="button" className="button" onClick={() => void signInAgain()}>
                 Sign in with Google again
               </button>

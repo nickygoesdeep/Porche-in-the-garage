@@ -1,6 +1,6 @@
 import { AuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { afterEarlier, deleteAccount } from '../../web/src/lib/deleteAccount.js'
+import { afterTry, deleteAccount } from '../../web/src/lib/deleteAccount.js'
 
 beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => {}))
 afterEach(() => {
@@ -27,7 +27,10 @@ it('passes on only what the server is sure of', async () => {
 })
 
 it('does not let a refusal now speak for an earlier try that may still go through', () => {
-  expect(afterEarlier('unknown', 'not_deleted')).toBe('unknown')
-  expect(afterEarlier('unknown', 'sign_in_again')).toBe('sign_in_again')
-  expect(afterEarlier(null, 'not_deleted')).toBe('not_deleted')
+  const unsure = afterTry(null, 'unknown')
+  expect(unsure).toEqual({ isUnsure: true, outcome: 'unknown' })
+  expect(afterTry(unsure, 'not_deleted')).toEqual({ isUnsure: true, outcome: 'unknown' })
+  expect(afterTry(unsure, 'sign_in_again')).toEqual({ isUnsure: true, outcome: 'sign_in_again' })
+  expect(afterTry(afterTry(unsure, 'sign_in_again'), 'not_deleted')).toEqual({ isUnsure: true, outcome: 'unknown' })
+  expect(afterTry(null, 'not_deleted')).toEqual({ isUnsure: false, outcome: 'not_deleted' })
 })
