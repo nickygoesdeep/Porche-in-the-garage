@@ -1191,6 +1191,60 @@ input[type='file']::file-selector-button {
   font-variant-numeric: tabular-nums;
 }
 
+/* The check-in: the whole screen, with no tabs */
+.checkin {
+  margin: 0 auto;
+  max-width: 1216px;
+}
+.checkin .setup-top .icon-link {
+  margin-right: -12px;
+}
+.checkin form,
+.checkin .promise-end,
+.checkin .panel {
+  max-width: 680px;
+}
+.promise-end h2 {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.promise-end .words {
+  font-size: 18px;
+}
+.compare {
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-bottom: -8px;
+}
+.step-actions {
+  margin-top: 8px;
+}
+.reminder,
+.done-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.done-cards {
+  gap: 14px;
+  max-width: 680px;
+}
+.next-check-in {
+  color: inherit;
+  text-decoration: none;
+}
+@media (max-width: 899px) {
+  .checkin .step-actions,
+  .checkin > form > .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .checkin .step-actions .button,
+  .checkin > form > .actions .button {
+    justify-self: stretch;
+  }
+}
+
 /* Net worth */
 .net-worth {
   align-self: start;

@@ -73,10 +73,18 @@ export function SelectField({ label, value, onChange, error, children }: SelectF
   )
 }
 
-export function CheckField({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+interface CheckFieldProps {
+  label: string
+  /** Said instead of the label, where several on the page would sound the same. */
+  name?: string
+  checked: boolean
+  onChange: (on: boolean) => void
+}
+
+export function CheckField({ label, name, checked, onChange }: CheckFieldProps) {
   return (
     <label className="choice">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" aria-label={name} checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}</span>
     </label>
   )

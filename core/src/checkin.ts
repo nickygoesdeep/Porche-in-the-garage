@@ -42,17 +42,25 @@ export function currentDue(
   finished: Checkin[],
   today: string,
 ): Due {
-  const isCovered = (due: string): boolean =>
-    finished.some(
-      (c) =>
-        c.finishedAt !== null &&
-        (daysBetween(c.dueDate, due) < MIN_DAYS_APART || (c.finishedOn !== null && due <= c.finishedOn)),
-    )
+  const isCovered = (due: string): boolean => coveredBy(due, finished) !== null
   const latest = addDays(today, -((dayOfWeek(today) - checkinDay + 7) % 7))
   if (!isCovered(latest)) return { dueDate: latest, isOpen: true }
   let next = addDays(latest, 7)
   while (isCovered(next)) next = addDays(next, 7)
   return { dueDate: next, isOpen: false }
+}
+
+/** The finished check-in that already covers this due date, or null. The database refuses to finish a covered one. */
+export const coveredBy = (due: string, checkins: Checkin[]): Checkin | null =>
+  checkins.find(
+    (c) => c.finishedAt !== null && (daysBetween(c.dueDate, due) < MIN_DAYS_APART || (c.finishedOn !== null && due <= c.finishedOn)),
+  ) ?? null
+
+/** The check-in that settled a promise, or null while it is open: the first it was old enough for. */
+export function reviewedIn(p: Promise_, checkins: Checkin[]): Checkin | null {
+  if (p.result === 'open') return null
+  const fits = checkins.filter((c) => c.finishedOn !== null && isReadyForReview(p, c.finishedOn))
+  return fits.toSorted((a, b) => (a.finishedOn! < b.finishedOn! ? -1 : 1))[0] ?? null
 }
 
 /** Whether the next check-in can be done before its day. Within a week, so that doing it again never skips weeks. */
@@ -107,4 +115,13 @@ export function steps(
     { name: 'make_promise', count: carriesOver ? 0 : 1 },
   ]
   return all.filter(({ name, count }) => count > 0 || name === 'catch_up')
+}
+
+export const STEP_ORDER: readonly StepName[] = ['catch_up', 'confirm', 'cover', 'assign', 'review_promise', 'make_promise']
+
+/** Where to be, of the steps there are: where they left it, or if that has nothing left to do, the next that has. */
+export function placeIn(left: StepName | null, names: StepName[]): StepName {
+  if (left === null) return names[0]!
+  const from = STEP_ORDER.indexOf(left)
+  return names.find((n) => STEP_ORDER.indexOf(n) >= from) ?? names.at(-1)!
 }

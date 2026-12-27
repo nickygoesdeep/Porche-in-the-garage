@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  changedSince, howItWent, isReadyForReview, judgedPeriod, payNeeded, promiseProgress, type Promise_, promiseWindow, settlement,
+  changedSince, gapOf, howItWent, newChargesOn, isReadyForReview, judgedPeriod, payNeeded, promiseProgress, type Promise_, promiseWindow, settlement,
 } from '../../core/src/promises.js'
 import type { Assignment, Ledger, Txn } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withAssignments, withTxns } from './build.js'
@@ -478,4 +478,18 @@ describe('changedSince', () => {
     expect(changedSince(saving, after, REVIEW)).toBeNull()
     expect(changedSince(promise({}), spent(95), REVIEW)).toBeNull()
   })
+})
+
+describe('gapOf', () => {
+  it('is how far off the amount it was, never below zero', () => {
+    expect(gapOf(promise({}), usd(95))).toBe(usd(15))
+    expect(gapOf(promise({ kind: 'save' }), usd(-10))).toBe(usd(90))
+    expect(gapOf(promise({ kind: 'pay_debt' }), usd(80))).toBe(0)
+    expect(gapOf(promise({ kind: 'own_words', amount: null }), 0)).toBe(0)
+  })
+})
+
+it('newChargesOn is what a card owes beyond the old balance', () => {
+  const l = { ...start, accounts: [account('visa', 'card', usd(-5200), usd(5000)), account('credit', 'card', usd(20)), account('car', 'loan', usd(-90))] }
+  expect(['visa', 'credit', 'car', 'gone'].map((id) => newChargesOn(l, id))).toEqual([usd(200), 0, 0, 0])
 })

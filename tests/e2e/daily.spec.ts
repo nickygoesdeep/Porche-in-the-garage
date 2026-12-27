@@ -596,8 +596,7 @@ test.describe('Home', () => {
     await backend.db.owner('alter table checkins enable trigger user')
     await comeBack(page)
     await page.getByRole('link', { name: /^Start your check-in/ }).click()
-    await expect(heading(page, 'Check-in')).toBeVisible()
-    await expect(page.getByText('This screen is not built yet.')).toBeVisible()
+    await expect(heading(page, 'Catch up with your bank')).toBeFocused()
   })
 
   test("shows this week's promise and how it is going", async ({ page, backend, person }) => {

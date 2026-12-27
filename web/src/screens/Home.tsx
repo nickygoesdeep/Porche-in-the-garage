@@ -10,6 +10,7 @@ import { MoneyMap } from '../ui/MoneyMap.js'
 import { Suggestions } from '../ui/Suggestions.js'
 import { Title } from '../ui/Title.js'
 import { CheckinCard } from './home/CheckinCard.js'
+import { ChangedPromise } from './home/ChangedPromise.js'
 import { NextBills } from './home/NextBills.js'
 import { PromiseCard } from './home/PromiseCard.js'
 
@@ -62,6 +63,7 @@ export function Home() {
         <div className="home-side">
           <CheckinCard />
           <PromiseCard />
+          <ChangedPromise />
           <NextBills />
           <p className="card row net">
             <span>Net worth</span>

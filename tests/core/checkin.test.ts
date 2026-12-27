@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { canStartEarly, type Checkin, currentDue, reviewDateOf, steps } from '../../core/src/checkin.js'
+import { canStartEarly, type Checkin, coveredBy, currentDue, placeIn, reviewDateOf, reviewedIn, steps } from '../../core/src/checkin.js'
 import { addDays } from '../../core/src/dates.js'
 import type { Promise_ } from '../../core/src/promises.js'
 import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withAssignments, withTxns } from './build.js'
@@ -239,5 +239,33 @@ describe('canStartEarly', () => {
     expect(canStartEarly({ dueDate: '2027-01-10', isOpen: false }, '2027-01-04')).toBe(true)
     expect(canStartEarly({ dueDate: '2027-01-10', isOpen: false }, '2027-01-03')).toBe(false)
     expect(canStartEarly({ dueDate: '2027-01-10', isOpen: true }, '2027-01-10')).toBe(false)
+  })
+})
+
+describe('placeIn', () => {
+  it('is where they left it, or the next step there still is, or the last', () => {
+    expect(placeIn(null, ['catch_up', 'cover'])).toBe('catch_up')
+    expect(placeIn('cover', ['catch_up', 'cover', 'make_promise'])).toBe('cover')
+    expect(placeIn('confirm', ['catch_up', 'assign', 'make_promise'])).toBe('assign')
+    expect(placeIn('make_promise', ['catch_up', 'assign'])).toBe('assign')
+  })
+})
+
+describe('coveredBy', () => {
+  it('is the finished check-in that a due date no longer needs, whichever day it was for', () => {
+    const late = finished('2027-01-03', '2027-01-09')
+    expect(coveredBy('2027-01-03', [late])).toBe(late)
+    expect(coveredBy('2027-01-08', [late])).toBe(late)
+    expect(coveredBy('2027-01-10', [late])).toBeNull()
+    expect(coveredBy('2027-01-03', [{ ...late, finishedAt: null, finishedOn: null }])).toBeNull()
+  })
+})
+
+describe('reviewedIn', () => {
+  it('is the first check-in a settled promise was old enough for', () => {
+    const settled = { ...promise('missed'), madeOn: '2027-01-09' }
+    const checkins = [finished('2027-01-17'), finished('2027-01-03', '2027-01-09'), finished('2027-01-10'), finished('2027-01-24')]
+    expect(reviewedIn(settled, checkins)?.finishedOn).toBe('2027-01-17')
+    expect(reviewedIn({ ...settled, result: 'open' }, checkins)).toBeNull()
   })
 })

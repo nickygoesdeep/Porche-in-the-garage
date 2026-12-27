@@ -1,6 +1,7 @@
-import { currentDue } from '../../../../core/src/checkin.js'
+import { reviewDateOf } from '../../../../core/src/checkin.js'
+import { formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
-import { promiseProgress } from '../../../../core/src/promises.js'
+import { judgedPeriod, promiseProgress } from '../../../../core/src/promises.js'
 import { useApp } from '../../lib/app.js'
 import { promiseTitle, promiseWords } from '../../lib/promiseWords.js'
 import { Words } from '../../ui/Words.js'
@@ -13,9 +14,9 @@ export function PromiseCard() {
   const { ledger, promises, profile, checkins } = data
   const promise = promises.find((p) => p.result === 'open')
   if (!promise) return null
-  const { dueDate } = currentDue(profile?.checkinDay ?? 0, checkins, today)
-  const progress = promiseProgress(promise, ledger, dueDate > today ? dueDate : today)
-  const { amount } = promise
+  const review = reviewDateOf(promise, profile?.checkinDay ?? 0, checkins, today)
+  const progress = promiseProgress(promise, ledger, review)
+  const { amount, payTold } = promise
   const said = promiseWords(promise, progress)
   // Whole parts only, so it never looks finished before it is.
   const filled = amount === null ? 0 : Math.min(PARTS, Math.max(0, Math.floor((progress.actual * PARTS) / amount)))
@@ -31,6 +32,11 @@ export function PromiseCard() {
             <span key={i} className={i < filled ? 'done' : undefined} />
           ))}
         </div>
+      )}
+      {payTold !== null && progress.result === 'open' && (
+        <p className="hint">
+          Pay {formatCents(payTold)} in all by {formatDay(judgedPeriod(promise, review).to, today)}.
+        </p>
       )}
     </section>
   )

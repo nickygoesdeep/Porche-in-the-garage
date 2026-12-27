@@ -4,7 +4,7 @@ import type { AccountKind, Cents, Job, Ledger } from '../../core/src/types.js'
 import { addAccount } from '../../data/accounts.js'
 import { addJob, type NewJob } from '../../data/jobs.js'
 import { loadLedger } from '../../data/loadLedger.js'
-import { saveProfile } from '../../data/profile.js'
+import { saveProfile, type Profile } from '../../data/profile.js'
 import { addTxns, assignMoney, finishCheckin } from '../../data/writes.js'
 import type { FakeBackend } from './fakeBackend.js'
 
@@ -20,12 +20,14 @@ export class World {
   readonly accounts: Record<string, string> = {}
   readonly jobs: Record<string, string> = {}
   readonly #userId: string
+  /** The date everything is entered on. */
+  today = today
   constructor({ backend, person }: Where) {
     this.db = backend.db.client(person)
     this.#userId = person.sub
   }
   async account(name: string, kind: AccountKind, startBalance: Cents, startCarriedDebt = 0): Promise<string> {
-    const row = { name, kind, startDate: addDays(today, -60), startBalance, startCarriedDebt }
+    const row = { name, kind, startDate: addDays(this.today, -60), startBalance, startCarriedDebt }
     return (this.accounts[name] = (await addAccount(this.db, row, crypto.randomUUID())).id)
   }
   async job(name: string, kind: Job['kind'], over: Partial<NewJob> = {}, holding: Cents = 0): Promise<string> {
@@ -37,11 +39,11 @@ export class World {
   }
   assign(from: string | null, to: string | null, amount: Cents) {
     const id = (name: string | null) => (name === null ? null : this.jobs[name]!)
-    return assignMoney(this.db, { fromJobId: id(from), toJobId: id(to), amount, date: today, key: crypto.randomUUID() })
+    return assignMoney(this.db, { fromJobId: id(from), toJobId: id(to), amount, date: this.today, key: crypto.randomUUID() })
   }
   spend(job: string | null, amount: Cents, account = 'Everyday') {
     const row = {
-      accountId: this.accounts[account]!, date: today, amount: -amount, description: 'Shop', merchant: 'Shop', confirmed: true, counted: true,
+      accountId: this.accounts[account]!, date: this.today, amount: -amount, description: 'Shop', merchant: 'Shop', confirmed: true, counted: true,
       splits: [{ jobId: job === null ? null : this.jobs[job]!, amount: -amount }],
     }
     return addTxns(this.db, [row], crypto.randomUUID())
@@ -57,8 +59,8 @@ export class World {
     return (await this.load()).jobs.find((j) => j.id === this.jobs[name])!
   }
   /** Finishes setup, so that signing in opens Home. */
-  async ready() {
-    await saveProfile(this.db, this.#userId, { timezone: 'America/Chicago', checkinDay: 0 })
-    await finishCheckin(this.db, { dueDate: today, finishedOn: today, settled: null, next: null, key: crypto.randomUUID() })
+  async ready(checkinDay: Profile['checkinDay'] = 0, timezone = 'America/Chicago') {
+    await saveProfile(this.db, this.#userId, { timezone, checkinDay })
+    await finishCheckin(this.db, { dueDate: this.today, finishedOn: this.today, settled: null, next: null, key: crypto.randomUUID() })
   }
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { APP_NAME } from '../../../core/src/config.js'
 import { linkTo, type Route } from '../lib/useRoute.js'
-import { useTitleFocus } from '../lib/useTitleFocus.js'
+import { CheckinBanner } from './CheckinBanner.js'
 import { Icon, type IconName } from './Icon.js'
 
 const TABS: { route: Route; name: string; icon: IconName }[] = [
@@ -17,12 +17,11 @@ const TABS: { route: Route; name: string; icon: IconName }[] = [
 const tabOf = (route: Route): Route => {
   if (route.startsWith('/jobs/')) return '/jobs'
   if (route.startsWith('/activity/')) return '/activity'
-  return route === '/give' || route === '/check-in' ? '/' : route
+  return route === '/give' ? '/' : route
 }
 
 /** Four tabs along the bottom of a phone, or a rail down the side from 900 wide. */
 export function Shell({ route, notice, children }: { route: Route; notice: ReactNode; children: ReactNode }) {
-  useTitleFocus(route)
   return (
     <div className="shell">
       <nav aria-label="Main">
@@ -41,6 +40,7 @@ export function Shell({ route, notice, children }: { route: Route; notice: React
       </nav>
       <main className="page">
         {notice}
+        {route !== '/' && <CheckinBanner />}
         {children}
       </main>
     </div>

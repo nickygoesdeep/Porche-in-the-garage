@@ -1,0 +1,601 @@
+import { readFileSync } from 'node:fs'
+import type { BrowserContext, Page } from '@playwright/test'
+import { dayOfWeek, addDays, formatDay, todayIn } from '../../core/src/dates.js'
+import type { Cents } from '../../core/src/types.js'
+import { loadCheckins, saveProfile } from '../../data/profile.js'
+import { loadPromises } from '../../data/promises.js'
+import { addTxns, finishCheckin, giveJobs, saveTransfer, type FinishCheckin } from '../../data/writes.js'
+import { faults } from './faults.js'
+import { expect, heading, signIn, test as base } from './fixtures.js'
+import type { FakeBackend } from './fakeBackend.js'
+import { usd, World, type Where } from './world.js'
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const TITLES = {
+  catchUp: 'Catch up with your bank', confirm: 'Things to check', cover: 'Cover overspending', assign: 'Give every dollar a job',
+  review: 'How did your promise go?', promise: "This week's promise", done: 'Your check-in is done',
+}
+
+/** The clock of the person, the database and sign-in, all together. Everything here starts on Sunday, Jan 3, 2027. */
+interface Clock {
+  /** Makes it this moment everywhere, and enters what the world adds from now on that day. */
+  to(moment: string, w?: World): Promise<void>
+}
+const START = '2027-01-03T18:00:00Z'
+const DAY0 = '2027-01-03'
+
+const setTo = async (backend: FakeBackend, context: BrowserContext, moment: string, zone = 'America/Chicago') => {
+  const now = new Date(moment)
+  await backend.setNow(now)
+  await context.clock.setFixedTime(now)
+  return todayIn(zone, now)
+}
+
+const test = base.extend<{ clock: Clock }>({
+  clock: async ({ backend, context }, use) => {
+    await setTo(backend, context, START)
+    await use({
+      to: async (moment, w) => {
+        const day = await setTo(backend, context, moment)
+        if (w) w.today = day
+      },
+    })
+    await backend.setNow(null)
+  },
+})
+
+/** $1,000 in checking, which Dining and Rent hold all of, before any check-in. */
+async function begin(where: Where, over: { card?: boolean } = {}): Promise<World> {
+  const w = new World(where)
+  w.today = DAY0
+  await w.account('Everyday', 'checking', usd(1000))
+  if (over.card) await w.account('Visa', 'card', usd(-2000), usd(2000))
+  await w.job('Dining', 'spending', {}, usd(400))
+  await w.job('Rent', 'bill', {}, usd(600))
+  await saveProfile(w.db, where.person.sub, { timezone: 'America/Chicago', checkinDay: 0 })
+  return w
+}
+
+const DINING_80 = (w: World): FinishCheckin['next'] => ({ kind: 'limit', targetId: w.jobs.Dining!, amount: usd(80), text: 'Dining under $80', payTold: null })
+/** A check-in finished on another device, with a promise for the week. */
+const finish = (w: World, over: Partial<FinishCheckin> = {}) =>
+  finishCheckin(w.db, { dueDate: w.today, finishedOn: w.today, settled: null, next: null, key: crypto.randomUUID(), ...over })
+/** Someone whose last check-in was on Sunday, Jan 3, so that the next is on Jan 10, with this promise if any. */
+async function promised(where: Where, next: ((w: World) => FinishCheckin['next']) | null, over: { card?: boolean } = {}): Promise<World> {
+  const w = await begin(where, over)
+  await finish(w, { next: next?.(w) ?? null })
+  return w
+}
+const world = (where: Where, over?: { card?: boolean }) => promised(where, null, over)
+const spend = (w: World, dollars: number, account?: string) => w.spend('Dining', usd(dollars), account)
+
+const openCheckin = async (page: Page) => {
+  await page.getByRole('link', { name: /^(Start|Carry on with) your check-in/ }).click()
+}
+const next = (page: Page) => button(page, 'Continue').click()
+const reaches = async (page: Page, title: string) => expect(heading(page, title)).toBeFocused()
+const progress = (page: Page) => page.getByText(/^Step \d of \d$/)
+const promiseEnd = (page: Page) => page.getByRole('region', { name: 'Dining under $80' })
+const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+/** From the start of one with nothing between the bank and last week's promise. */
+async function toReview(page: Page) {
+  await signIn(page)
+  await openCheckin(page)
+  await reaches(page, TITLES.catchUp)
+  await next(page)
+  await reaches(page, TITLES.review)
+}
+const promises = (w: World) => loadPromises(w.db)
+const kept = (w: World) => loadCheckins(w.db).then((all) => all.find((c) => c.dueDate === '2027-01-10'))
+
+test('a promise is made, left half way, picked up at the same step, and looked at a week later', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await signIn(page)
+  await openCheckin(page)
+  await reaches(page, TITLES.catchUp)
+  await expect(progress(page)).toHaveText('Step 1 of 2')
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await next(page)
+  await reaches(page, TITLES.promise)
+  await expect(progress(page)).toHaveText('Step 2 of 2')
+  await expect.poll(async () => (await kept(w))?.step).toBe('make_promise')
+
+  await page.getByRole('link', { name: 'Close the check-in' }).click()
+  await expect(heading(page, 'Every dollar has a job')).toBeFocused()
+  await openCheckin(page)
+  await expect(heading(page, TITLES.promise)).toBeVisible()
+  await page.reload()
+  await expect(heading(page, TITLES.promise)).toBeVisible()
+
+  await page.getByRole('radio', { name: 'Choose a promise' }).check()
+  await page.getByLabel('Which job?').selectOption({ label: 'Dining' })
+  await page.getByLabel('Spend no more than').fill('80')
+  await expect(page.getByText("You're promising: Dining under $80")).toBeVisible()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  await expect(page.getByText('It was finished on another device.')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: "This week's promise" })).toContainText('Dining under $80')
+  await expect(page.getByRole('region', { name: 'Next check-in' })).toContainText('Sunday, Jan 17')
+  expect(await promises(w)).toMatchObject([{ kind: 'limit', amount: usd(80), madeOn: '2027-01-10', result: 'open' }])
+  expect(await kept(w)).toMatchObject({ finishedOn: '2027-01-10', unassignedAtFinish: 0, step: null })
+
+  await clock.to('2027-01-13T18:00:00Z', w)
+  await spend(w, 79)
+  await clock.to('2027-01-17T18:00:00Z', w)
+  await page.goto('/')
+  await openCheckin(page)
+  await reaches(page, TITLES.catchUp)
+  await next(page)
+  await reaches(page, TITLES.review)
+  await expect(promiseEnd(page)).toContainText('Kept: $79 of $80')
+  await expect(promiseEnd(page)).toContainText('Jan 10 to Jan 16')
+  await expect(button(page, 'I did keep it')).toHaveCount(0)
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  await expect(page.getByRole('region', { name: "Last week's promise" })).toContainText('Kept: $79 of $80')
+  await expect(page.getByText('No promise this week.')).toBeVisible()
+  expect(await promises(w)).toMatchObject([{ result: 'kept', actual: usd(79), decidedBy: 'app' }])
+})
+
+test('a miss shows the gap and offers a smaller promise', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-06T18:00:00Z', w)
+  await spend(w, 95)
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await toReview(page)
+  await expect(promiseEnd(page)).toContainText('$95 of $80, $15 over')
+  await expect(page.getByRole('region', { name: 'Try a smaller one this week?' })).toContainText('Dining under $90')
+  await button(page, 'Choose $90').click()
+  await reaches(page, TITLES.promise)
+  await expect(page.getByText('Last week: Dining under $80')).toBeVisible()
+  await expect(page.getByLabel('Spend no more than')).toHaveValue('90')
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  expect((await promises(w)).toSorted((a, b) => (a.madeOn < b.madeOn ? -1 : 1))).toMatchObject([
+    { result: 'missed', actual: usd(95), decidedBy: 'app' },
+    { result: 'open', amount: usd(90), madeOn: '2027-01-10' },
+  ])
+})
+
+test('"I did keep it" is kept beside the number, on any device, and can be taken back', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-06T18:00:00Z', w)
+  await spend(w, 95)
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await toReview(page)
+  await button(page, 'I did keep it').click()
+  await expect(promiseEnd(page)).toContainText('Kept, as you said')
+  await expect(promiseEnd(page)).toContainText('The app counted $95 of $80.')
+  await expect(page.getByText('Try a smaller one this week?')).toHaveCount(0)
+  await expect.poll(async () => (await kept(w))?.said).toBe('kept')
+  await page.reload()
+  await expect(promiseEnd(page)).toContainText('Kept, as you said')
+  await button(page, "Use the app's count instead").click()
+  await expect(promiseEnd(page)).toContainText('$15 over')
+  await button(page, 'I did keep it').click()
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  expect(await promises(w)).toMatchObject([{ result: 'kept', actual: usd(95), decidedBy: 'user' }])
+})
+
+test('paying what was planned keeps a promise, even when new purchases used it all up', async ({ page, backend, person, clock }) => {
+  const w = await begin({ backend, person }, { card: true })
+  await spend(w, 200, 'Visa')
+  const pay: FinishCheckin['next'] = { kind: 'pay_debt', targetId: w.accounts.Visa!, amount: usd(150), text: '$150 to Visa', payTold: usd(350) }
+  await finish(w, { next: pay })
+  await clock.to('2027-01-05T18:00:00Z', w)
+  await spend(w, 150, 'Visa')
+  await payCard(w, usd(350))
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  const end = page.getByRole('region', { name: '$150 to Visa' })
+  await expect(heading(page, TITLES.review)).toBeVisible()
+  await expect(end).toContainText('Kept')
+  await expect(end).toContainText('You paid the $350 you planned; new purchases used it up.')
+})
+
+/** A payment from checking to the card that all goes to new purchases. */
+async function payCard(w: World, amount: Cents) {
+  const row = (accountId: string, cents: Cents) => ({
+    accountId, date: w.today, amount: cents, description: 'Payment', merchant: 'Payment', confirmed: true, counted: true, splits: [{ jobId: null, amount: cents }],
+  })
+  await addTxns(w.db, [row(w.accounts.Everyday!, -amount), row(w.accounts.Visa!, amount)], crypto.randomUUID())
+  const { txns } = await w.load()
+  const of = (cents: Cents) => txns.find((t) => t.description === 'Payment' && t.amount === cents)!.id
+  await saveTransfer(w.db, { outTxnId: of(-amount), inTxnId: of(amount) })
+}
+
+test('a promise too young to look at carries on: no review, and no new promise', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  // The Jan 10 check-in is finished late, on Saturday. Sunday's comes a day later.
+  await clock.to('2027-01-16T18:00:00Z', w)
+  await finish(w, { dueDate: '2027-01-10', next: DINING_80(w) })
+  await clock.to('2027-01-17T18:00:00Z', w)
+  await spend(w, 20)
+  await signIn(page)
+  const card = page.getByRole('region', { name: "This week's promise" })
+  // Today's spending is in it, because it is judged on Jan 24 and not today.
+  await expect(card).toContainText('$20 spent')
+  await openCheckin(page)
+  await reaches(page, TITLES.catchUp)
+  await expect(progress(page)).toHaveText('Step 1 of 1')
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  await expect(card).toContainText('Your promise carries on')
+  await expect(card).toContainText('$20 spent')
+  await expect(card).toContainText("We'll look at how it went on Sunday, Jan 24.")
+  expect(await promises(w)).toMatchObject([{ result: 'open', madeOn: '2027-01-16' }])
+})
+
+test('weeks away make one check-in, with no fuss', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-05T18:00:00Z', w)
+  await spend(w, 50)
+  await clock.to('2027-02-20T18:00:00Z', w)
+  await spend(w, 100)
+  await toReviewAfterLong(page)
+  // Only its own week counts.
+  await expect(promiseEnd(page)).toContainText('Kept: $50 of $80')
+  await expect(promiseEnd(page)).toContainText('Jan 3 to Jan 9')
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  await expect(page.getByRole('region', { name: 'Next check-in' })).toContainText('Sunday, Feb 21')
+  await page.getByRole('link', { name: 'Back to Home' }).click()
+  await expect(page.getByRole('link', { name: /^Next check-in/ })).toBeVisible()
+  expect((await loadCheckins(w.db)).filter((c) => c.finishedOn !== null)).toHaveLength(2)
+})
+async function toReviewAfterLong(page: Page) {
+  await signIn(page)
+  await openCheckin(page)
+  await expect(page.getByText('Good to see you. This one check-in covers everything since Jan 3.')).toBeVisible()
+  await next(page)
+  await reaches(page, TITLES.review)
+}
+
+test('a promise in their own words waits for their answer', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, () => ({ kind: 'own_words', targetId: null, amount: null, text: 'Call about the insurance', payTold: null }))
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await toReview(page)
+  await next(page)
+  await expect(page.getByText('Say how it went first.')).toBeVisible()
+  await page.getByRole('radio', { name: 'Not this time' }).check()
+  await next(page)
+  await reaches(page, TITLES.promise)
+  await button(page, 'Finish check-in').click()
+  await expect(page.getByText('Pick a promise, or no promise this week.')).toBeVisible()
+  await page.getByRole('radio', { name: /^(Something else|Choose a promise)/ }).check()
+  await page.getByLabel('What kind of promise?').selectOption({ label: 'Something in my own words' })
+  await page.getByLabel('What will you do?').fill('  Cancel the gym  ')
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  const saved = (await promises(w)).toSorted((a, b) => (a.madeOn < b.madeOn ? -1 : 1))
+  expect(saved).toMatchObject([
+    { result: 'missed', actual: null, decidedBy: 'user' },
+    { result: 'open', kind: 'own_words', text: 'Cancel the gym' },
+  ])
+})
+
+test('a debt promise says up front what to pay and why, and that is what is recorded', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person }, { card: true })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await spend(w, 200, 'Visa')
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await reaches(page, TITLES.promise)
+  await page.getByRole('radio', { name: /^(Something else|Choose a promise)/ }).check()
+  await page.getByLabel('What kind of promise?').selectOption({ label: 'Pay off some debt' })
+  await page.getByLabel('Which debt?').selectOption({ label: 'Visa' })
+  await page.getByLabel('Take off the debt').fill('150')
+  await expect(page.getByText('$150 off the old balance means paying $350 to Visa, because $200 is new purchases.')).toBeVisible()
+
+  // Something more is charged elsewhere. What is on screen is refused, then put right, and only then saved.
+  await spend(w, 10, 'Visa')
+  await button(page, 'Finish check-in').click()
+  await expect(page.getByRole('alert')).toContainText('The figures have changed')
+  await expect(page.getByText('means paying $360 to Visa, because $210 is new purchases.')).toBeVisible()
+  expect(await promises(w)).toEqual([])
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  await expect(page.getByRole('region', { name: "This week's promise" })).toContainText('Pay $360 by Jan 17')
+  expect(await promises(w)).toMatchObject([{ kind: 'pay_debt', amount: usd(150), payTold: usd(360) }])
+})
+
+test.describe('when finishing goes wrong', () => {
+  const ready = async (page: Page, where: Where, clock: Clock) => {
+    const w = await world(where)
+    await clock.to('2027-01-10T18:00:00Z', w)
+    await signIn(page)
+    await openCheckin(page)
+    await next(page)
+    await reaches(page, TITLES.promise)
+    await page.getByRole('radio', { name: 'Choose a promise' }).check()
+    await page.getByLabel('Which job?').selectOption({ label: 'Dining' })
+    await page.getByLabel('Spend no more than').fill('75')
+    await expect(button(page, 'Finish check-in')).toBeEnabled()
+    return w
+  }
+
+  test('a lost reply is found out, and there is one check-in and one promise', async ({ page, backend, person, clock, network }) => {
+    const w = await ready(page, { backend, person }, clock)
+    network.fail('POST', '/rpc/finish_checkin', 'lost')
+    await button(page, 'Finish check-in').click()
+    await reaches(page, TITLES.done)
+    await expect(page.getByText('It was finished on another device.')).toHaveCount(0)
+    expect(await promises(w)).toHaveLength(1)
+    expect((await loadCheckins(w.db)).filter((c) => c.finishedOn === '2027-01-10')).toHaveLength(1)
+  })
+
+  test('one that never arrived is said, and keeps what was typed', async ({ page, backend, person, clock, network }) => {
+    const w = await ready(page, { backend, person }, clock)
+    network.fail('POST', '/rpc/finish_checkin', 'refused')
+    await button(page, 'Finish check-in').click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByLabel('Spend no more than')).toHaveValue('75')
+    expect(await promises(w)).toEqual([])
+    await button(page, 'Finish check-in').click()
+    await reaches(page, TITLES.done)
+    expect(await promises(w)).toHaveLength(1)
+  })
+
+  test('one already finished on another device is not finished again', async ({ page, backend, person, clock }) => {
+    const w = await ready(page, { backend, person }, clock)
+    await finish(w, { next: DINING_80(w) })
+    await button(page, 'Finish check-in').click()
+    await reaches(page, TITLES.done)
+    await expect(page.getByText('It was finished on another device.')).toBeVisible()
+    await expect(page.getByText("Your last change wasn't saved. That check-in is already finished.")).toBeVisible()
+    await expect(page.getByRole('region', { name: "This week's promise" })).toContainText('Dining under $80')
+    expect(await promises(w)).toMatchObject([{ amount: usd(80) }])
+  })
+
+  test('offline can look but not finish', async ({ page, backend, person, clock, network }) => {
+    await ready(page, { backend, person }, clock)
+    await network.setOffline(true)
+    await expect(button(page, 'Finish check-in')).toBeDisabled()
+    await button(page, 'Back').click()
+    await expect(heading(page, TITLES.catchUp)).toBeVisible()
+    await network.setOffline(false)
+    await next(page)
+    await expect(page.getByLabel('Spend no more than')).toHaveValue('75')
+    await expect(button(page, 'Finish check-in')).toBeEnabled()
+  })
+})
+
+test('every step there is something for, in order, with the work done in each', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await w.job('Phone', 'bill', { target: usd(45), dueDate: '2027-01-14', repeat: 'monthly' })
+  await w.job('Fun', 'spending')
+  await w.spend('Fun', usd(38))
+  await w.spend(null, usd(12))
+  await addTxns(w.db, [{
+    accountId: w.accounts.Everyday!, date: w.today, amount: usd(500), description: 'Pay', merchant: 'Pay', confirmed: true, counted: true, splits: [{ jobId: null, amount: usd(500) }],
+  }], crypto.randomUUID())
+  await signIn(page)
+  await openCheckin(page)
+  await reaches(page, TITLES.catchUp)
+  await expect(progress(page)).toHaveText('Step 1 of 6')
+  expect(await faults(page)).toEqual([])
+
+  // The balance is said to match, then corrected, which clears the tick until the new one is known to match.
+  const matches = page.getByRole('checkbox', { name: 'Everyday matches my bank' })
+  await matches.check()
+  await button(page, "It's different: Everyday").click()
+  await page.getByLabel('What is the balance now?').fill('1440')
+  await button(page, 'Save balance').click()
+  await expect(page.getByText('Everyday is now $1,440.')).toBeVisible()
+  await expect(matches).toBeChecked()
+  await next(page)
+
+  await reaches(page, TITLES.confirm)
+  await expect(button(page, 'Leave 1 thing for later')).toBeVisible()
+  const shop = (await w.load()).txns.find((t) => t.amount === usd(-12))!
+  await giveJobs(w.db, [{ txn: shop, splits: [{ jobId: w.jobs.Dining!, amount: shop.amount }] }])
+  await comeBack(page)
+  // Done elsewhere meanwhile: it stays on screen, says so, and the way on is open.
+  await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+  await next(page)
+
+  await reaches(page, TITLES.cover)
+  await expect(progress(page)).toHaveText('Step 3 of 6')
+  await button(page, 'Cover Fun').click()
+  await expect(page.getByLabel('Amount')).toHaveValue('38')
+  await button(page, 'Move money').click()
+  await expect(page.getByText('Nothing is overspent now.')).toBeVisible()
+  await next(page)
+
+  await reaches(page, TITLES.assign)
+  await expect(page.getByRole('region', { name: 'Bills coming up' })).toContainText('$45 short')
+  await button(page, /^Give \$45 to Phone/).click()
+  await expect(page.getByText('Bills coming up')).toHaveCount(0)
+  expect(await faults(page)).toEqual([])
+  await button(page, /^Leave \$\d+ for later$/).click()
+
+  await reaches(page, TITLES.review)
+  await button(page, 'Back').click()
+  await reaches(page, TITLES.assign)
+  await button(page, /^Leave/).click()
+  await reaches(page, TITLES.review)
+  expect(await faults(page)).toEqual([])
+  await next(page)
+  await reaches(page, TITLES.promise)
+  expect(await faults(page)).toEqual([])
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  expect(await faults(page)).toEqual([])
+  const free = await w.free()
+  expect(free).toBeGreaterThan(0)
+  expect(await kept(w)).toMatchObject({ unassignedAtFinish: free })
+})
+
+test('a step finished elsewhere while away is passed over', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await w.spend(null, usd(12))
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await reaches(page, TITLES.confirm)
+  await expect.poll(async () => (await kept(w))?.step).toBe('confirm')
+  await page.getByRole('link', { name: 'Close the check-in' }).click()
+  const shop = (await w.load()).txns.find((t) => t.amount === usd(-12))!
+  await giveJobs(w.db, [{ txn: shop, splits: [{ jobId: w.jobs.Dining!, amount: shop.amount }] }])
+  await expect(heading(page, "You've assigned $12 more than you have")).toBeVisible()
+  await comeBack(page)
+  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await openCheckin(page)
+  await reaches(page, TITLES.promise)
+})
+
+test('leaving to import a file has a way back to the same step', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await reaches(page, TITLES.promise)
+  await button(page, 'Back').click()
+  await expect.poll(async () => (await kept(w))?.step).toBe('catch_up')
+  await page.getByRole('link', { name: 'Import a bank file' }).click()
+  await expect(heading(page, 'Import a bank file')).toBeFocused()
+  await page.getByRole('link', { name: 'Back to your check-in' }).click()
+  await reaches(page, TITLES.catchUp)
+})
+
+test('it opens on the person’s own day, not the one it is in UTC', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  // Saturday 11:30 at night in Chicago, already Sunday in UTC.
+  await clock.to('2027-01-10T05:30:00Z', w)
+  expect(w.today).toBe('2027-01-09')
+  await spend(w, 79)
+  await signIn(page)
+  await expect(page.getByRole('link', { name: /^Next check-in/ })).toContainText('Sunday, Jan 10')
+  // Sunday 11:30 at night in Chicago, already Monday in UTC.
+  await clock.to('2027-01-11T05:30:00Z', w)
+  expect(w.today).toBe('2027-01-10')
+  await spend(w, 50)
+  await page.reload()
+  await openCheckin(page)
+  await next(page)
+  // Saturday night's spending is in last week, and Sunday night's isn't.
+  await expect(promiseEnd(page)).toContainText('Kept: $79 of $80')
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  expect(await kept(w)).toMatchObject({ finishedOn: '2027-01-10' })
+})
+
+for (const [name, from, to] of [
+  // Clocks go forward on Mar 14, 2027, and back on Nov 7. The promise is made just after midnight and judged late that night.
+  ['forward', '2027-03-14T06:30:00Z', '2027-03-22T04:30:00Z'],
+  ['back', '2027-11-07T05:30:00Z', '2027-11-15T05:30:00Z'],
+] as const) {
+  test(`a week when the clocks go ${name} is still seven days`, async ({ page, backend, person, clock }) => {
+    const w = new World({ backend, person })
+    await clock.to(from, w)
+    const made = w.today
+    expect(dayOfWeek(made)).toBe(0)
+    await w.account('Everyday', 'checking', usd(1000))
+    await w.job('Dining', 'spending', {}, usd(400))
+    await w.job('Rent', 'bill', {}, usd(600))
+    await saveProfile(w.db, person.sub, { timezone: 'America/Chicago', checkinDay: 0 })
+    await finish(w, { next: DINING_80(w) })
+    await spend(w, 40)
+    const last = new Date(to)
+    last.setUTCDate(last.getUTCDate() - 1)
+    await clock.to(last.toISOString(), w)
+    expect(w.today).toBe(addDays(made, 6))
+    await spend(w, 39)
+    await clock.to(to, w)
+    expect(w.today).toBe(addDays(made, 7))
+    await spend(w, 30)
+    await signIn(page)
+    await openCheckin(page)
+    await next(page)
+    await expect(promiseEnd(page)).toContainText('Kept: $79 of $80')
+    await expect(promiseEnd(page)).toContainText(`${formatDay(made, w.today)} to ${formatDay(addDays(made, 6), w.today)}`)
+  })
+}
+
+test('one with nothing to do is two screens, and no promise is fine', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  await expect(page.getByText('No promise this week.')).toBeVisible()
+  expect(await promises(w)).toEqual([])
+})
+
+test('it can be done early, but never weeks ahead', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await signIn(page)
+  await page.getByRole('link', { name: /^Next check-in/ }).click()
+  await reaches(page, 'Your next check-in is Sunday, Jan 10')
+  await expect(button(page, 'Do it now instead')).toHaveCount(0)
+  await clock.to('2027-01-08T18:00:00Z', w)
+  await page.reload()
+  await button(page, 'Do it now instead').click()
+  await reaches(page, TITLES.catchUp)
+  await next(page)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await button(page, 'Finish check-in').click()
+  await reaches(page, TITLES.done)
+  await expect(page.getByRole('region', { name: 'Next check-in' })).toContainText('Sunday, Jan 17')
+})
+
+test('the calendar file repeats weekly on the day, and the day can be changed', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-05T18:00:00Z', w)
+  await signIn(page)
+  await page.getByRole('link', { name: 'Settings' }).first().click()
+  const file = async (name: string) => {
+    const [download] = await Promise.all([page.waitForEvent('download'), button(page, name).click()])
+    expect(download.suggestedFilename()).toBe('check-in.ics')
+    return readFileSync(await download.path(), 'utf8')
+  }
+  const sunday = await file('Add a Sunday reminder to your calendar')
+  expect(sunday).toContain('DTSTART;VALUE=DATE:20270110\r\n')
+  expect(sunday).toContain('RRULE:FREQ=WEEKLY;BYDAY=SU\r\n')
+  for (const secret of ['Dining', 'Rent', 'Everyday', '$']) expect(sunday).not.toContain(secret)
+  await expect(page.getByText(/^Open the file/)).toBeVisible()
+
+  await page.getByRole('radio', { name: 'Thursday' }).check()
+  await expect(page.getByText('Your next check-in is Thursday, Jan 7.')).toBeVisible()
+  await button(page, 'Save day').click()
+  await expect(page.getByText(/^Saved\. If you use the calendar reminder/)).toBeVisible()
+  expect(await file('Add a Thursday reminder to your calendar')).toContain('RRULE:FREQ=WEEKLY;BYDAY=TH\r\n')
+  expect(await faults(page)).toEqual([])
+})
+
+test('a purchase entered late changes the number, not the result, and Home says so', async ({ page, backend, person, clock }) => {
+  const w = await promised({ backend, person }, DINING_80)
+  await clock.to('2027-01-06T18:00:00Z', w)
+  await spend(w, 79)
+  await clock.to('2027-01-10T18:00:00Z', w)
+  const [last] = await promises(w)
+  await finish(w, { settled: { promiseId: last!.id, result: 'kept', actual: usd(79), decidedBy: 'app' } })
+  await signIn(page)
+  await expect(page.getByText('Net worth')).toBeVisible()
+  await expect(page.getByRole('note')).toHaveCount(0)
+  w.today = '2027-01-08'
+  await spend(w, 16)
+  await comeBack(page)
+  await expect(page.getByRole('note')).toContainText("was settled at $79. With what has been added since, it comes to $95. The result stays as it was.")
+  expect(await promises(w)).toMatchObject([{ result: 'kept', actual: usd(79) }])
+})

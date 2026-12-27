@@ -4,9 +4,9 @@ import { jobStanding } from '../../../core/src/standing.js'
 import { needNow } from '../../../core/src/suggest.js'
 import type { Job } from '../../../core/src/types.js'
 import { useApp } from '../lib/app.js'
-import { moneyText } from '../lib/typedMoney.js'
 import { usePanel } from '../lib/usePanel.js'
 import { BackLink } from '../ui/BackLink.js'
+import { CoverJob } from '../ui/CoverJob.js'
 import { Icon } from '../ui/Icon.js'
 import { JobTile } from '../ui/JobTile.js'
 import { MoveMoney } from '../ui/MoveMoney.js'
@@ -116,12 +116,7 @@ function JobDetails({ job }: { job: Job }) {
           )}
           {panel.open === 'cover' && (
             <Panel title="Cover overspending">
-              <p className="hint">
-                {overspent
-                  ? `From "No job yet", your free money stays the same, because this has already been taken out of it. From another job, your free money goes up by ${formatCents(-available)}.`
-                  : "It isn't overspent any more."}
-              </p>
-              <MoveMoney start={{ to: job.id, amount: moneyText(available) }} onSaved={() => (setCovered(true), close())} onCancel={close} />
+              <CoverJob job={job} onSaved={() => (setCovered(true), close())} onCancel={close} />
             </Panel>
           )}
           {panel.open === 'in' && (

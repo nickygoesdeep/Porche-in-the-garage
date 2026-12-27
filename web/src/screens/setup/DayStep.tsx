@@ -7,13 +7,10 @@ import { useApp } from '../../lib/app.js'
 import { DAY_NAMES } from '../../lib/dayNames.js'
 import { goTo } from '../../lib/useRoute.js'
 import { useSave } from '../../lib/useSave.js'
-import { RadioField } from '../../ui/fields.js'
+import { DayChoice } from '../../ui/DayChoice.js'
 import { Form } from '../../ui/Form.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
-
-type Day = Profile['checkinDay']
-const OPTIONS = DAY_NAMES.map((label, day) => ({ value: String(day), label }))
 
 /**
  * Setup counts as a finished check-in on the day it is done, which is what makes the first real one at
@@ -22,7 +19,7 @@ const OPTIONS = DAY_NAMES.map((label, day) => ({ value: String(day), label }))
 export function DayStep({ onBack }: StepProps) {
   const { db, userId, data, today, timezone } = useApp()
   const save = useSave()
-  const [day, setDay] = useState<Day>(data.profile?.checkinDay ?? 0)
+  const [day, setDay] = useState<Profile['checkinDay']>(data.profile?.checkinDay ?? 0)
   const asIfDone = { id: '', dueDate: today, startedAt: null, finishedAt: today, finishedOn: today, unassignedAtFinish: 0, step: null, said: null }
   const { dueDate } = currentDue(day, [asIfDone], today)
 
@@ -47,9 +44,7 @@ export function DayStep({ onBack }: StepProps) {
           </button>
         }
       >
-        <div className="card days">
-          <RadioField legend="Check-in day" hideLegend options={OPTIONS} value={String(day)} onChange={(value) => setDay(Number(value) as Day)} />
-        </div>
+        <DayChoice value={day} onChange={setDay} />
         <p aria-live="polite">
           Your first check-in is {DAY_NAMES[day]}, {formatDay(dueDate, today)}.
         </p>

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { accountBalance } from '../../../core/src/ledger.js'
 import { formatCents } from '../../../core/src/money.js'
-import type { Account } from '../../../core/src/types.js'
+import type { Account, Cents } from '../../../core/src/types.js'
 import { enterBalance } from '../../../data/accounts.js'
 import { loadLedger } from '../../../data/loadLedger.js'
 import { correctBalance } from '../../../data/writes.js'
@@ -16,7 +16,7 @@ import { Form } from './Form.js'
  * Sets what an account holds now. On an everyday account the difference becomes a transaction the person
  * can see; on one that only counts towards net worth it is a newly entered balance.
  */
-export function BalanceForm({ account }: { account: Account }) {
+export function BalanceForm({ account, onSaved, actions }: { account: Account; onSaved?: (balance: Cents) => void; actions?: ReactNode }) {
   const { db, data, today } = useApp()
   const { id, kind } = account
   const save = useSave()
@@ -48,12 +48,13 @@ export function BalanceForm({ account }: { account: Account }) {
         if (!changed) return setError(`It's already ${formatCents(Math.abs(balance))}, so there is nothing to change.`)
         setAmount('')
         setReversed(null)
+        onSaved?.(balance)
       })
     return true
   }
 
   return (
-    <Form save={save} submit="Save balance" onSubmit={submit} quiet>
+    <Form save={save} submit="Save balance" onSubmit={submit} quiet actions={actions}>
       <TextField
         label={isOwed(kind) ? 'What do you owe now?' : 'What is the balance now?'}
         type="money"

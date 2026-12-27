@@ -16,6 +16,8 @@ export interface FakeBackend {
   db: TestDb
   /** Whoever presses "Continue with Google" next, or null to have Google turn them down. */
   signInAs(person: Caller | null): void
+  /** Makes it this moment for the database and for sign-in, or the real one again. */
+  setNow(now: Date | null): Promise<void>
   handle(request: Request): Promise<Response>
 }
 
@@ -23,9 +25,10 @@ export async function createBackend(): Promise<FakeBackend> {
   const db = await createDb()
   const callers = new Map<string, Caller>()
   let next: Caller | null = null
+  let ahead = 0
 
   function newSession(caller: Caller) {
-    const expires_at = Math.floor(Date.now() / 1000) + HOUR
+    const expires_at = Math.floor((Date.now() + ahead) / 1000) + HOUR
     const claims = { sub: caller.sub, role: 'authenticated', exp: expires_at, session_id: randomUUID() }
     const access_token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}.${encode('unsigned')}`
     const refresh_token = randomUUID()
@@ -67,6 +70,10 @@ export async function createBackend(): Promise<FakeBackend> {
     db,
     signInAs(person) {
       next = person
+    },
+    async setNow(now) {
+      ahead = now ? now.getTime() - Date.now() : 0
+      await db.setAhead(ahead)
     },
     async handle(request) {
       const url = new URL(request.url)

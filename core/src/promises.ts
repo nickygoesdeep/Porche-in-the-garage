@@ -100,7 +100,7 @@ function saved(p: Promise_, l: Ledger, reviewDate: string): Cents {
   return sum('toJobId') - sum('fromJobId')
 }
 
-const accountOf = (p: Promise_, l: Ledger): Account | undefined => l.accounts.find((a) => a.id === p.targetId)
+const accountOf = (p: Pick<Promise_, 'targetId'>, l: Ledger): Account | undefined => l.accounts.find((a) => a.id === p.targetId)
 
 /** Why it was kept: the amount itself, the debt being gone, or paying all that the app said to. */
 type Because = 'amount' | 'cleared' | 'paid_as_told'
@@ -188,11 +188,20 @@ export function promiseProgress(
   return { actual, result: !decided ? 'open' : kept ? 'kept' : 'missed' }
 }
 
+/** How far from the promised amount it ended, never below zero: over a limit, or short of anything else. */
+export function gapOf(p: Pick<Promise_, 'kind' | 'amount'>, actual: Cents): Cents {
+  if (p.amount === null) return 0
+  return Math.max(0, p.kind === 'limit' ? actual - p.amount : p.amount - actual)
+}
+
+/** What a card owes beyond the balance being paid off over time. Zero for a loan. */
+export function newChargesOn(l: Ledger, accountId: string | null): Cents {
+  const account = l.accounts.find((a) => a.id === accountId)
+  return account?.kind === 'card' ? Math.max(0, 0 - accountBalance(l, account.id) - carriedDebt(l, account.id)) : 0
+}
+
 /** What must be paid for the promised amount to come off the debt: a card's new charges are paid first. */
-export function payNeeded(p: Promise_, l: Ledger): Cents {
-  const account = accountOf(p, l)
-  if (p.kind !== 'pay_debt' || p.amount === null || !account) return 0
-  if (account.kind !== 'card') return p.amount
-  const newCharges = 0 - accountBalance(l, account.id) - carriedDebt(l, account.id)
-  return p.amount + Math.max(0, newCharges)
+export function payNeeded(p: Pick<Promise_, 'kind' | 'targetId' | 'amount'>, l: Ledger): Cents {
+  if (p.kind !== 'pay_debt' || p.amount === null || !accountOf(p, l)) return 0
+  return p.amount + newChargesOn(l, p.targetId)
 }
