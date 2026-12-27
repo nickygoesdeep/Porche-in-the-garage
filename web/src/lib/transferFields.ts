@@ -1,5 +1,6 @@
 import { placeOf } from '../../../core/src/activity.js'
 import { NO_JOB } from '../../../core/src/activityList.js'
+import { withEdit, withNew } from '../../../core/src/changes.js'
 import { daysBetween } from '../../../core/src/dates.js'
 import { TRANSFER_DAYS } from '../../../core/src/dedupe.js'
 import { isTracked } from '../../../core/src/ledger.js'
@@ -31,8 +32,22 @@ export const emptyTransferFields = (today: string): TransferFields => ({
   from: '', to: '', amount: '', date: today, description: '', debtPart: null, choice: null, inStart: false,
 })
 
-const isFirstDay = (l: Ledger, { from, to, date }: TransferFields): boolean =>
-  l.accounts.some((a) => (a.id === from || a.id === to) && a.startDate === date)
+type Side = Pick<Txn, 'date' | 'counted'>
+const isFirstDay = (l: Ledger, accountId: string, date: string): boolean => l.accounts.some((a) => a.id === accountId && a.startDate === date)
+
+/**
+ * The day of each row, and whether it counts: money out, then money in. The two rows of a transfer that is there can
+ * differ in both, and each keeps its own until the person changes the day or their answer, which then goes for both.
+ */
+function sidesOf(l: Ledger, f: TransferFields, seen?: Halves): [Side, Side] {
+  const sameDay = seen !== undefined && f.date === seen[0].date
+  const keepsCounts = sameDay && f.inStart === fieldsOfTransfer(l, seen).inStart
+  const side = (accountId: string, row: Txn | undefined): Side => {
+    const date = sameDay && row ? row.date : f.date
+    return { date, counted: keepsCounts && row ? row.counted : placeOf(l, { accountId, date, inStart: f.inStart }).counted }
+  }
+  return [side(f.from, seen?.[0]), side(f.to, seen?.[1])]
+}
 
 export interface Outline {
   /** Null until there are two accounts and an amount. */
@@ -48,20 +63,25 @@ export interface Outline {
 export function outlineOf(l: Ledger, f: TransferFields, seen?: Halves): Outline {
   const amount = readMoney(f.amount)
   const choice = f.choice ?? debtJobOf(l, f.to) ?? ''
-  const asksIfInStart = isFirstDay(l, f)
+  const [out, back] = sidesOf(l, f, seen)
+  const asksIfInStart = isFirstDay(l, f.from, out.date) || isFirstDay(l, f.to, back.date)
   const cents = 'cents' in amount ? amount.cents : 0
   const known = [f.from, f.to].every((id) => l.accounts.some((a) => a.id === id))
   if (cents === 0 || !known || f.from === f.to || f.date === '') return { plan: null, asksIfInStart, mostDebt: 0, choice }
 
   const without = seen?.map((t) => t.id) ?? []
-  const countsOnStart = !f.inStart
+  const countsOnStart = back.counted
   // Left alone, an old transfer keeps the part it was saved with, whatever has happened since.
   const kept = seen && isUnmoved(l, seen, f, cents) ? seen[1].debtPortion : undefined
-  const mostDebt = Math.max(kept ?? 0, Math.min(cents, carriedOn(l, f.to, f.date, { without, countsOnStart })))
+  const mostDebt = Math.max(kept ?? 0, Math.min(cents, carriedOn(l, f.to, back.date, { without, countsOnStart })))
   // Only while the form asks for it: what was typed stays behind when the date or accounts take the question away.
   const typed = f.debtPart === null || mostDebt === 0 ? null : readMoney(f.debtPart)
   const debtPart = typed && 'cents' in typed ? typed.cents : kept
-  const plan = planTransfer(l, { fromAccountId: f.from, toAccountId: f.to, amount: cents, date: f.date }, { without, countsOnStart, ...(debtPart !== undefined && { debtPart }) })
+  const plan = planTransfer(
+    l,
+    { fromAccountId: f.from, toAccountId: f.to, amount: cents, date: back.date },
+    { without, countsOnStart, outCounts: out.counted, ...(debtPart !== undefined && { debtPart }) },
+  )
   return { plan, asksIfInStart, mostDebt, choice }
 }
 
@@ -85,7 +105,7 @@ export function readTransferFields(
   const date = dateProblem(f.date, today, seen?.[0].date)
   if (date) errors.date = date
 
-  const { plan, mostDebt, choice } = outlineOf(l, f, seen)
+  const { plan, asksIfInStart, mostDebt, choice } = outlineOf(l, f, seen)
   if (plan && mostDebt > 0 && f.debtPart !== null) {
     const part = readMoney(f.debtPart)
     if ('problem' in part) errors.debtPart = part.problem
@@ -98,10 +118,19 @@ export function readTransferFields(
   return {
     value: {
       fromAccountId: f.from, toAccountId: f.to, amount: amount.cents, date: f.date, description: f.description.trim() || defaultName(l, f.to),
-      counted: !(f.inStart && isFirstDay(l, f)), outDebtPortion: plan.outDebtPortion, inDebtPortion: plan.inDebtPortion,
+      counted: !(f.inStart && asksIfInStart), outDebtPortion: plan.outDebtPortion, inDebtPortion: plan.inDebtPortion,
       splits: keepsSplits ? seen[0].splits : transferSplits(l, plan, amount.cents, choice === NO_JOB ? null : choice),
     },
   }
+}
+
+/** The ledger with this transfer in it, for showing what it does before it is saved. */
+export function withTransfer(l: Ledger, f: TransferFields, t: Omit<NewTransfer, 'key'>, seen?: Halves): Ledger {
+  const [outSide, backSide] = sidesOf(l, f, seen)
+  const out = { ...outSide, amount: -t.amount, debtPortion: t.outDebtPortion ?? 0, splits: t.splits ?? [] }
+  const back = { ...backSide, amount: t.amount, debtPortion: t.inDebtPortion ?? 0, splits: [] }
+  if (seen) return withEdit(withEdit(l, seen[0].id, out), seen[1].id, back)
+  return withNew(l, { ...out, accountId: t.fromAccountId, transferId: 'new' }, { ...back, accountId: t.toAccountId, transferId: 'new' })
 }
 
 /** What a transfer to this account is called when they don't say. */
@@ -114,11 +143,11 @@ export const defaultName = (l: Ledger, to: string): string => {
 export function fieldsOfTransfer(l: Ledger, [out, back]: Halves): TransferFields {
   const to = l.accounts.find((a) => a.id === back.accountId)
   const from = l.accounts.find((a) => a.id === out.accountId)
-  const f = {
+  return {
     from: out.accountId, to: back.accountId, amount: moneyText(out.amount), date: out.date, description: out.description, debtPart: null,
     choice: to && from && isTracked(to.kind) && !isTracked(from.kind) ? (out.splits[0]?.jobId ?? NO_JOB) : null,
+    inStart: [out, back].some((t) => !t.counted && isFirstDay(l, t.accountId, t.date)),
   }
-  return { ...f, inStart: isFirstDay(l, { ...f, inStart: false }) && [out, back].some((t) => !t.counted) }
 }
 
 /** Only what differs from the transfer as it is. The two rows can have different days, which stay unless the day is changed. */

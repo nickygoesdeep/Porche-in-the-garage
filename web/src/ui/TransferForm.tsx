@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import { withEdit, withNew } from '../../../core/src/changes.js'
 import { accountsInOrder } from '../../../core/src/listOrder.js'
 import { debtJobOf } from '../../../core/src/transfers.js'
 import type { Ledger, Txn } from '../../../core/src/types.js'
-import { saveTransfer, updateTransfer, type NewTransfer } from '../../../data/writes.js'
+import { saveTransfer, updateTransfer } from '../../../data/writes.js'
 import { useApp } from '../lib/app.js'
 import {
-  defaultName, emptyTransferFields, fieldsOfTransfer, outlineOf, readTransferFields, transferPatch, type TransferErrors, type TransferFields,
+  defaultName, emptyTransferFields, fieldsOfTransfer, outlineOf, readTransferFields, transferPatch, withTransfer, type TransferErrors, type TransferFields,
 } from '../lib/transferFields.js'
 import { moneyText } from '../lib/typedMoney.js'
 import { useSave } from '../lib/useSave.js'
@@ -21,15 +20,6 @@ interface Props {
   /** Told the figures from before the save. */
   onSaved: (before: Ledger) => void
   onCancel: () => void
-}
-
-/** The ledger with this transfer in it, for showing what it does before it is saved. */
-function withTransfer(l: Ledger, t: Omit<NewTransfer, 'key'>, seen?: [Txn, Txn]): Ledger {
-  const counted = t.counted ?? true
-  const out = { date: t.date, amount: -t.amount, counted, debtPortion: t.outDebtPortion ?? 0, splits: t.splits ?? [] }
-  const back = { date: t.date, amount: t.amount, counted, debtPortion: t.inDebtPortion ?? 0, splits: [] }
-  if (seen) return withEdit(withEdit(l, seen[0].id, out), seen[1].id, back)
-  return withNew(l, { ...out, accountId: t.fromAccountId, transferId: 'new' }, { ...back, accountId: t.toAccountId, transferId: 'new' })
 }
 
 /** Records or changes a move between two of the person's own accounts, card and loan payments included. */
@@ -136,7 +126,7 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
         onChange={(description) => change({ description })}
         hint={`Leave it blank for "${defaultName(ledger, fields.to)}".`}
       />
-      {'value' in read && <WillDo after={withTransfer(ledger, read.value, seen)} />}
+      {'value' in read && <WillDo after={withTransfer(ledger, fields, read.value, seen)} />}
     </Form>
   )
 }

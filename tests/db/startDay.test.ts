@@ -4,8 +4,8 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { accountBalance, summary } from '../../core/src/ledger.js'
 import type { AccountKind, Cents, Ledger, Txn } from '../../core/src/types.js'
 import { loadLedger } from '../../data/loadLedger.js'
-import { addTxns, correctBalance, importTxns, removeTransfer, saveTransfer } from '../../data/writes.js'
-import { asTransfer, emptyTransferFields, joinPlan, readTransferFields } from '../../web/src/lib/transferFields.js'
+import { addTxns, correctBalance, importTxns, removeTransfer, saveTransfer, updateTransfer } from '../../data/writes.js'
+import { asTransfer, emptyTransferFields, fieldsOfTransfer, joinPlan, readTransferFields, transferPatch, withTransfer } from '../../web/src/lib/transferFields.js'
 import { addAccount, TODAY } from './fixtures.js'
 import { createDb, type Caller, type TestDb } from './harness.js'
 
@@ -93,6 +93,30 @@ describe('on the day accounts start', () => {
       }
     })
   }
+
+  it('changing the amount of a transfer keeps what counts on each side, and does what the form says it will', async () => {
+    for (const [from, to] of PAIRS) {
+      for (const [outCounts, backCounts] of [[true, true], [true, false], [false, true], [false, false]] as const) {
+        const [out, back] = await add(row(id[from], -20_000, outCounts), row(id[to], 20_000, backCounts))
+        const { outDebtPortion, inDebtPortion, splits } = joinPlan(await load(), out!, back!, 'none')
+        const transferId = await saveTransfer(me, { outTxnId: out!.id, inTxnId: back!.id, outDebtPortion, inDebtPortion, splits, seen: [out!, back!] })
+        const l = await load()
+        const rows = l.txns.filter((t) => t.transferId === transferId)
+        const seen: [Txn, Txn] = [rows.find((t) => t.amount < 0)!, rows.find((t) => t.amount > 0)!]
+        const fields = { ...fieldsOfTransfer(l, seen), amount: '150' }
+        const read = readTransferFields(l, fields, TODAY, seen)
+        if (!('value' in read)) throw new Error('not read')
+        const shown = withTransfer(l, fields, read.value, seen)
+        await updateTransfer(me, seen, transferPatch(l, seen, read.value))
+        const after = await load()
+        const countedOn = (one: Txn) => after.txns.find((t) => t.id === one.id)!.counted
+        expect([countedOn(seen[0]), countedOn(seen[1])]).toEqual([outCounts, backCounts])
+        expect(summary(after)).toEqual(summary(shown))
+        for (const a of l.accounts) expect(accountBalance(after, a.id)).toBe(accountBalance(shown, a.id))
+        await removeRows()
+      }
+    }
+  })
 
   it('an import counts nothing, and a corrected balance is what it was corrected to', async () => {
     const map = { date: 'Date', description: 'Description', amount: 'Amount', dateFormat: 'MDY', flipSign: false } as const
