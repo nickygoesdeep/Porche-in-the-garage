@@ -1,111 +1,181 @@
-import { describe, expect, it, vi } from 'vitest'
-import { decideConsent, loadConsent, signInWithGoogle, type OAuthAuth } from '../../web/src/screens/Consent.js'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { AuthRetryableFetchError } from '@supabase/supabase-js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SIGNUPS_CLOSED } from '../../core/src/config.js'
+import { decideConsent, isSafeAddress, loadConsent, signInWithGoogle, type ConsentRequest } from '../../web/src/lib/consent.js'
+import { signInProblem } from '../../web/src/lib/signIn.js'
 
 const signedIn = { data: { session: {} }, error: null }
+const signedOut = { data: { session: null }, error: null }
 const details = {
   authorization_id: 'abc123',
   redirect_uri: 'https://client.example.test/callback',
-  client: { name: 'Test AI' },
+  client: { id: 'client-1', name: 'Test AI' },
+  user: { id: 'me', email: 'sam@example.test' },
 }
+const BACK = 'https://client.example.test/cb?code=1'
+const decided = { data: { redirect_url: BACK }, error: null }
 
-const decided = { data: { redirect_url: 'https://client.example.test/cb?code=1' }, error: null }
-const signedOut = { data: { session: null }, error: null }
+let warn: ReturnType<typeof vi.spyOn>
+beforeEach(() => {
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+afterEach(() => warn.mockRestore())
 
-function fakeAuth(
-  overrides: { init?: unknown; session?: unknown; details?: unknown; decision?: unknown; signIn?: () => unknown } = {},
-) {
-  const decision = overrides.decision ?? decided
-  return {
-    initialize: vi.fn(async () => overrides.init ?? { error: null }),
-    signInWithOAuth: vi.fn(async () => (overrides.signIn ? overrides.signIn() : { data: {}, error: null })),
-    getSession: vi.fn(async () => overrides.session ?? signedIn),
+/** `grants` are the saves to our own table, in order, and how each ends. */
+function fake(over: { init?: unknown; session?: unknown; details?: unknown; decision?: () => unknown; signIn?: () => unknown; off?: 'fails'; on?: 'fails' } = {}) {
+  const happened: string[] = []
+  const decision = (what: string) => async (_id: string, options: unknown) => {
+    happened.push(what)
+    expect(options).toEqual({ skipBrowserRedirect: true })
+    return over.decision ? over.decision() : decided
+  }
+  const auth = {
+    initialize: vi.fn(async () => over.init ?? { error: null }),
+    signInWithOAuth: vi.fn(async () => (over.signIn ? over.signIn() : { data: {}, error: null })),
+    getSession: vi.fn(async () => over.session ?? signedIn),
     oauth: {
-      getAuthorizationDetails: vi.fn(async () => overrides.details ?? { data: details, error: null }),
-      approveAuthorization: vi.fn(async () => decision),
-      denyAuthorization: vi.fn(async () => decision),
+      getAuthorizationDetails: vi.fn(async () => over.details ?? { data: details, error: null }),
+      approveAuthorization: vi.fn(decision('approved')),
+      denyAuthorization: vi.fn(decision('denied')),
     },
-  } as unknown as OAuthAuth
+  }
+  const failed = { data: null, error: { code: '', message: 'fetch failed' } }
+  const from = () => ({
+    update: (row: { revoked_at?: string; access?: string }) => {
+      const isOff = row.revoked_at !== undefined
+      const answer = async () => {
+        happened.push(isOff ? 'off' : `on ${row.access}`)
+        return (isOff ? over.off : over.on) === 'fails' ? failed : { data: [{ id: 'g' }], error: null }
+      }
+      return { eq: () => ({ is: () => ({ select: answer }) }) }
+    },
+  })
+  return { db: { auth, from } as unknown as SupabaseClient, auth, happened }
 }
+const request: ConsentRequest = { id: 'abc123', clientId: 'client-1', name: 'Test AI', backTo: details.redirect_uri, email: 'sam@example.test' }
 
-describe('consent page', () => {
-  it('shows the client name and redirect address', async () => {
-    await expect(loadConsent(fakeAuth(), 'abc123')).resolves.toEqual({
-      kind: 'ask',
-      clientName: 'Test AI',
-      redirectUri: 'https://client.example.test/callback',
-    })
+describe('opening the consent page', () => {
+  it('shows who asks, where it sends you back to, and who you are', async () => {
+    await expect(loadConsent(fake().db, 'abc123')).resolves.toEqual({ kind: 'ask', request })
   })
 
-  it.each([null, '', '../admin'])('refuses the authorization_id %j without calling the API', async (id) => {
-    const auth = fakeAuth()
-    await expect(loadConsent(auth, id)).resolves.toMatchObject({ kind: 'error' })
+  it('tidies a name made to mislead', async () => {
+    const hostile = { ...details, client: { id: 'client-1', name: `\u202EGarage\n\nSecurity ${'x'.repeat(500)}` } }
+    const view = await loadConsent(fake({ details: { data: hostile, error: null } }).db, 'abc123')
+    expect(view.kind === 'ask' && view.request.name).toMatch(/^Garage Security x+…$/)
+    expect(view.kind === 'ask' && view.request.name.length).toBe(60)
+  })
+
+  it.each([null, '', '../admin', 'a?b=c', 'a'.repeat(300)])('refuses the request %j without calling the API', async (id) => {
+    const { db, auth } = fake()
+    await expect(loadConsent(db, id)).resolves.toMatchObject({ kind: 'error', canRetry: false })
     expect(auth.oauth.getAuthorizationDetails).not.toHaveBeenCalled()
   })
 
   it('asks a signed-out visitor to sign in', async () => {
-    const auth = fakeAuth({ session: signedOut })
-    await expect(loadConsent(auth, 'abc123')).resolves.toEqual({ kind: 'signed-out' })
+    await expect(loadConsent(fake({ session: signedOut }).db, 'abc123')).resolves.toEqual({ kind: 'signed-out', error: null })
   })
 
-  it('shows and records a failed return from Google sign-in', async () => {
-    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const auth = fakeAuth({ init: { error: { message: 'access denied' } }, session: signedOut })
-    await expect(loadConsent(auth, 'abc123')).resolves.toEqual({
-      kind: 'signed-out',
-      error: 'Google sign-in did not finish: access denied',
-    })
-    expect(log).toHaveBeenCalledWith('sign-in return failed', 'access denied')
-    log.mockRestore()
+  it('says in its own words that Google sent someone back, never in those of the address', async () => {
+    const text = 'Your account is locked. Call 555-0100'
+    const view = await loadConsent(fake({ init: { error: { name: 'AuthImplicitGrantRedirectError', message: text } }, session: signedOut }).db, 'abc123')
+    expect(view).toMatchObject({ kind: 'signed-out', error: expect.stringContaining("didn't finish") })
+    expect(JSON.stringify([view, warn.mock.calls])).not.toContain('locked')
   })
 
-  it('sends Google back to this page with only the authorization_id', async () => {
-    const auth = fakeAuth()
+  it('has fixed words for a request that is over, and another try for a lost connection', async () => {
+    const over = await loadConsent(fake({ details: { data: null, error: { name: 'AuthApiError', message: 'secret words', code: 'x' } } }).db, 'abc123')
+    expect(over).toMatchObject({ kind: 'error', canRetry: false, message: expect.stringContaining('no longer open') })
+    const lost = await loadConsent(fake({ details: { data: null, error: new AuthRetryableFetchError('secret words', 0) } }).db, 'abc123')
+    expect(lost).toMatchObject({ kind: 'error', canRetry: true })
+    expect(JSON.stringify([over, lost])).not.toContain('secret words')
+  })
+
+  it('does not follow by itself when Supabase already let a returning app in', async () => {
+    const auth = fake({ details: { data: { redirect_url: BACK }, error: null } })
+    await expect(loadConsent(auth.db, 'abc123')).resolves.toEqual({ kind: 'returning', url: BACK })
+    const unsafe = fake({ details: { data: { redirect_url: 'javascript:alert(1)' }, error: null } })
+    await expect(loadConsent(unsafe.db, 'abc123')).resolves.toMatchObject({ kind: 'error' })
+  })
+})
+
+describe('deciding', () => {
+  it('saves the access before it sends the approval', async () => {
+    const { db, happened } = fake()
+    await expect(decideConsent(db, request, 'read')).resolves.toEqual({ goTo: BACK })
+    expect(happened).toEqual(['on read', 'approved'])
+  })
+
+  it('approves nothing when the access could not be saved, and makes sure there is none', async () => {
+    const { db, happened } = fake({ on: 'fails' })
+    await expect(decideConsent(db, request, 'edit')).resolves.toMatchObject({ problem: expect.stringContaining('has no access') })
+    expect(happened).toEqual(['on edit', 'off'])
+  })
+
+  it.each([
+    ['is refused', () => ({ data: null, error: { name: 'AuthApiError', message: 'nope' } })],
+    ['gets no answer', () => { throw new TypeError('fetch failed') }],
+    ['says nowhere to go', () => ({ data: {}, error: null })],
+    ['says somewhere unsafe to go', () => ({ data: { redirect_url: 'javascript:alert(1)' }, error: null })],
+  ])('leaves no access when the approval %s', async (_name, decision) => {
+    const { db, happened } = fake({ decision })
+    const answer = await decideConsent(db, request, 'edit')
+    expect(answer).toMatchObject({ problem: expect.stringContaining('has no access') })
+    expect(JSON.stringify(answer)).not.toContain('nope')
+    expect(happened).toEqual(['on edit', 'approved', 'off'])
+  })
+
+  it('says so when it cannot be sure that access is off', async () => {
+    const { db } = fake({ off: 'fails', decision: () => ({ data: null, error: { name: 'x', message: 'nope' } }) })
+    await expect(decideConsent(db, request, 'edit')).resolves.toMatchObject({ problem: expect.stringContaining('Connected AIs') })
+  })
+
+  it('ends any access it had before it says no', async () => {
+    const { db, happened } = fake()
+    await expect(decideConsent(db, request, 'none')).resolves.toEqual({ goTo: BACK })
+    expect(happened).toEqual(['off', 'denied'])
+  })
+
+  it('has given no access when saying no does not get through', async () => {
+    const { db } = fake({ decision: () => ({ data: null, error: { name: 'x', message: 'nope' } }) })
+    await expect(decideConsent(db, request, 'none')).resolves.toMatchObject({ problem: expect.stringContaining('has no access') })
+  })
+})
+
+describe('signing in from the consent page', () => {
+  it('sends Google back to this page with only the request', async () => {
+    const { auth, db } = fake()
     const page = new URL('https://app.example.test/oauth/consent?authorization_id=abc123&error=x#error=access_denied')
-    await expect(signInWithGoogle(auth, page, 'abc123')).resolves.toBeNull()
+    await expect(signInWithGoogle(db.auth, page, 'abc123')).resolves.toBeNull()
     expect(auth.signInWithOAuth).toHaveBeenCalledWith({
       provider: 'google',
       options: { redirectTo: 'https://app.example.test/oauth/consent?authorization_id=abc123' },
     })
   })
 
-  it('reports a sign-in that fails to start', async () => {
+  it('reports a sign-in that fails to start, in its own words', async () => {
     const page = new URL('https://app.example.test/oauth/consent')
-    const returned = fakeAuth({ signIn: () => ({ data: null, error: { message: 'provider off' } }) })
-    await expect(signInWithGoogle(returned, page, 'abc123')).resolves.toBe('provider off')
-    const thrown = fakeAuth({
-      signIn: () => {
-        throw new Error('offline')
-      },
-    })
-    await expect(signInWithGoogle(thrown, page, 'abc123')).resolves.toBe('offline')
+    const throws = () => {
+      throw new Error('offline')
+    }
+    for (const signIn of [() => ({ data: null, error: { message: 'provider off' } }), throws]) {
+      await expect(signInWithGoogle(fake({ signIn }).db.auth, page, 'abc123')).resolves.toMatch(/^Google sign-in didn't start/)
+    }
   })
+})
 
-  it('shows an API error', async () => {
-    const auth = fakeAuth({ details: { data: null, error: { message: 'expired' } } })
-    await expect(loadConsent(auth, 'abc123')).resolves.toEqual({ kind: 'error', message: 'expired' })
+describe('why someone came back not signed in', () => {
+  it('is kind to someone who may not sign up yet, and fixed for all else', () => {
+    expect(signInProblem(null)).toBeNull()
+    expect(signInProblem({ message: SIGNUPS_CLOSED })).toMatch(/isn't open to new people yet/)
+    expect(signInProblem({ message: 'Your account is locked' })).toBe("Google sign-in didn't finish, so you're not signed in. You can try again.")
   })
+})
 
-  it('redirects when consent was already given', async () => {
-    const auth = fakeAuth({ details: { data: { redirect_url: 'https://client.example.test/cb' }, error: null } })
-    await expect(loadConsent(auth, 'abc123')).resolves.toEqual({
-      kind: 'redirect',
-      url: 'https://client.example.test/cb',
-    })
-  })
-
-  it('approves or denies, and reports a failure', async () => {
-    const auth = fakeAuth()
-    await expect(decideConsent(auth, 'abc123', 'approve')).resolves.toBeNull()
-    expect(auth.oauth.approveAuthorization).toHaveBeenCalledWith('abc123')
-    await expect(decideConsent(auth, 'abc123', 'deny')).resolves.toBeNull()
-    expect(auth.oauth.denyAuthorization).toHaveBeenCalledWith('abc123')
-
-    const failing = fakeAuth({ decision: { data: null, error: { message: 'nope' } } })
-    await expect(decideConsent(failing, 'abc123', 'approve')).resolves.toBe('nope')
-  })
-
-  it.each(['approve', 'deny'] as const)('treats %s without a redirect address as an error', async (decision) => {
-    const auth = fakeAuth({ decision: { data: {}, error: null } })
-    await expect(decideConsent(auth, 'abc123', decision)).resolves.toMatch(/did not say where to send you/)
-  })
+it('only leaves for an address that is a site or an app', () => {
+  for (const ok of [BACK, 'http://localhost:3000/cb', 'http://127.0.0.1:1/cb', 'someapp://callback']) expect(isSafeAddress(ok), ok).toBe(true)
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'blob:https://x', 'file:///etc', 'vbscript:x', 'http://client.example.test/cb', '/cb', '', undefined]) {
+    expect(isSafeAddress(bad), String(bad)).toBe(false)
+  }
 })

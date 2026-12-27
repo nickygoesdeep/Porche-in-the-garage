@@ -1,6 +1,7 @@
 import { expect, test as base, type Page, type Route } from '@playwright/test'
 import type { Caller } from '../db/harness.js'
-import { BACKEND_URL, createBackend, type FakeBackend } from './fakeBackend.js'
+import { handleDelete } from '../../api/account-delete.js'
+import { BACKEND_URL, createBackend, SERVICE_KEY, type FakeBackend } from './fakeBackend.js'
 
 /**
  * `refused` never reaches the database. `lost` is saved, but the reply never arrives. `late` fails like the
@@ -23,6 +24,9 @@ interface Fixtures {
   person: Caller
   network: Network
 }
+
+/** An AI's own site. */
+export const CLIENT_URL = 'https://ai.test'
 
 const CORS = {
   'access-control-allow-origin': '*',
@@ -65,7 +69,7 @@ export const test = base.extend<Fixtures, { backend: FakeBackend }>({
           late.push(request)
           return route.abort('connectionreset')
         }
-        const response = await backend.handle(request)
+        const response = await (pathname === '/api/account-delete' ? deleteAccount(request) : backend.handle(request))
         if (failure) return route.abort('connectionreset')
         await route.fulfill({
           status: response.status,
@@ -73,11 +77,19 @@ export const test = base.extend<Fixtures, { backend: FakeBackend }>({
           body: await response.text(),
         })
       }
+      // Our own server's code, as it runs on the site, asking this backend instead of Supabase.
+      const deleteAccount = async (request: Request) => {
+        return handleDelete(request, { keys: backend.keys, fetch: async (input, init) => backend.handle(new Request(input, init)) })
+      }
+      Object.assign(process.env, { PUBLIC_ORIGIN: baseURL, SUPABASE_URL: BACKEND_URL, SUPABASE_SERVICE_KEY: SERVICE_KEY })
+      await context.route((url) => url.origin === baseURL && url.pathname.startsWith('/api/'), answer)
       const outside: string[] = []
       await context.route(
         (url) => url.origin !== baseURL,
         async (route) => {
           if (route.request().url().startsWith(BACKEND_URL)) return answer(route)
+          // Where the apps in these tests send people back to.
+          if (route.request().url().startsWith(CLIENT_URL)) return route.fulfill({ contentType: 'text/html', body: '<h1>Back at the app</h1>' })
           outside.push(route.request().url())
           await route.abort()
         },

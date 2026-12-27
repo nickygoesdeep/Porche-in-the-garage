@@ -5,15 +5,17 @@ import { AppContext, type App as AppValue } from './lib/app.js'
 import { supabase } from './lib/supabase.js'
 import { useLedger } from './lib/useLedger.js'
 import { usePlaceKeeper } from './lib/usePlaceKeeper.js'
-import { jobIdIn, txnIdIn, useRoute } from './lib/useRoute.js'
-import { useSession } from './lib/useSession.js'
+import { goTo, jobIdIn, txnIdIn, useRoute } from './lib/useRoute.js'
+import { forgetEverything, useSession } from './lib/useSession.js'
 import { FocusTitle, useTitleFocus } from './lib/useTitleFocus.js'
 import { useToday } from './lib/useToday.js'
 import { useWriter } from './lib/useWriter.js'
 import { Accounts } from './screens/Accounts.js'
 import { Activity } from './screens/Activity.js'
+import { AiLog } from './screens/AiLog.js'
 import { Check } from './screens/Check.js'
 import { CheckIn } from './screens/CheckIn.js'
+import { DeleteAccount } from './screens/DeleteAccount.js'
 import { Give } from './screens/Give.js'
 import { Home } from './screens/Home.js'
 import { JobPage } from './screens/JobPage.js'
@@ -24,6 +26,7 @@ import { Rules } from './screens/Rules.js'
 import { Settings } from './screens/Settings.js'
 import { Setup } from './screens/Setup.js'
 import { TxnPage } from './screens/TxnPage.js'
+import { BackLink } from './ui/BackLink.js'
 import { PartMissing } from './ui/PartMissing.js'
 import { DataNotice } from './ui/DataNotice.js'
 import { Icon } from './ui/Icon.js'
@@ -51,13 +54,19 @@ const Loading = () => (
 
 function WithDatabase({ db }: { db: SupabaseClient }) {
   const session = useSession(db.auth)
+  const [isDeleted, setDeleted] = useState(false)
   if (session.kind === 'loading') return <Loading />
-  if (session.kind === 'signed-out') return <Landing db={db} error={session.error} />
+  if (session.kind === 'signed-out') return <Landing db={db} error={session.error} isDeleted={isDeleted} />
   // The key throws away everything held in memory when the person changes.
-  return <SignedIn key={session.userId} db={db} userId={session.userId} />
+  const leaveDeleted = () => {
+    setDeleted(true)
+    goTo('/')
+    void forgetEverything(db.auth)
+  }
+  return <SignedIn key={session.userId} db={db} userId={session.userId} leaveDeleted={leaveDeleted} />
 }
 
-function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
+function SignedIn({ db, userId, leaveDeleted }: { db: SupabaseClient; userId: string; leaveDeleted: () => void }) {
   const { state, refresh } = useLedger(db, userId)
   const deviceTimezone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, [])
   const timezone = (state.kind === 'ready' && state.data.profile?.timezone) || deviceTimezone
@@ -76,7 +85,9 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   if (state.kind === 'failed') return <LoadFailed onRetry={() => void refresh()} />
 
   const { data, stale } = state
-  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly: stale !== null || writer.saving, writer, place, refresh }
+  const isSetUp = data.checkins.some((c) => c.finishedAt !== null)
+  const readOnly = stale !== null || writer.saving
+  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, refresh, isSetUp, leaveDeleted }
   const notice = (
     // Always present, so that a change in it is read out.
     <div role="status" className="notices">
@@ -84,10 +95,23 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
       <SaveNotice writer={writer} />
     </div>
   )
-  const isSetUp = data.checkins.some((c) => c.finishedAt !== null)
+  const settings = (
+    <>
+      {route === '/settings' && <Settings />}
+      {route === '/settings/ai-log' && <AiLog />}
+      {route === '/settings/delete-account' && <DeleteAccount />}
+    </>
+  )
   return (
     <AppContext value={app}>
-      {!isSetUp ? (
+      {!isSetUp && route.startsWith('/settings') ? (
+        // Someone who gives up half way must still be able to take their data, or delete it.
+        <main className="page setup">
+          {notice}
+          {route === '/settings' && <BackLink to="/">Setup</BackLink>}
+          {settings}
+        </main>
+      ) : !isSetUp ? (
         <Setup notice={notice} />
       ) : route === '/check-in' ? (
         <CheckIn notice={notice} />
@@ -109,7 +133,7 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
           {route === '/activity/imports' && <Imports />}
           {route === '/activity/rules' && <Rules />}
           {route === '/accounts' && <Accounts />}
-          {route === '/settings' && <Settings />}
+          {settings}
         </Shell>
       )}
     </AppContext>

@@ -1,12 +1,17 @@
-import { StrictMode } from 'react'
+import { StrictMode, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { APP_NAME } from '../../core/src/config.js'
 import { App } from './App.js'
 import { Consent } from './screens/Consent.js'
+import { Privacy, Terms } from './screens/Legal.js'
 import { ErrorBoundary } from './ui/ErrorBoundary.js'
 import './theme.css'
 
 document.title = APP_NAME
+
+/** Pages anyone can open. Everything else belongs to the app. */
+const PUBLIC: Record<string, ComponentType> = { '/oauth/consent': Consent, '/privacy': Privacy, '/terms': Terms }
+const Page = PUBLIC[window.location.pathname] ?? App
 
 const options = {
   // Only the kind of error and which component: a message could quote someone's figures.
@@ -17,13 +22,7 @@ const options = {
 createRoot(document.getElementById('root')!, options).render(
   <StrictMode>
     <ErrorBoundary>
-      {window.location.pathname === '/oauth/consent' ? (
-        <div className="page">
-          <Consent />
-        </div>
-      ) : (
-        <App />
-      )}
+      <Page />
     </ErrorBoundary>
   </StrictMode>,
 )

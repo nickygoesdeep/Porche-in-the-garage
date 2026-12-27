@@ -17,6 +17,7 @@ const TABS: { route: Route; name: string; icon: IconName }[] = [
 const tabOf = (route: Route): Route => {
   if (route.startsWith('/jobs/')) return '/jobs'
   if (route.startsWith('/activity/')) return '/activity'
+  if (route.startsWith('/settings/')) return '/settings'
   return route === '/give' ? '/' : route
 }
 

@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { useApp } from '../lib/app.js'
 import { useTitleFocus } from '../lib/useTitleFocus.js'
+import { linkTo } from '../lib/useRoute.js'
+import { Icon } from '../ui/Icon.js'
 import { SignOutButton } from '../ui/SignOutButton.js'
 import { AccountsStep } from './setup/AccountsStep.js'
 import { DayStep } from './setup/DayStep.js'
@@ -34,6 +36,9 @@ export function Setup({ notice }: { notice: ReactNode }) {
             <span key={i} className={i <= step ? 'done' : undefined} />
           ))}
         </div>
+        <a {...linkTo('/settings')} className="icon-link" aria-label="Settings">
+          <Icon name="settings" />
+        </a>
         <SignOutButton quiet />
       </div>
       {notice}

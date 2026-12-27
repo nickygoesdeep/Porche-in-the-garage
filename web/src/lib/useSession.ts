@@ -1,6 +1,7 @@
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import { clearCopy, signedInUserId } from './savedCopy.js'
+import { signInProblem } from './signIn.js'
 import { clearUnsettled } from './unsettled.js'
 
 export type Session =
@@ -26,11 +27,12 @@ async function findSession(auth: SupabaseClient['auth']): Promise<Session> {
   // A failed return from Google is reported only here.
   const { error: returned } = await auth.initialize()
   const { data, error } = await auth.getSession()
+  if (returned) console.warn('sign-in return failed', returned.name)
   if (data.session) return { kind: 'signed-in', userId: data.session.user.id }
   const failure = error ?? returned
   if (failure) console.warn('no session', failure.name)
   if (isAuthRetryableFetchError(failure)) return storedSession() ?? signedOut()
-  return signedOut(returned ? `Google sign-in did not finish: ${returned.message}` : null)
+  return signedOut(signInProblem(returned))
 }
 
 export function useSession(auth: SupabaseClient['auth']): Session {
@@ -69,4 +71,19 @@ export async function signOut(auth: SupabaseClient['auth']): Promise<void> {
   clearDevice()
   const { error } = await auth.signOut({ scope: 'local' })
   if (error) console.warn('sign-out was not confirmed by the server', error.name)
+}
+
+/**
+ * After the account is deleted: signs out, and leaves nothing of the app on this device, not even what holds nothing about
+ * anyone. The copy of the app itself comes back with the next visit.
+ */
+export async function forgetEverything(auth: SupabaseClient['auth']): Promise<void> {
+  await signOut(auth)
+  try {
+    localStorage.clear()
+    sessionStorage.clear()
+    if ('caches' in window) await Promise.all((await caches.keys()).map((name) => caches.delete(name)))
+  } catch (error) {
+    console.warn('could not clear everything on this device', error instanceof Error ? error.name : 'unknown')
+  }
 }
