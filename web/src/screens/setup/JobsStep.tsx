@@ -9,6 +9,7 @@ import { useApp } from '../../lib/app.js'
 import { aprOf, emptyJobFields, readJobFields, type JobErrors, type JobFields } from '../../lib/jobFields.js'
 import { rateText } from '../../lib/rate.js'
 import { starterJobs, type StarterJob } from '../../lib/starterJobs.js'
+import { useIsHere } from '../../lib/useIsHere.js'
 import { useSaid } from '../../lib/useSaid.js'
 import { useSave } from '../../lib/useSave.js'
 import type { Step } from '../../lib/useWriter.js'
@@ -25,6 +26,7 @@ export function JobsStep({ onNext, onBack, draft: { picked, own }, onDraft }: St
   const { db, data, readOnly } = useApp()
   const jobs = jobsInOrder(data.ledger.jobs)
   const save = useSave()
+  const isHere = useIsHere()
   const { said, say } = useSaid()
   const [errors, setErrors] = useState<Record<string, JobErrors>>({})
   /** Their own job has something typed that isn't added yet, and whether they were told. */
@@ -64,8 +66,9 @@ export function JobsStep({ onNext, onBack, draft: { picked, own }, onDraft }: St
     // Any that were saved are no longer offered, so carrying on after a failure adds only the rest.
     void save.run(...wanted).then((saved) => {
       if (!saved) return
-      onDraft({ picked: {} })
-      onNext()
+      // They may have gone back meanwhile, or come back again and picked more.
+      onDraft((now) => ({ picked: Object.fromEntries(Object.entries(now.picked).filter(([slug]) => !picked[slug])) }))
+      if (isHere()) onNext()
     })
     return true
   }

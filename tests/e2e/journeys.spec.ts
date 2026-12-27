@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
 import { loadLedger } from '../../data/loadLedger.js'
-import { addAccount, expect, giveAll, heading, signIn, test } from './fixtures.js'
+import type { Caller } from '../db/harness.js'
+import type { FakeBackend } from './fakeBackend.js'
+import { addAccount, expect, giveAll, heading, signIn, test, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -104,6 +106,66 @@ test("the browser's Back and Forward go through the steps of setup", async ({ pa
   await expect(page.getByRole('heading', { name: 'Everyday' })).toHaveCount(0)
   await page.goForward()
   await expect(heading(page, STEPS[0])).toBeVisible()
+  // Adding one again doesn't move on by itself, and the way on and back still work.
+  await addAccount(page, 'Checking', 'Savings', '200')
+  await expect(heading(page, STEPS[0])).toBeVisible()
+  await expect(page.getByText('Step 1 of 4')).toBeVisible()
+  await button(page, 'Continue').click()
+  await expect(heading(page, STEPS[1])).toBeFocused()
+  await page.goBack()
+  await expect(heading(page, STEPS[0])).toBeFocused()
+})
+
+test.describe('leaving the jobs step of setup while its jobs are being saved', () => {
+  async function continueSlowly(page: Page, network: Network) {
+    await pickJobs(page)
+    await button(page, 'Close Your own job').or(button(page, 'Cancel')).first().click()
+    const release = network.hold('/jobs')
+    await button(page, 'Continue').click()
+    await expect(button(page, 'Saving...')).toBeVisible()
+    return release
+  }
+  const saved = async (backend: FakeBackend, person: Caller) => (await loadLedger(backend.db.client(person))).jobs.map((j) => j.name)
+
+  test('by going back stays there, with what is typed meanwhile', async ({ page, backend, person, network }) => {
+    const release = await continueSlowly(page, network)
+    await page.goBack()
+    await expect(heading(page, STEPS[0])).toBeFocused()
+    await button(page, 'Add another account').click()
+    await page.getByLabel('Name', { exact: true }).fill('Holiday savings')
+    release('sent')
+    await expect.poll(() => saved(backend, person)).toEqual(['Groceries'])
+    await expect(button(page, 'Remove Everyday')).toBeEnabled()
+    await expect(heading(page, STEPS[0])).toBeVisible()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Holiday savings')
+  })
+
+  test('and coming back to it keeps what is picked meanwhile', async ({ page, backend, person, network }) => {
+    const release = await continueSlowly(page, network)
+    await page.goBack()
+    await expect(heading(page, STEPS[0])).toBeFocused()
+    await page.goForward()
+    await expect(heading(page, STEPS[1])).toBeFocused()
+    await starter(page, 'Emergency fund').check()
+    release('sent')
+    await expect.poll(() => saved(backend, person)).toEqual(['Groceries'])
+    await expect(button(page, 'Remove Groceries')).toBeEnabled()
+    await expect(heading(page, STEPS[1])).toBeVisible()
+    await expect(starter(page, 'Emergency fund')).toBeChecked()
+  })
+
+  test('for Settings stays there', async ({ page, backend, person, network }) => {
+    const release = await continueSlowly(page, network)
+    await page.getByRole('link', { name: 'Settings' }).click()
+    release('sent')
+    await expect.poll(() => saved(backend, person)).toEqual(['Groceries'])
+    // Long enough for the page to hear that, and to move on if it was going to.
+    await page.waitForTimeout(500)
+    await expect(heading(page, 'Settings')).toBeVisible()
+    await page.goBack()
+    await expect(heading(page, STEPS[1])).toBeVisible()
+    await expect(button(page, 'Remove Groceries')).toBeVisible()
+  })
 })
 
 async function world(where: Where) {
@@ -113,6 +175,38 @@ async function world(where: Where) {
   await w.ready()
   return w
 }
+
+test('finishing setup leaves someone who went to Settings meanwhile where they are', async ({ page, network }) => {
+  await signIn(page)
+  await addAccount(page, 'Checking', 'Everyday', '3000')
+  await button(page, 'Continue').click()
+  await button(page, 'Continue').click()
+  await button(page, 'Leave $3,000 for later').click()
+  const release = network.hold('/rpc/finish_checkin')
+  await button(page, 'Finish setup').click()
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(heading(page, 'Settings')).toBeVisible()
+  release('sent')
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL('/settings')
+})
+
+test('deleting a transaction leaves someone who went elsewhere meanwhile where they are', async ({ page, backend, person, network }) => {
+  const w = await world({ backend, person })
+  await w.spend('Groceries', usd(20))
+  await signIn(page)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  await page.goto(`/activity/${(await w.load()).txns[0]!.id}`)
+  await button(page, 'Delete').click()
+  const release = network.hold('/transactions', 'DELETE')
+  await button(page, 'Delete it').click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Accounts' }).click()
+  release('sent')
+  await expect.poll(async () => (await w.load()).txns).toEqual([])
+  await page.waitForTimeout(500)
+  await expect(page).toHaveURL('/accounts')
+})
 
 test.describe('signing in from a screen', () => {
   test('comes back to it', async ({ page, backend, person }) => {
@@ -188,6 +282,28 @@ test.describe('a session that ends while the app is open', () => {
     await page.reload()
     await expect(google(page)).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('is not said in their other tabs when they sign out themselves, and those go Home', async ({ page, backend, person }) => {
+    await world({ backend, person })
+    await signIn(page)
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+    const other = await page.context().newPage()
+    await other.goto('/accounts')
+    await expect(heading(other, 'Accounts')).toBeVisible()
+    await page.goto('/settings')
+    await button(page, 'Sign out').click()
+    for (const tab of [page, other]) {
+      await expect(google(tab)).toBeVisible()
+      await expect(tab.getByRole('alert')).toHaveCount(0)
+      await expect(tab).toHaveURL('/')
+      expect(await tab.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0)
+    }
+    // One that ends by itself later is still explained there.
+    await google(other).click()
+    await other.getByRole('link', { name: 'Accounts' }).click()
+    await endSession(other)
+    await expect(other.getByRole('alert')).toContainText(ENDED)
   })
 
   test('is not said to someone who signs out themselves', async ({ page, backend, person }) => {

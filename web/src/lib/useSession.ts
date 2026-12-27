@@ -6,6 +6,7 @@ import { signInProblem } from './signIn.js'
 import { signInReturn } from './signInReturn.js'
 import { clearKept } from './useKeptHere.js'
 import { clearUnsettled } from './unsettled.js'
+import { goTo } from './useRoute.js'
 
 export type Session =
   | { kind: 'loading' }
@@ -22,6 +23,14 @@ function clearDevice() {
 
 /** They are signing out themselves, or deleting their account, so there is nothing to explain. */
 let isLeaving = false
+
+/** Tells the app in this browser's other tabs, which hear from Supabase only that nobody is signed in any more. */
+const LEAVING = 'signing-out'
+function tellOtherTabs() {
+  const channel = new BroadcastChannel(LEAVING)
+  channel.postMessage(null)
+  channel.close()
+}
 
 const ENDED = "You were signed out. Sign in to carry on. Nothing is shown until you do, so that nobody else can see your money here."
 
@@ -51,6 +60,13 @@ export function useSession(auth: SupabaseClient['auth']): Session {
   useEffect(() => {
     let live = true
     const ended = () => (wasSignedIn.current && !isLeaving ? ENDED : null)
+    // They signed out in another tab, and this comes before the news that they have. There is nothing to explain here
+    // either, and whoever signs in next starts from Home, not from the screen this was on.
+    const leaving = new BroadcastChannel(LEAVING)
+    leaving.onmessage = () => {
+      wasSignedIn.current = false
+      goTo('/')
+    }
     // Signing out in another tab arrives here too.
     const { data } = auth.onAuthStateChange((event, current) => {
       if (event === 'INITIAL_SESSION') return
@@ -75,6 +91,7 @@ export function useSession(auth: SupabaseClient['auth']): Session {
     window.addEventListener('online', recheck)
     return () => {
       live = false
+      leaving.close()
       data.subscription.unsubscribe()
       window.removeEventListener('online', recheck)
     }
@@ -88,6 +105,7 @@ export async function signOut(auth: SupabaseClient['auth']): Promise<void> {
   isLeaving = true
   try {
     clearDevice()
+    tellOtherTabs()
     const { error } = await auth.signOut({ scope: 'local' })
     if (error) console.warn('sign-out was not confirmed by the server', error.name)
   } finally {

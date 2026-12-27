@@ -6,7 +6,7 @@ import { finishCheckin } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { DAY_NAMES } from '../../lib/dayNames.js'
 import { timezoneName } from '../../lib/timezones.js'
-import { goTo } from '../../lib/useRoute.js'
+import { goOn, routeNow } from '../../lib/useRoute.js'
 import { useSave } from '../../lib/useSave.js'
 import { DayChoice } from '../../ui/DayChoice.js'
 import { Form } from '../../ui/Form.js'
@@ -38,7 +38,10 @@ export function DayStep({ onBack }: StepProps) {
       <Form
         save={save}
         submit="Finish setup"
-        onSubmit={() => void save.run(chooseDay, finish).then((saved) => saved && goTo('/'))}
+        onSubmit={() => {
+          const from = routeNow()
+          void save.run(chooseDay, finish).then((saved) => saved && goOn(from, '/'))
+        }}
         actions={
           <button type="button" className="button text" onClick={onBack}>
             Back

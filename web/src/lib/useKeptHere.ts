@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { signedInUserId } from './savedCopy.js'
 
 /**
  * Something half done that isn't saved yet, kept in this tab so that a reload or a visit elsewhere doesn't lose it. It can
@@ -32,8 +33,9 @@ export function readKept<T>(userId: string, name: string): T | null {
   return null
 }
 
-/** Null forgets it. */
+/** Null forgets it. Nothing is kept once this person has signed out, which can be while something they did was being saved. */
 export function writeKept<T>(userId: string, name: string, value: T | null): void {
+  if (signedInUserId() !== userId) return
   if (value === null) return drop(name)
   try {
     sessionStorage.setItem(PREFIX + name, JSON.stringify({ version: VERSION, userId, value }))

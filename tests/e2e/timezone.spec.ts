@@ -6,7 +6,7 @@ import { loadPromises } from '../../data/promises.js'
 import { finishCheckin } from '../../data/writes.js'
 import { DAY0, test } from './clock.js'
 import { faults } from './faults.js'
-import { expect, heading, signIn } from './fixtures.js'
+import { expect, heading, notices, signIn } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
 const TOKYO = 'Asia/Tokyo'
@@ -66,6 +66,31 @@ test.describe('a device where the days differ from the ones they follow', () => 
     await button(page, 'Sign out').click()
     await expect(heading(page, 'Give every dollar a job')).toBeVisible()
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+  })
+
+  test('has no time in the notice, which would be read out again as it changes', async ({ page, backend, person, clock }) => {
+    await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await signIn(page)
+    await expect(notices(page)).toContainText("On Chicago time it's Monday, Jan 4.")
+    await expect(notices(page)).not.toContainText(/\d:\d\d/)
+  })
+
+  test('leaves no answer behind when they sign out in another tab before it is saved', async ({ page, backend, person, clock, network }) => {
+    const w = await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await signIn(page)
+    const release = network.hold('/profiles', 'PATCH')
+    await button(page, USE).click()
+    const other = await page.context().newPage()
+    await other.goto('/settings')
+    await button(other, 'Sign out').click()
+    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+    release('sent')
+    await expect.poll(async () => (await loadProfile(w.db))!.timezone).toBe('America/Chicago')
+    // Long enough for the page to hear that, and to act on it if it was going to.
+    await page.waitForTimeout(500)
+    expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([])
   })
 
   test('is taken up from the notice, which says it was, and the next day keeps to it', async ({ page, backend, person, clock }) => {

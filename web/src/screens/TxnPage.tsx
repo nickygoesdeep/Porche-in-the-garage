@@ -6,7 +6,7 @@ import { useApp } from '../lib/app.js'
 import { signed } from '../lib/signed.js'
 import { nameOf, otherHalf } from '../lib/txnWords.js'
 import { usePanel } from '../lib/usePanel.js'
-import { goTo } from '../lib/useRoute.js'
+import { goOn } from '../lib/useRoute.js'
 import { BackLink } from '../ui/BackLink.js'
 import { DidDo } from '../ui/EffectList.js'
 import { Panel } from '../ui/Panel.js'
@@ -25,7 +25,7 @@ export function TxnPage({ txnId, onView }: { txnId: string; onView: ChangeView }
   const txn = useApp().data.ledger.txns.find((t) => t.id === txnId)
   const onDeleted = (before: Ledger) => {
     onView((v) => ({ ...v, done: { text: 'Deleted.', before } }))
-    goTo('/activity')
+    goOn(`/activity/${txnId}`, '/activity')
   }
   return (
     <>

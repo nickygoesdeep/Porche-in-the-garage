@@ -25,7 +25,8 @@ const entryNow = (): Entry | null => (typeof window.history.state?.setupStep ===
 
 /**
  * Which step of setup is on screen. Each is an entry in the browser's history, so its Back goes to the step before, and
- * the screen's own Back does the same. `last` is the furthest step there is anything to do in.
+ * the screen's own Back does the same. `last` is the furthest step there is anything to do in. Someone past it is brought
+ * back to it for good, so that they don't move on by themselves once there is more to do.
  */
 export function useSetupStep(first: number, last: number, onStep: (step: number) => void) {
   const [at, setStep] = useState(first)
@@ -40,6 +41,11 @@ export function useSetupStep(first: number, last: number, onStep: (step: number)
     return () => window.removeEventListener('popstate', update)
     // Only where it began: from then on the history says.
   }, [])
+  useEffect(() => {
+    if (at <= last) return
+    window.history.replaceState({ setupStep: last, hasBefore: false } satisfies Entry, '')
+    setStep(last)
+  }, [at, last])
   useEffect(() => onStep(step), [step, onStep])
 
   return {

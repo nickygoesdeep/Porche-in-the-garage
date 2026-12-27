@@ -29,6 +29,11 @@ export function goTo(route: Route): void {
   window.dispatchEvent(new Event(MOVED))
 }
 
+/** Once something is saved: from the screen that started it to the next, unless they have gone elsewhere meanwhile. */
+export function goOn(from: Route, to: Route): void {
+  if (routeNow() === from) goTo(to)
+}
+
 export function useRoute(): Route {
   const [route, setRoute] = useState(routeNow)
   useEffect(() => {
