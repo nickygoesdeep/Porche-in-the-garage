@@ -72,7 +72,7 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   if (state.kind === 'failed') return <LoadFailed onRetry={() => void refresh()} />
 
   const { data, stale } = state
-  const app: AppValue = { db, userId, data, timezone, today, readOnly: stale !== null || writer.saving, writer, refresh }
+  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly: stale !== null || writer.saving, writer, refresh }
   const notice = (
     // Always present, so that a change in it is read out.
     <div role="status" className="notices">

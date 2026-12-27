@@ -53,6 +53,7 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
   const plan = useMemo(() => planImport(ledger, account, read.rows, ready.taken, extra, today), [ledger, account, read, ready, extra, today])
   const totals = totalsOf(read.rows)
   const asksSign = map !== null && hasOneSign(map, read.rows)
+  const knowsWay = !asksSign || oneSign !== null
   const swapped = map && swapDirections(map)
 
   const change = (next: Columns) => {
@@ -66,7 +67,7 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
   }
   function submit(): boolean {
     setTried(true)
-    if (!map || (asksSign && !oneSign)) return false
+    if (!map || !knowsWay) return false
     let used = ''
     setUndone(false)
     void save
@@ -129,7 +130,7 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
           onSubmit={submit}
           disabled={blocked || plan.rows.length === 0}
         >
-          <FileSummary rows={read.rows} totals={totals}>
+          <FileSummary rows={read.rows} totals={totals} knowsWay={knowsWay}>
             {asksSign ? (
               <RadioField
                 legend="Every amount in this file is positive. What are they?"
@@ -169,8 +170,8 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
               </p>
             )}
           </FileSummary>
-          <PlanSummary account={account} plan={plan} refused={read.errors.length} />
-          <RowChoices plan={plan} extra={extra} onChange={setExtra} />
+          <PlanSummary account={account} plan={plan} refused={read.errors.length} knowsWay={knowsWay} />
+          <RowChoices plan={plan} extra={extra} knowsWay={knowsWay} onChange={setExtra} />
         </Form>
       )}
       {map && refused}

@@ -20,7 +20,7 @@ export function UndoImport({ batch, onUndone, onCancel }: { batch: ImportBatch; 
     <Form
       save={save}
       submit="Undo this import"
-      onSubmit={() => void save.run({ set: () => undoImport(db, batch.id) }).then((saved) => saved && onUndone(ledger))}
+      onSubmit={() => void save.run({ set: () => undoImport(db, batch.id, rows) }).then((saved) => saved && onUndone(ledger))}
       actions={
         <button type="button" className="button text" onClick={onCancel}>
           Keep it

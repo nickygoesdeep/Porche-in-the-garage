@@ -1,4 +1,5 @@
 import { isTracked } from '../../../core/src/ledger.js'
+import { FIRST_DATE } from '../../../core/src/limits.js'
 import { formatCents } from '../../../core/src/money.js'
 import { cardCreditPart } from '../../../core/src/transfers.js'
 import type { Cents, Ledger, Split, Txn } from '../../../core/src/types.js'
@@ -42,7 +43,10 @@ export const emptyTxnFields = (accountId: string, today: string): TxnFields => (
 
 /** Why a date can't be used, or undefined. One a row already has is never refused. */
 export const dateProblem = (date: string, today: string, already?: string): string | undefined =>
-  date === '' ? 'Choose a date.' : date > today && date !== already ? "That's in the future. Choose today or earlier." : undefined
+  date === '' ? 'Choose a date.'
+  : date > today && date !== already ? "That's in the future. Choose today or earlier."
+  : date < FIRST_DATE ? 'Choose a date after 1900.'
+  : undefined
 
 /** What the date and account make of a row, before anything else about it is known. */
 export function placeOf(l: Ledger, { accountId, date, inStart }: Pick<TxnFields, 'accountId' | 'date' | 'inStart'>) {
@@ -93,7 +97,8 @@ export function readTxnFields(l: Ledger, f: TxnFields, today: string, txn?: Txn)
   const sign = f.direction === 'out' ? -1 : 1
   const { debtPortion, forJobs } = creditOf(l, f, cents, txn)
   let splits: Split[] = [{ jobId: null, amount: sign * cents }]
-  if (hasJobs) {
+  // With nothing left for jobs the form doesn't ask about them, so there is nothing to put right either.
+  if (hasJobs && (forJobs > 0 || cents === 0)) {
     const isSplit = f.parts.length > 1
     const amounts = f.parts.map((p) => (isSplit ? readMoney(p.amount) : { cents: forJobs }))
     const choices = f.parts.map((p, i) => {

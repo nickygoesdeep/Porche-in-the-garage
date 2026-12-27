@@ -48,7 +48,8 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
   const isDebt = ['card', 'loan'].includes(ledger.accounts.find((a) => a.id === fields.to)?.kind ?? '')
 
   // Shown once they have tried to save, and gone as soon as each is put right.
-  const errors: TransferErrors = tried && 'errors' in read ? read.errors : {}
+  const found: TransferErrors = 'errors' in read ? read.errors : {}
+  const errors = tried ? found : {}
 
   function submit(): boolean {
     setTried(true)
@@ -117,7 +118,8 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
                 ? `New charges are paid first. This part comes out of the job for paying off ${nameOf(fields.to)}.`
                 : `New charges are paid first. There's no job for paying off ${nameOf(fields.to)}, so this part comes out of your free money.`
           }
-          error={errors.debtPart}
+          // Said at once, because the figures below go once it is too much.
+          error={found.debtPart}
         />
       )}
       {plan?.jobs === 'any' && (

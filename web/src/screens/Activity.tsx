@@ -63,9 +63,10 @@ export function Activity({ view, onView }: { view: ActivityView; onView: ChangeV
           />
         </Panel>
       )}
+      <ToCheckLink />
+      {rows.length > 0 && <FilterBar filters={view.filters} onChange={filter} />}
       <div className="activity">
         <div className="activity-side">
-          <ToCheckLink />
           <CashFlow />
           <div className="actions links">
             <a {...linkTo('/activity/imports')} className="button text">
@@ -84,7 +85,6 @@ export function Activity({ view, onView }: { view: ActivityView; onView: ChangeV
             </section>
           ) : (
             <>
-              <FilterBar filters={view.filters} onChange={filter} />
               <p role="status" className="hint">
                 {found.length === 0 ? 'Nothing matches.'
                   : found.length > view.shown ? `Showing the newest ${view.shown} of ${count(found.length, 'transaction')}.`

@@ -54,16 +54,19 @@ export function outlineOf(l: Ledger, f: TransferFields, seen?: Halves): Outline 
 
   const without = seen?.map((t) => t.id) ?? []
   const countsOnStart = !f.inStart
-  const mostDebt = Math.min(cents, carriedOn(l, f.to, f.date, { without, countsOnStart }))
-  const typed = f.debtPart === null ? null : readMoney(f.debtPart)
   // Left alone, an old transfer keeps the part it was saved with, whatever has happened since.
-  const kept = seen && isUnmoved(seen, f, cents) ? seen[1].debtPortion : undefined
+  const kept = seen && isUnmoved(l, seen, f, cents) ? seen[1].debtPortion : undefined
+  const mostDebt = Math.max(kept ?? 0, Math.min(cents, carriedOn(l, f.to, f.date, { without, countsOnStart })))
+  // Only while the form asks for it: what was typed stays behind when the date or accounts take the question away.
+  const typed = f.debtPart === null || mostDebt === 0 ? null : readMoney(f.debtPart)
   const debtPart = typed && 'cents' in typed ? typed.cents : kept
   const plan = planTransfer(l, { fromAccountId: f.from, toAccountId: f.to, amount: cents, date: f.date }, { without, countsOnStart, ...(debtPart !== undefined && { debtPart }) })
   return { plan, asksIfInStart, mostDebt, choice }
 }
 
-const isUnmoved = ([out]: Halves, f: TransferFields, cents: Cents): boolean => out.amount === -cents && out.date === f.date && f.debtPart === null
+/** Whether everything that decides a transfer's parts is still as it was saved. */
+const isUnmoved = (l: Ledger, seen: Halves, f: TransferFields, cents: Cents): boolean =>
+  seen[0].amount === -cents && seen[0].date === f.date && f.debtPart === null && fieldsOfTransfer(l, seen).inStart === f.inStart
 
 export function readTransferFields(
   l: Ledger,
@@ -90,11 +93,11 @@ export function readTransferFields(
   if (plan?.jobs === 'any' && choice === '') errors.choice = CHOOSE_JOB
   if (Object.keys(errors).length > 0 || !plan || 'problem' in amount) return { errors }
 
-  const keepsSplits = seen && isUnmoved(seen, f, amount.cents) && f.choice === null
+  const keepsSplits = seen && isUnmoved(l, seen, f, amount.cents) && f.choice === null
   return {
     value: {
       fromAccountId: f.from, toAccountId: f.to, amount: amount.cents, date: f.date, description: f.description.trim() || defaultName(l, f.to),
-      counted: !f.inStart, outDebtPortion: plan.outDebtPortion, inDebtPortion: plan.inDebtPortion,
+      counted: !(f.inStart && isFirstDay(l, f)), outDebtPortion: plan.outDebtPortion, inDebtPortion: plan.inDebtPortion,
       splits: keepsSplits ? seen[0].splits : transferSplits(l, plan, amount.cents, choice === NO_JOB ? null : choice),
     },
   }
@@ -155,12 +158,12 @@ export const joinPlan = (l: Ledger, out: Txn, back: Txn, choice?: string) => pla
 function planOf(l: Ledger, row: Txn, otherId: string, partner: Txn | null, choice?: string): Omit<AsTransfer, 'partner'> {
   const isOut = row.amount < 0
   const [from, to] = isOut ? [row.accountId, otherId] : [otherId, row.accountId]
-  const back = isOut ? partner : row
+  const [out, back] = isOut ? [row, partner] : [partner, row]
   const amount = Math.abs(row.amount)
   const plan = planTransfer(
     l,
     { fromAccountId: from, toAccountId: to, amount, date: back?.date ?? row.date },
-    { without: partner ? [row.id, partner.id] : [row.id], countsOnStart: back?.counted ?? row.counted },
+    { without: partner ? [row.id, partner.id] : [row.id], countsOnStart: back?.counted ?? row.counted, ...(out && { outCounts: out.counted }) },
   )
   const jobId = choice === undefined || choice === '' ? debtJobOf(l, to) : choice === NO_JOB ? null : choice
   return { plan, outDebtPortion: plan.outDebtPortion, inDebtPortion: plan.inDebtPortion, splits: transferSplits(l, plan, amount, jobId) }

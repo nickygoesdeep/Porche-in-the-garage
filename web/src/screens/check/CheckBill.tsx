@@ -1,18 +1,14 @@
 import { useState } from 'react'
 import { formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
-import { repeatDismissal, ruleFor, type RepeatingPayment } from '../../../../core/src/review.js'
+import { oneBankName, repeatDismissal, ruleFor, type RepeatingPayment } from '../../../../core/src/review.js'
 import type { Ledger } from '../../../../core/src/types.js'
-import { addJob } from '../../../../data/jobs.js'
-import { setRule } from '../../../../data/rules.js'
-import { dismiss } from '../../../../data/suggestions.js'
-import { WriteError } from '../../../../data/writes.js'
+import { acceptBill, dismiss } from '../../../../data/suggestions.js'
 import { useApp } from '../../lib/app.js'
 import { emptyJobFields, readJobFields, type JobErrors, type JobFields } from '../../lib/jobFields.js'
 import { moneyText } from '../../lib/typedMoney.js'
 import { usePanel } from '../../lib/usePanel.js'
 import { useSave } from '../../lib/useSave.js'
-import type { Step } from '../../lib/useWriter.js'
 import { CheckField, TextField } from '../../ui/fields.js'
 import { Form, SaveError } from '../../ui/Form.js'
 import { JobFormFields, REPEATS } from '../../ui/JobFormFields.js'
@@ -35,19 +31,17 @@ export function CheckBill({ bill, onDone }: Props) {
   const [errors, setErrors] = useState<JobErrors>({})
   const fields: JobFields = { ...emptyJobFields({ kind: 'bill', name: merchant, amount: moneyText(amount), due: nextDate, repeat }), ...typed }
   const change = (part: Partial<JobFields>) => setTyped((before) => ({ ...before, ...part }))
-  const settle: Step = { set: () => dismiss(db, repeatDismissal(bill)) }
-  const oldRule = ledger.jobs.find((j) => j.id === ruleFor(rules, merchant)?.jobId)
+  const suggestion = repeatDismissal(bill)
+  const bankName = oneBankName(ledger.txns.filter((t) => t.merchant.trim().toLowerCase() === merchant.trim().toLowerCase()))
+  const oldRule = ledger.jobs.find((j) => bankName !== null && j.id === ruleFor(rules, bankName)?.jobId)
 
-  const refuse = () => void save.run(settle).then((saved) => saved && onDone("Not a bill, then. You won't be asked again.", ledger))
+  const refuse = () => void save.run({ set: () => dismiss(db, suggestion) }).then((saved) => saved && onDone("Not a bill, then. You won't be asked again.", ledger))
   function submit(): boolean {
     const read = readJobFields(fields)
     setErrors('errors' in read ? read.errors : {})
     if ('errors' in read) return false
-    let jobId: string | null = null
-    const steps: Step[] = [async (key) => (jobId = (await addJob(db, read.value, key)).id), settle]
-    // If the bill's reply was lost it is there, but which one isn't known here.
-    if (always) steps.push({ set: () => (jobId ? setRule(db, { merchant, jobId }) : Promise.reject(new WriteError('partly_saved'))) })
-    void save.run(...steps).then((saved) => saved && onDone(`${read.value.name} is a bill now. It has no money yet.`, ledger))
+    const rule = always ? bankName : null
+    void save.run((key) => acceptBill(db, { job: read.value, suggestion, rule }, key)).then((saved) => saved && onDone(`${read.value.name} is a bill now. It has no money yet.`, ledger))
     return true
   }
 
@@ -85,11 +79,13 @@ export function CheckBill({ bill, onDone }: Props) {
           >
             <TextField label="Name" value={fields.name} onChange={(name) => change({ name })} error={errors.name} />
             <JobFormFields fields={fields} errors={errors} onChange={change} />
-            <CheckField
-              label={`Always put ${merchant} in this bill when I import${oldRule ? `, instead of ${oldRule.name}` : ''}`}
-              checked={always}
-              onChange={setAlways}
-            />
+            {bankName && (
+              <CheckField
+                label={`Always put ${bankName} in this bill when I import${oldRule ? `, instead of ${oldRule.name}` : ''}`}
+                checked={always}
+                onChange={setAlways}
+              />
+            )}
           </Form>
         </Panel>
       )}

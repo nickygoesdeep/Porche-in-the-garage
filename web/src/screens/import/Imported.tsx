@@ -19,10 +19,17 @@ interface Props {
 
 /** What an import did, and what to do next. The import is found by its key, so a lost reply makes no difference. */
 export function Imported({ account, batchKey, before, onUndone }: Props) {
-  const { data, readOnly } = useApp()
+  const { data, stale, readOnly } = useApp()
   const { ledger, imports } = data
   const panel = usePanel<'undo'>()
   const batch = imports.find((b) => b.key === batchKey)
+  if (!batch && stale) {
+    return (
+      <Panel title="Your import was saved">
+        <p>What it did will show here once your money can be loaded again. There's no need to import the file again.</p>
+      </Panel>
+    )
+  }
   if (!batch) return <p className="lead">That import isn't here any more. It may have been undone on another device.</p>
   const rows = rowsOfImport(ledger, batch.id)
   const toCheck = rows.filter((t) => needsCheck(ledger, t)).length

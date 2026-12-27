@@ -36,7 +36,7 @@ export function JobPage({ jobId }: { jobId: string }) {
 }
 
 function JobDetails({ job }: { job: Job }) {
-  const { data, today, readOnly } = useApp()
+  const { data, today, stale, readOnly } = useApp()
   const { ledger } = data
   const panel = usePanel<'cover' | 'in' | 'out' | 'edit' | 'archive'>()
   const [said, setSaid] = useState('')
@@ -45,8 +45,8 @@ function JobDetails({ job }: { job: Job }) {
   const { available, overspent, state } = jobStanding(job, ledger, today)
   const need = overspent || job.archived ? null : needNow(job, ledger, today)
 
-  const isPart = hasCovered && overspent
-  const news = !hasCovered ? said : isPart ? `Money moved. It's still overspent by ${formatCents(-available)}.` : 'Covered.'
+  const isPart = hasCovered && overspent && !stale
+  const news = !hasCovered ? said : stale ? 'Money moved.' : isPart ? `Money moved. It's still overspent by ${formatCents(-available)}.` : 'Covered.'
 
   const close = () => panel.show(null)
   const clear = () => {

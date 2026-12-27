@@ -921,7 +921,45 @@ p > a {
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
-.cash-flow > .button.text,
+.flow-months:not(.wide-only) {
+  display: grid;
+  gap: 14px;
+}
+.flow-months p > .button.text {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 0 -12px;
+}
+.flow-line {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.flow-line > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.flow-line .hint {
+  display: block;
+}
+/* Points down while there is more to open, and up once it is. */
+.flow-line .icon {
+  flex: none;
+  transform: rotate(90deg);
+}
+.flow-line[aria-expanded='true'] .icon {
+  transform: rotate(-90deg);
+}
+.flow-months > .button.text,
 .field > .button.text,
 .card > .actions > .button.text:first-child,
 .part > .actions > .button.text:first-child {
@@ -938,6 +976,16 @@ input[type='file']::file-selector-button {
   color: var(--action-text);
   font: inherit;
   font-weight: 700;
+}
+/* Search and its filters button share a row on a phone, unless the text is too large for that. */
+.search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.search-row > .field {
+  flex: 1 1 180px;
 }
 .filter-bar > .button.text {
   margin: -8px 0 -8px -12px;
@@ -1285,6 +1333,10 @@ nav .rail-only {
   .activity {
     grid-template-columns: 320px minmax(0, 1fr);
     gap: 24px;
+  }
+  .flow-months {
+    display: grid;
+    gap: 14px;
   }
   .filters,
   .filters:not(.wide-only) {

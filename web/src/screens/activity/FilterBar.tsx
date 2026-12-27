@@ -16,10 +16,12 @@ export function FilterBar({ filters, onChange }: { filters: Filters; onChange: (
   const archived = (is: boolean) => (is ? ' (archived)' : '')
   return (
     <div className="filter-bar" role="search" aria-label="Transactions">
-      <TextField label="Search" value={filters.search} onChange={(search) => change({ search })} />
-      <button className="button outline phone-only" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {inUse > 0 ? `Filters (${inUse} on)` : 'Filters'}
-      </button>
+      <div className="search-row">
+        <TextField label="Search" value={filters.search} onChange={(search) => change({ search })} />
+        <button className="button outline phone-only" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {inUse > 0 ? `Filters (${inUse} on)` : 'Filters'}
+        </button>
+      </div>
       <div className={open ? 'filters' : 'filters wide-only'}>
         <SelectField label="Account" value={filters.account} onChange={(account) => change({ account })}>
           <option value="">All accounts</option>

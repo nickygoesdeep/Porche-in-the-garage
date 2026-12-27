@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Ledger } from '../../../core/src/types.js'
 import { giveJobs } from '../../../data/writes.js'
 import type { Done } from '../lib/activityView.js'
 import { useApp } from '../lib/app.js'
 import { isPicked } from '../lib/checkGroups.js'
-import { asTheyAre } from '../lib/giveJob.js'
+import { confirmJobs, withJobs } from '../lib/giveJob.js'
 import { count } from '../lib/signed.js'
 import { useSave } from '../lib/useSave.js'
 import { useToCheck } from '../lib/useToCheck.js'
 import { BackLink } from '../ui/BackLink.js'
-import { DidDo } from '../ui/EffectList.js'
+import { DidDo, WillDo } from '../ui/EffectList.js'
 import { SaveError } from '../ui/Form.js'
+import { OldBalanceNote } from '../ui/OldBalanceNote.js'
 import { Title } from '../ui/Title.js'
 import { CheckBill } from './check/CheckBill.js'
 import { CheckMerchant } from './check/CheckMerchant.js'
@@ -27,7 +28,7 @@ export function Check() {
   const save = useSave()
   const [done, setDone] = useState<Done | null>(null)
   const [shown, setShown] = useState(STEP)
-  const picked = groups.flatMap((g) => g.rows).filter((t) => isPicked(ledger, t))
+  const picked = useMemo(() => confirmJobs(ledger, groups.flatMap((g) => g.rows).filter((t) => isPicked(ledger, t))).given, [ledger, groups])
 
   // Whatever was answered has gone, so focus goes to what now stands in its place.
   const list = useRef<HTMLDivElement>(null)
@@ -45,7 +46,7 @@ export function Check() {
     setDone({ text, before })
   }
   const confirmPicked = () =>
-    void save.run({ set: () => giveJobs(db, asTheyAre(picked)) }).then((saved) => saved && answered(0, `${count(picked.length, 'transaction')} confirmed.`)(ledger))
+    void save.run({ set: () => giveJobs(db, picked) }).then((saved) => saved && answered(0, `${count(picked.length, 'transaction')} confirmed.`)(ledger))
 
   return (
     <>
@@ -75,6 +76,8 @@ export function Check() {
             {picked.length > 0 && (
               <div className="card">
                 <p>Your "always do this" rules, or your assistant, already chose a job for {count(picked.length, 'transaction')}. Look them over below first.</p>
+                <OldBalanceNote given={picked} />
+                <WillDo after={withJobs(ledger, picked)} />
                 <SaveError save={save} />
                 <button className="button outline" disabled={readOnly || save.busy} onClick={confirmPicked}>
                   {picked.length === 1 ? "That one's right" : `All ${picked.length.toLocaleString('en-US')} are right`}

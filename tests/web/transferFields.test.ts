@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asTransfer, emptyTransferFields, fieldsOfTransfer, readTransferFields, type TransferFields } from '../../web/src/lib/transferFields.js'
+import { asTransfer, emptyTransferFields, fieldsOfTransfer, joinPlan, outlineOf, readTransferFields, type TransferFields } from '../../web/src/lib/transferFields.js'
 import { account, job, ledger, transfer, txn, usd, withTxns } from '../core/build.js'
 
 const TODAY = '2026-01-20'
@@ -29,6 +29,41 @@ describe('readTransferFields', () => {
     expect(errors({ to: 'visa', amount: '100', debtPart: '101' })).toEqual({ debtPart: 'It can be at most $100.' })
   })
 
+  it('never saves a part of the old balance that is not on screen', () => {
+    // The old balance came over from another card on the 10th. Before that there was none.
+    const moved = withTxns(
+      ledger({
+        accounts: [account('checking', 'checking', usd(1000)), account('visa', 'card', 0), account('amex', 'card', usd(-300), usd(300))],
+        jobs: l.jobs,
+      }),
+      ...transfer('visa', 'amex', usd(300), { fromDebtPortion: usd(-300), toDebtPortion: usd(300) }).map((t) => ({ ...t, date: '2026-01-10' })),
+    )
+    const typed: TransferFields = { ...emptyTransferFields(TODAY), from: 'checking', to: 'visa', amount: '100', debtPart: '60' }
+    const saved = (f: TransferFields) => (readTransferFields(moved, f, TODAY) as { value: object }).value
+    expect(saved(typed)).toMatchObject({ inDebtPortion: usd(60), splits: [{ jobId: 'visaDebt', amount: usd(-60) }, { jobId: null, amount: usd(-40) }] })
+    const earlier = { ...typed, date: '2026-01-05' }
+    expect(outlineOf(moved, earlier).mostDebt).toBe(0)
+    expect(saved(earlier)).toMatchObject({ inDebtPortion: 0, splits: [{ jobId: null, amount: usd(-100) }] })
+    // Not something typed and then left behind by another choice either.
+    expect(saved({ ...earlier, debtPart: 'x' })).toMatchObject({ inDebtPortion: 0 })
+  })
+
+  it('shows the part an old transfer was saved with, however little is old now', () => {
+    const [out, back] = transfer('checking', 'visa', usd(350), { toDebtPortion: usd(300), fromSplits: [{ jobId: 'visaDebt', amount: usd(-300) }, { jobId: null, amount: usd(-50) }] })
+    const less = withTxns({ ...l, accounts: l.accounts.map((a) => (a.id === 'visa' ? { ...a, startCarriedDebt: 0 } : a)) }, out!, back!)
+    const seen = [out!, back!] as [NonNullable<typeof out>, NonNullable<typeof back>]
+    expect(outlineOf(less, fieldsOfTransfer(less, seen), seen)).toMatchObject({ mostDebt: usd(300), plan: { inDebtPortion: usd(300) } })
+  })
+
+  it('takes back what came off the old balance, and out of its job, once it is said to be in the starting balance', () => {
+    const [out, back] = transfer('checking', 'visa', usd(350), { toDebtPortion: usd(150), fromSplits: [{ jobId: 'visaDebt', amount: usd(-150) }, { jobId: null, amount: usd(-200) }] })
+      .map((t) => ({ ...t, date: '2026-01-01' }))
+    const all = withTxns(l, out!, back!)
+    const seen = [out!, back!] as [NonNullable<typeof out>, NonNullable<typeof back>]
+    const now = { ...fieldsOfTransfer(all, seen), inStart: true }
+    expect((readTransferFields(all, now, TODAY, seen) as { value: object }).value).toMatchObject({ counted: false, inDebtPortion: 0, splits: [{ jobId: null, amount: usd(-350) }] })
+  })
+
   it('takes money for a loan from the job they choose, which starts as the loan’s own', () => {
     expect(value({ to: 'loan' })).toMatchObject({ description: 'Loan payment', splits: [{ jobId: 'loanDebt', amount: usd(-350) }] })
     expect(value({ to: 'loan', choice: 'dining' })).toMatchObject({ splits: [{ jobId: 'dining', amount: usd(-350) }] })
@@ -47,6 +82,16 @@ describe('readTransferFields', () => {
     expect((readTransferFields(all, fieldsOfTransfer(all, seen), TODAY, seen) as { value: object }).value).toMatchObject({
       amount: usd(350), date: out!.date, description: out!.description, inDebtPortion: usd(150), splits: out!.splits,
     })
+  })
+})
+
+describe('joinPlan', () => {
+  it('takes nothing from a job for money that left before its account started', () => {
+    const left = txn('checking', usd(-350), { id: 'left', date: '2026-01-01', counted: false })
+    const arrived = txn('visa', usd(350), { id: 'arrived', date: '2026-01-02' })
+    expect(joinPlan(withTxns(l, left, arrived), left, arrived)).toMatchObject({ inDebtPortion: usd(150), plan: { jobs: 'none' }, splits: [{ jobId: null, amount: usd(-350) }] })
+    const lent = txn('loan', usd(350), { id: 'lent', date: '2026-01-02' })
+    expect(joinPlan(withTxns(l, left, lent), left, lent).plan.jobs).toBe('none')
   })
 })
 

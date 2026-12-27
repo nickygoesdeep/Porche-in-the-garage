@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Ledger } from '../../core/src/types.js'
+import type { Ledger, Txn } from '../../core/src/types.js'
 import { filterRows, inNewestOrder, monthsOf, NO_FILTERS, NO_JOB, type Filters } from '../../web/src/lib/activityList.js'
 import { checkGroups, isPicked } from '../../web/src/lib/checkGroups.js'
 import { effectWords } from '../../web/src/lib/effectWords.js'
@@ -105,6 +105,18 @@ describe('readTxnFields', () => {
     expect(value({ ...refund, parts: [{ choice: NO_JOB, amount: '' }] })).toMatchObject({ debtPortion: usd(60), splits: [{ jobId: null, amount: usd(260) }] })
   })
 
+  it('asks nothing about jobs when all of it comes off the old balance, however it was split before', () => {
+    const old = { ...base(), accounts: [account('checking', 'checking', usd(1000)), account('visa', 'card', usd(-500), usd(500))] }
+    const refund = { accountId: 'visa', direction: 'in' as const, amount: '50' }
+    for (const parts of [[{ choice: 'dining', amount: '30' }, { choice: 'rent', amount: '20' }], [{ choice: '', amount: '' }]]) {
+      expect(readTxnFields(old, fields({ ...refund, parts }), TODAY)).toMatchObject({ value: { debtPortion: usd(50), splits: [{ jobId: null, amount: usd(50) }] } })
+    }
+  })
+
+  it('refuses a date the database cannot hold', () => {
+    expect(errors({ date: '1899-12-31' })).toEqual({ date: 'Choose a date after 1900.' })
+  })
+
   it('gives no job to an account that has none, or to history', () => {
     const none = { parts: [{ choice: '', amount: '' }] }
     expect(value({ accountId: 'loan', ...none })).toMatchObject({ splits: [{ jobId: null, amount: usd(-12.5) }] })
@@ -148,6 +160,14 @@ describe('checkGroups', () => {
       ['Landlord', ['d'], -900, 'rent'],
     ])
     expect(groups.map((g) => g.rows.filter((t) => isPicked(l, t)).length)).toEqual([0, 0, 1])
+  })
+
+  it('knows what the bank calls them, for rules, unless they came under several names', () => {
+    const cafe = (id: string, importedAs: string | null) => txn('checking', -500, { id, merchant: 'Cafe', importedAs, confirmed: false })
+    const name = (...rows: Txn[]) => checkGroups(withTxns(base(), ...rows), new Set())[0]!.bankName
+    expect(name(cafe('a', 'Sq Corner 12'), cafe('b', 'SQ CORNER 12'))).toBe('Sq Corner 12')
+    expect(name(cafe('a', null))).toBe('Cafe')
+    expect(name(cafe('a', 'One'), cafe('b', 'Two'))).toBe(null)
   })
 
   it('leaves out rows that are asked about elsewhere', () => {

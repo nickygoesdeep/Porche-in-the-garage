@@ -1,9 +1,7 @@
 import { parseAmount } from '../../../core/src/amounts.js'
+import { MOST_CENTS } from '../../../core/src/limits.js'
 import { formatCents } from '../../../core/src/money.js'
 import type { Cents } from '../../../core/src/types.js'
-
-/** The most the database holds in one amount: a billion dollars. */
-const MOST: Cents = 100_000_000_000
 
 /**
  * An amount someone typed, always without a sign: which way the money goes is a separate question on
@@ -15,7 +13,7 @@ export function readMoney(typed: string): { cents: Cents } | { problem: string }
   if (/^\$?[-\u2212]/.test(text)) return { problem: 'Type the amount without a minus sign.' }
   const cents = /^[\d.,$]+$/.test(text) ? parseAmount(text) : null
   if (cents === null) return { problem: "That can't be read as an amount. Type it like 1250 or 1,250.50." }
-  if (cents > MOST) return { problem: 'That is more than this app can hold.' }
+  if (cents > MOST_CENTS) return { problem: 'That is more than this app can hold.' }
   return { cents }
 }
 

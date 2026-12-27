@@ -8,7 +8,8 @@ import { giveJobs } from '../../../../data/writes.js'
 import { NO_JOB } from '../../lib/activityList.js'
 import { useApp } from '../../lib/app.js'
 import type { CheckGroup } from '../../lib/checkGroups.js'
-import { asTheyAre, giveJob, withJobs } from '../../lib/giveJob.js'
+import { confirmJobs, giveJob, withJobs } from '../../lib/giveJob.js'
+import { CHOOSE_JOB } from '../../lib/txnFields.js'
 import { count, signed } from '../../lib/signed.js'
 import { nameOf } from '../../lib/txnWords.js'
 import { useSave } from '../../lib/useSave.js'
@@ -18,6 +19,7 @@ import { WillDo } from '../../ui/EffectList.js'
 import { CheckField } from '../../ui/fields.js'
 import { SaveError } from '../../ui/Form.js'
 import { JobSelect } from '../../ui/JobSelect.js'
+import { OldBalanceNote } from '../../ui/OldBalanceNote.js'
 import { TxnRow } from '../../ui/TxnRow.js'
 
 interface Props {
@@ -29,7 +31,7 @@ interface Props {
 export function CheckMerchant({ group, onDone }: Props) {
   const { db, data, today, readOnly } = useApp()
   const { ledger, rules } = data
-  const { rows, merchant, total, isSplit } = group
+  const { rows, bankName, total, isSplit } = group
   const save = useSave()
   const [typed, setTyped] = useState<string | null>(null)
   const [always, setAlways] = useState(false)
@@ -37,18 +39,22 @@ export function CheckMerchant({ group, onDone }: Props) {
   const [open, setOpen] = useState(false)
   const newest = rows[0]!
   const isOut = newest.amount < 0
-  const choice = typed ?? (group.jobId === undefined ? '' : (group.jobId ?? NO_JOB))
-  const isUnfinished = isSplit && needsJob(ledger, newest)
-  const canRule = isOut && merchant !== '' && !isSplit && choice !== '' && ruleFor(rules, merchant)?.jobId !== choice
-  const given = () => (isSplit ? asTheyAre(rows) : giveJob(ledger, rows, choice === NO_JOB ? null : choice))
+  const oldRule = bankName ? ruleFor(rules, bankName) : undefined
+  // Rules are for purchases. Money in may be a refund, so the rule's job is offered first and nothing is filled in.
+  const offered = isOut || group.jobId !== null ? undefined : ledger.jobs.find((j) => j.id === oldRule?.jobId && !j.archived)
+  const choice = typed ?? (group.jobId === undefined || offered ? '' : (group.jobId ?? NO_JOB))
+  const asItIs = isSplit ? confirmJobs(ledger, rows) : null
+  const isOutdated = asItIs !== null && asItIs.toOpen.length > 0
+  const isUnfinished = isOutdated || (isSplit && needsJob(ledger, newest))
+  const canRule = isOut && bankName && !isSplit && choice !== '' && oldRule?.jobId !== choice
+  const given = asItIs ? asItIs.given : choice === '' ? [] : giveJob(ledger, rows, choice === NO_JOB ? null : choice)
   const isOnCard = ledger.accounts.some((a) => a.id === newest.accountId && a.kind === 'card')
 
   function submit() {
     setTried(true)
     if (!isSplit && choice === '') return
-    const rowsNow = given()
-    const steps: Step[] = [{ set: () => giveJobs(db, rowsNow) }]
-    if (canRule && always) steps.push({ set: () => setRule(db, { merchant, jobId: choice }) })
+    const steps: Step[] = [{ set: () => giveJobs(db, given) }]
+    if (canRule && always) steps.push({ set: () => setRule(db, { merchant: bankName, jobId: choice }) })
     void save.run(...steps).then((saved) => saved && onDone(`${nameOf(newest)}: saved.`, ledger))
   }
 
@@ -65,21 +71,32 @@ export function CheckMerchant({ group, onDone }: Props) {
         {rows.length === 1 ? when : `${count(rows.length, isOut ? 'purchase' : 'payment in', isOut ? 'purchases' : 'payments in')}, the last on ${when}`}
       </p>
       {isSplit ? (
-        <p>{isUnfinished ? 'Part of it has no job.' : 'It is split between jobs.'}</p>
+        <p>
+          {isOutdated ? "It is split between jobs, but part of it comes off the card's old balance now. Open it to put that right."
+            : isUnfinished ? 'Part of it has no job.'
+            : 'It is split between jobs.'}
+        </p>
       ) : (
         <JobSelect
           label={isOut ? 'Job' : 'Does it go straight to a job?'}
           value={choice}
           onChange={setTyped}
           mustChoose={isOut}
-          error={tried && choice === '' ? 'Choose a job.' : undefined}
+          error={tried && choice === '' ? (isOut ? 'Choose a job.' : CHOOSE_JOB) : undefined}
+          first={offered}
         />
       )}
+      {offered && typed === null && (
+        <p className="hint">
+          Your rule puts {bankName} in {offered.name}. Choose it here if this is money back.
+        </p>
+      )}
+      <OldBalanceNote given={given} />
       {!isOut && isOnCard && (
         <p className="hint">Did you pay this from another account? Then open {rows.length === 1 ? 'it' : 'each one'} and say it's a move between your accounts.</p>
       )}
-      {canRule && <CheckField label={`Always do this for ${merchant}`} checked={always} onChange={setAlways} />}
-      {typed !== null && <WillDo after={withJobs(ledger, given())} />}
+      {canRule && <CheckField label={`Always do this for ${bankName}`} checked={always} onChange={setAlways} />}
+      {typed !== null && <WillDo after={withJobs(ledger, given)} />}
       <SaveError save={save} />
       <div className="actions">
         {!isUnfinished && (

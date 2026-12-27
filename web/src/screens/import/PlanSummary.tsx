@@ -6,8 +6,16 @@ import { useApp } from '../../lib/app.js'
 import type { ImportPlan } from '../../lib/importPlan.js'
 import { count } from '../../lib/signed.js'
 
+interface Props {
+  account: Account
+  plan: ImportPlan
+  refused: number
+  /** Whether it is known which way the money went, and so what the balance becomes. */
+  knowsWay: boolean
+}
+
 /** What importing will do: how many are new, and what that makes of the balance. */
-export function PlanSummary({ account, plan, refused }: { account: Account; plan: ImportPlan; refused: number }) {
+export function PlanSummary({ account, plan, refused, knowsWay }: Props) {
   const { today } = useApp()
   const { fresh, already, typed, history, future, before, after } = plan
   const notes: ReactNode[] = [
@@ -26,9 +34,11 @@ export function PlanSummary({ account, plan, refused }: { account: Account; plan
       <ul className="notes">
         {notes.map((note, i) => (note ? <li key={i}>{note}</li> : null))}
       </ul>
-      <p>
-        {before === after ? `The balance of ${account.name} stays ${formatCents(before)}.` : `The balance of ${account.name} goes from ${formatCents(before)} to ${formatCents(after)}.`}
-      </p>
+      {knowsWay && (
+        <p>
+          The balance of {account.name} {before === after ? `stays ${formatCents(before)}` : `goes from ${formatCents(before)} to ${formatCents(after)}`}.
+        </p>
+      )}
     </section>
   )
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ruleFor } from '../../../core/src/review.js'
+import { bankNameOf, ruleFor } from '../../../core/src/review.js'
 import type { Ledger, Txn } from '../../../core/src/types.js'
 import type { ChangeView, Done } from '../lib/activityView.js'
 import { useApp } from '../lib/app.js'
@@ -45,7 +45,7 @@ export function TxnPage({ txnId, onView }: { txnId: string; onView: ChangeView }
 /** The one job a purchase from a known merchant has now, if it had another or none. */
 function changedJob(before: Txn, now: Txn): string | null {
   const [only, ...rest] = now.splits
-  if (!only || only.jobId === null || rest.length > 0 || now.amount >= 0 || now.merchant === '' || now.transferId !== null) return null
+  if (!only || only.jobId === null || rest.length > 0 || now.amount >= 0 || bankNameOf(now) === '' || now.transferId !== null) return null
   return before.splits.some((s) => s.jobId === only.jobId) ? null : only.jobId
 }
 
@@ -64,7 +64,7 @@ function TxnDetails({ txn, onDeleted }: { txn: Txn; onDeleted: (before: Ledger) 
   // Worded from the figures now, so only once they are up to date.
   const before = done?.before.txns.find((t) => t.id === txn.id)
   const newJob = before && !answered ? changedJob(before, txn) : null
-  const offer = newJob !== null && ruleFor(rules, txn.merchant)?.jobId !== newJob ? newJob : null
+  const offer = newJob !== null && ruleFor(rules, bankNameOf(txn))?.jobId !== newJob ? newJob : null
 
   const close = () => panel.show(null)
   const opener = (name: Name) => {
@@ -89,7 +89,7 @@ function TxnDetails({ txn, onDeleted }: { txn: Txn; onDeleted: (before: Ledger) 
     <>
       <Title>{nameOf(txn)}</Title>
       <DidDo done={done} />
-      {offer && <RuleOffer merchant={txn.merchant} jobId={offer} onDone={answer} />}
+      {offer && <RuleOffer txn={txn} jobId={offer} onDone={answer} />}
       <section className="card" aria-label="Details">
         <p className="amount large">{signed(txn.amount)}</p>
         <TxnFacts txn={txn} />

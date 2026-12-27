@@ -1,4 +1,5 @@
 import { needsCheck, needsJob } from '../../../core/src/activity.js'
+import { oneBankName } from '../../../core/src/review.js'
 import type { Cents, Ledger, Txn } from '../../../core/src/types.js'
 import { inNewestOrder } from './activityList.js'
 
@@ -7,6 +8,8 @@ export interface CheckGroup {
   key: string
   /** As the newest row has it. Blank when the bank gave no name. */
   merchant: string
+  /** What the bank calls them, for a rule. Null when it has more than one name for them. */
+  bankName: string | null
   /** Newest first. */
   rows: Txn[]
   total: Cents
@@ -33,6 +36,7 @@ export function checkGroups(l: Ledger, skip: Set<string>): CheckGroup[] {
     return {
       key,
       merchant: rows[0]!.merchant,
+      bankName: oneBankName(rows),
       rows,
       total: rows.reduce((sum, t) => sum + t.amount, 0),
       jobId: only === null && rows[0]!.amount < 0 ? undefined : only,

@@ -23,7 +23,7 @@ export interface AppData {
  */
 const KEY = 'saved-copy'
 /** Change this when the shape of the data changes, so an old copy is dropped instead of misread. */
-const VERSION = 4
+const VERSION = 5
 
 const record = (what: string, error: unknown) => console.warn(what, error instanceof Error ? error.name : 'unknown')
 

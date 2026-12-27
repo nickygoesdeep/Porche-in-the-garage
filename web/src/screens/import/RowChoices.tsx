@@ -12,11 +12,13 @@ export const LIST_STEP = 20
 interface Props {
   plan: ImportPlan
   extra: Set<string>
+  /** Whether it is known which way the money went. */
+  knowsWay: boolean
   onChange: (extra: Set<string>) => void
 }
 
 /** Rows left out because they seem to be there already. Any of them can be added all the same. */
-export function RowChoices({ plan, extra, onChange }: Props) {
+export function RowChoices({ plan, extra, knowsWay, onChange }: Props) {
   const { today } = useApp()
   const toggle = (row: DraftTxn) => {
     const next = new Set(extra)
@@ -25,7 +27,7 @@ export function RowChoices({ plan, extra, onChange }: Props) {
   }
   const choice = (row: DraftTxn, note?: string) => (
     <li key={row.fingerprint}>
-      <DraftRow row={row} />
+      <DraftRow row={row} knowsWay={knowsWay} />
       {note && <p className="hint">{note}</p>}
       <label className="choice">
         <input type="checkbox" checked={extra.has(row.fingerprint)} onChange={() => toggle(row)} />

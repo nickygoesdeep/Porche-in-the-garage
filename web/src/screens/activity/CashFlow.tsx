@@ -4,41 +4,75 @@ import { formatCents } from '../../../../core/src/money.js'
 import type { Cents } from '../../../../core/src/types.js'
 import { useApp } from '../../lib/app.js'
 import { formatMonth } from '../../lib/formatMonth.js'
-import { signed } from '../../lib/signed.js'
+import { count, signed } from '../../lib/signed.js'
+import { linkTo } from '../../lib/useRoute.js'
+import { useToCheck } from '../../lib/useToCheck.js'
+import { Icon } from '../../ui/Icon.js'
 
-/** How many months a wide screen starts with. A phone starts with one. */
-const WIDE = 6
+/** How many months are shown until more are asked for. */
+const FIRST = 6
 
-/** Money in and out by month. Each bar is as long as its share of the largest, with its amount written beside it. */
+/**
+ * Money in and out by month. Each bar is as long as its share of the largest, with its amount written beside it.
+ * A phone starts with this month in one line, so that the list below is on the first screen.
+ */
 export function CashFlow() {
   const { data, today } = useApp()
-  const flows = useMemo(() => cashFlow(data.ledger), [data.ledger])
+  const { ledger } = data
+  const { pairs } = useToCheck()
+  const flows = useMemo(() => cashFlow(ledger), [ledger])
+  const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
   if (flows.length === 0) return null
-  const shown = all ? flows : flows.slice(0, WIDE)
+  const shown = all ? flows : flows.slice(0, FIRST)
   const most = Math.max(...shown.flatMap((f) => [f.moneyIn, f.moneyOut]))
+  const now = flows.find((f) => today.startsWith(f.month)) ?? { moneyIn: 0, moneyOut: 0 }
+  const possible = count(pairs.length, 'possible transfer')
+  const pairsNow = pairs.filter((p) => [p.out, p.in].some((t) => t.date.slice(0, 7) === today.slice(0, 7))).length
   return (
     <section className="card cash-flow" aria-labelledby="cash-flow">
-      <h2 id="cash-flow">Money in and out</h2>
-      <ul>
-        {shown.map((flow, i) => (
-          <Month key={flow.month} flow={flow} most={most} today={today} extra={i > 0 && !all} />
-        ))}
-      </ul>
-      {flows.length > 1 && (
-        <button className={flows.length > WIDE ? 'button text' : 'button text phone-only'} aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? 'Show fewer months' : `Show all ${flows.length} months`}
-        </button>
-      )}
-      <p className="hint">A refund is money in. Moves between your accounts and balance adjustments aren't counted.</p>
+      <h2 id="cash-flow" className="wide-only">
+        Money in and out
+      </h2>
+      <button className="flow-line phone-only" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>
+          <strong>{formatMonth(today.slice(0, 7), today)}:</strong> {formatCents(now.moneyIn)} in, {formatCents(now.moneyOut)} out
+          {pairs.length > 0 && (
+            <span className="hint">{pairsNow > 0 ? `Counting ${count(pairsNow, 'possible transfer')}` : `Earlier months count ${possible}`}</span>
+          )}
+        </span>
+        <Icon name="next" />
+      </button>
+      <div className={open ? 'flow-months' : 'flow-months wide-only'}>
+        {pairs.length > 0 && (
+          <p>
+            {possible} between your accounts {pairs.length === 1 ? 'is' : 'are'} counted here as money in and out until you say what{' '}
+            {pairs.length === 1 ? 'it is' : 'they are'}.
+            <a {...linkTo('/activity/check')} className="button text">
+              {pairs.length === 1 ? 'Check it' : 'Check them'}
+            </a>
+          </p>
+        )}
+        <ul>
+          {shown.map((flow) => (
+            <Month key={flow.month} flow={flow} most={most} today={today} />
+          ))}
+        </ul>
+        {flows.length > FIRST && (
+          <button className="button text" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? 'Show fewer months' : `Show all ${flows.length} months`}
+          </button>
+        )}
+        <p className="hint">A refund is money in. Moves between your accounts and balance adjustments aren't counted.</p>
+      </div>
     </section>
   )
 }
 
-function Month({ flow, most, today, extra }: { flow: MonthFlow; most: Cents; today: string; extra: boolean }) {
+function Month({ flow, most, today }: { flow: MonthFlow; most: Cents; today: string }) {
   const { month, moneyIn, moneyOut, difference } = flow
   return (
-    <li className={extra ? 'month wide-only' : 'month'}>
+    <li className="month">
       <h3>
         {formatMonth(month, today)}
         {today.startsWith(month) && ' so far'}
