@@ -24,7 +24,8 @@ interface Props {
 
 export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
   const { today, timezone } = tools
-  const readOnly = tools.isOffline || tools.writer.saving
+  // Taking access away touches nothing in the ledger, so it never waits for a save that is in doubt.
+  const readOnly = tools.isOffline || (tools.writer.saving && !tools.writer.unconfirmed)
   const name = agentName(agent.name)
   const day = (at: string) => formatDay(todayIn(timezone, new Date(at)), today)
   const change = `change-${agent.clientId}`
@@ -62,15 +63,17 @@ type ChangeProps = Pick<Props, 'tools' | 'agent' | 'onDone'> & { readOnly: boole
 
 function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
   const { db } = tools
-  const save = useSaveWith(tools)
   const [access, setAccess] = useState<Access>(agent.access)
+  const isRaising = access === 'edit' && agent.access !== 'edit'
+  const save = useSaveWith({ ...tools, isApart: !isRaising })
+  const mustWait = isRaising && tools.writer.unconfirmed !== null
   return (
     <Form
       save={save}
       submit="Save"
       readOnly={readOnly}
       quiet
-      disabled={access === agent.access}
+      disabled={access === agent.access || mustWait}
       onSubmit={() =>
         void save
           .run({ set: () => changeAccess(db, agent.clientId, access) })
@@ -79,6 +82,7 @@ function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
     >
       <RadioField legend="What may it do?" hideLegend options={ACCESS_OPTIONS} value={access} onChange={setAccess} />
       <p>{NEVER}</p>
+      {mustWait && <p className="hint">Letting it make changes has to wait until we know whether your last change was saved.</p>}
     </Form>
   )
 }
@@ -88,7 +92,7 @@ type DisconnectProps = ChangeProps & Pick<Props, 'onStart'> & { onCancel: () => 
 /** Our own table first: that is what ends its access. Then its sign-in, so that it can't come back without asking. */
 function Disconnect({ tools, readOnly, agent, name, onStart, onDone, onCancel }: DisconnectProps) {
   const { db } = tools
-  const save = useSaveWith(tools)
+  const save = useSaveWith({ ...tools, isApart: true })
   async function disconnect() {
     onStart()
     if (!(await save.run({ set: () => disconnectAgent(db, agent.clientId) }))) return onDone(null)

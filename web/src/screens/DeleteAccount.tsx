@@ -24,7 +24,7 @@ export function DeleteAccount({ tools, isUnsure, onUnsure, onDeleted }: Props) {
   const [email, setEmail] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
   const [error, setError] = useState<string>()
-  const [state, setState] = useState<'idle' | 'busy' | Exclude<Deletion, 'deleted'>>(isUnsure ? 'unknown' : 'idle')
+  const [state, setState] = useState<'idle' | 'busy' | Exclude<Deletion, 'deleted'>>('idle')
   const [failure, setFailure] = useState<string | null>(null)
   const form = useRef<HTMLFormElement>(null)
 
@@ -61,6 +61,8 @@ export function DeleteAccount({ tools, isUnsure, onUnsure, onDeleted }: Props) {
   }
 
   const isBusy = state === 'busy'
+  // The answer can come after this was drawn afresh, which a change of layout does.
+  const outcome = state === 'idle' && isUnsure ? 'unknown' : state
   return (
     <>
       <BackLink to="/settings">Settings</BackLink>
@@ -96,7 +98,7 @@ export function DeleteAccount({ tools, isUnsure, onUnsure, onDeleted }: Props) {
           <TextField label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} error={error} />
           {state === 'sign_in_again' && <Problem>This needs a more recent sign-in. To go on, sign in with Google again, then finish here.</Problem>}
           {state === 'not_deleted' && <Problem>That was refused, so your account was not deleted. You can try again.</Problem>}
-          {state === 'unknown' && (
+          {outcome === 'unknown' && (
             <Problem>We couldn't confirm that your account was deleted. It may or may not be gone. It's safe to press the button again to find out.</Problem>
           )}
           {failure && <Problem>{failure}</Problem>}

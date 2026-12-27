@@ -16,7 +16,7 @@ type Keyed = (key: string) => Promise<unknown>
 export type Step = Keyed | { set: () => Promise<unknown> } | { recheck: Keyed }
 
 export interface Writer {
-  /** A save is running, or one is waiting to be settled. Nothing else can be saved meanwhile. */
+  /** A save is running, or one is waiting to be settled. Nothing else in the ledger can be saved meanwhile. */
   saving: boolean
   /** Set while the outcome of a save can't be found out: `waiting` for another try, or `checking` now. */
   unconfirmed: 'waiting' | 'checking' | null

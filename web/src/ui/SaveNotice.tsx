@@ -8,7 +8,7 @@ export function SaveNotice({ writer: { unconfirmed, news, checkAgain, dismiss } 
       {unconfirmed && (
         <div className="notice">
           <Icon name="warning" />
-          <p>We couldn't confirm that was saved. You can look, but not change anything until we know.</p>
+          <p>We couldn't confirm that was saved. You can look, but not change your money here until we know.</p>
           <button className="button outline" disabled={unconfirmed === 'checking'} onClick={checkAgain}>
             Check again
           </button>

@@ -370,6 +370,22 @@ test.describe('deleting the account', () => {
     await expect(page.getByText('Your account is deleted')).toBeVisible()
   })
 
+  test('says it is not known when the answer goes missing after the screen has changed', async ({ page, backend, person, network }) => {
+    await world({ backend, person })
+    await open(page, '/settings/delete-account')
+    const release = network.hold('/api/account-delete')
+    await type(page)
+    await press(page)
+    await expect(button(page, 'Deleting...')).toBeVisible()
+    // As if it were going already: everything loads again, and the page is drawn afresh.
+    await backend.db.owner('delete from checkins where user_id = $1', [person.sub])
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    release('dropped')
+    await expect(page.getByRole('alert')).toContainText("couldn't confirm")
+  })
+
   test('says it is still there only when no try can be under way', async ({ page, backend, person, network }) => {
     await world({ backend, person })
     await open(page, '/settings/delete-account')
@@ -433,11 +449,47 @@ test.describe('when the money cannot be loaded', () => {
     await expect(button(page, 'Continue with Google')).toBeVisible()
   })
 
-  test('so does deleting, even with an earlier save still in doubt', async ({ page, backend, person, network }) => {
+  /** A save from before the app was closed, that can't be found out about. */
+  const inDoubt = async ({ page, person, network }: Pick<Where, 'person'> & { page: Page; network: Network }) => {
     network.fail('POST', '/settle_write', 'refused', 20)
     await page.addInitScript(([id, key]) => {
       if (Object.keys(localStorage).some((k) => k.startsWith('sb-'))) localStorage.setItem(`unsettled:${key}`, id!)
     }, [person.sub, randomUUID()])
+  }
+
+  for (const loads of [false, true]) {
+    test(`an AI's access can be lowered and ended, but not raised, with a save in doubt and the money ${loads ? 'there' : 'missing'}`, async ({ page, backend, person, network }) => {
+      await inDoubt({ page, person, network })
+      if (loads) {
+        await world({ backend, person })
+        await connected({ backend, person }, 'Helper')
+        await open(page)
+      } else {
+        await failing({ page, backend, person, network })
+        await page.reload()
+      }
+      await expect(page.getByText("We couldn't confirm that was saved.")).toBeVisible(SLOW)
+      const access = async () => (await loadAgents(backend.db.client(person))).map((a) => a.access)
+      await button(page, 'Change what Helper may do').click()
+      await page.getByRole('radio', { name: /^Can look(?! and)/ }).check()
+      await button(page, 'Save').click()
+      await expect(ais(page).getByText('Helper can now only look.')).toBeVisible()
+      expect(await access()).toEqual(['read'])
+      await button(page, 'Change what Helper may do').click()
+      await page.getByRole('radio', { name: /^Can look and make changes/ }).check()
+      await expect(button(page, 'Save')).toBeDisabled()
+      await expect(ais(page).getByText('Letting it make changes has to wait')).toBeVisible()
+      await button(page, 'Disconnect Helper').click()
+      await button(page, 'Disconnect').click()
+      await expect(ais(page).getByText('Helper is disconnected.')).toBeVisible()
+      expect(await access()).toEqual([])
+      // The doubt itself is untouched.
+      await expect(page.getByText("We couldn't confirm that was saved.")).toBeVisible()
+    })
+  }
+
+  test('so does deleting, even with an earlier save still in doubt', async ({ page, backend, person, network }) => {
+    await inDoubt({ page, person, network })
     await failing({ page, backend, person, network })
     await page.reload()
     await page.getByRole('link', { name: 'Delete your account' }).click()

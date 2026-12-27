@@ -21,8 +21,15 @@ export function useSave(): Save {
   return useSaveWith(useApp())
 }
 
+interface SaveWith {
+  refresh: () => Promise<void>
+  writer: Writer
+  /** Only for a change that has nothing to do with the ledger: it doesn't wait for an earlier save that is in doubt. */
+  isApart?: boolean
+}
+
 /** The same, for a screen that has to work when the money couldn't be loaded. */
-export function useSaveWith({ refresh, writer }: { refresh: () => Promise<void>; writer: Writer }): Save {
+export function useSaveWith({ refresh, writer, isApart = false }: SaveWith): Save {
   const [status, setStatus] = useState<Pick<Save, 'busy' | 'error'>>({ busy: false, error: null })
 
   const isHere = useRef(true)
@@ -43,7 +50,7 @@ export function useSaveWith({ refresh, writer }: { refresh: () => Promise<void>;
 
   async function run(...steps: Step[]): Promise<boolean> {
     const finish = writer.start()
-    if (!finish) return false
+    if (!finish && !(isApart && writer.unconfirmed)) return false
     setStatus({ busy: true, error: null })
     let error: WriteError | null = null
     let hasWaited = false
@@ -55,7 +62,7 @@ export function useSaveWith({ refresh, writer }: { refresh: () => Promise<void>;
     }
     // Part of it may have been saved, or it was refused because the screen is out of date.
     await refresh()
-    finish()
+    finish?.()
     if (!error && hasWaited) announce(savedNews())
     if (error && !isHere.current) announce(failedNews(error))
     else unseen.current = error
@@ -66,4 +73,4 @@ export function useSaveWith({ refresh, writer }: { refresh: () => Promise<void>;
   return { ...status, run }
 }
 
-const UNKNOWN = "We couldn't confirm that was saved. Nothing else can be saved until we know."
+const UNKNOWN = "We couldn't confirm that was saved. No other change to your money can be saved until we know."
