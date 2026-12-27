@@ -18,6 +18,7 @@ const MESSAGES = {
   archived: 'That account is archived.',
   balance_not_zero: 'An archived account must have a balance of zero.',
   key_reused: 'That was already saved with different details.',
+  figures_changed: 'The figures have changed since you last saw them, so no money was moved. Check them, then try again.',
   changed_since: 'Something has changed since, so nothing was done.',
   in_use: "It's in use by something else, so nothing was done.",
   too_soon: 'That promise is less than four days old.',
@@ -70,17 +71,28 @@ async function call<T>(db: SupabaseClient, name: string, args: Record<string, un
 
 const toSplitRows = (splits: Split[]) => splits.map((s) => ({ job_id: s.jobId, amount: s.amount }))
 
+export interface NewAssignment {
+  fromJobId: string | null
+  toJobId: string | null
+  amount: Cents
+  date: string
+  key: string
+  /**
+   * What each end held when this was decided: `availableIn` in core. If either is different by now, it is
+   * refused with `figures_changed`. Give it whenever the choice came from figures someone was looking at.
+   */
+  seen?: { from: Cents; to: Cents }
+}
+
 /** Moves money between jobs; null is "no job yet". The same `key` again returns the first result. */
-export async function assignMoney(
-  db: SupabaseClient,
-  a: { fromJobId: string | null; toJobId: string | null; amount: Cents; date: string; key: string },
-): Promise<Assignment> {
+export async function assignMoney(db: SupabaseClient, a: NewAssignment): Promise<Assignment> {
   const row = await call<Record<string, unknown>>(db, 'assign_money', {
     p_from_job_id: a.fromJobId,
     p_to_job_id: a.toJobId,
     p_amount: a.amount,
     p_date: a.date,
     p_key: a.key,
+    ...(a.seen && { p_from_available: a.seen.from, p_to_available: a.seen.to }),
   })
   return toAssignment(row)
 }

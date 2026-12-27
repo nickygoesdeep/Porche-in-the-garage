@@ -106,6 +106,10 @@ export function summary(l: Ledger): {
   }
 }
 
+/** What there is at one end of a move: a job's money, or the free money for null. */
+export const availableIn = (l: Ledger, jobId: string | null): Cents =>
+  jobId === null ? summary(l).noJobYet : jobAvailable(l, jobId)
+
 /** Whether money the user already has covers this move. Covering an overspent job is always free. */
 export function canAssign(l: Ledger, a: Pick<Assignment, 'fromJobId' | 'toJobId' | 'amount'>): boolean {
   if (!Number.isSafeInteger(a.amount) || a.amount <= 0 || a.fromJobId === a.toJobId) return false

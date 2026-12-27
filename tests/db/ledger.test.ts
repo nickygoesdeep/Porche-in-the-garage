@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import * as fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { addDays } from '../../core/src/dates.js'
-import { accountBalance, canAssign, carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
+import { accountBalance, availableIn, canAssign, carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
 import { payNeeded, type Promise_ } from '../../core/src/promises.js'
 import type { Cents, Ledger } from '../../core/src/types.js'
 import { loadLedger } from '../../data/loadLedger.js'
+import { assignMoney } from '../../data/writes.js'
 import { addAccount, addJob, addTransfer, addTxn, assign, DAY, freeMoney, insert, seed, START, TODAY } from './fixtures.js'
 import { createDb, type Caller, type Row, type Sql, type TestDb } from './harness.js'
 
@@ -125,12 +127,20 @@ async function step(me: Caller, ids: Ids, s: Step): Promise<void> {
   const [from, to] = [s.flag ? null : ends[s.a % 5]!, ends[s.b % 5]!]
   // Large moves are mostly refused and small ones mostly accepted.
   const amount = s.part % 2 ? s.amount : Math.ceil(s.amount / 30)
-  const allowed = canAssign(await loadLedger(db.client(me)), { fromJobId: from, toJobId: to, amount })
+  const l = await loadLedger(db.client(me))
+  const allowed = canAssign(l, { fromJobId: from, toJobId: to, amount })
   asked[allowed ? 'yes' : 'no']++
-  const tried = await db.as(me, (sql) => assign(sql, from, to, amount)).then(
+  // The figures core works out are the ones the database expects, and a cent either way is refused.
+  const seen = { from: availableIn(l, from), to: availableIn(l, to) }
+  const tryWith = (figures: typeof seen) =>
+    assignMoney(db.client(me), { fromJobId: from, toJobId: to, amount, date: DAY, key: randomUUID(), seen: figures })
+  const off = s.part % 3 === 0 ? 1 : -1
+  const wrong = s.amount % 2 ? { ...seen, from: seen.from + off } : { ...seen, to: seen.to + off }
+  await expect(tryWith(wrong)).rejects.toMatchObject({ code: 'figures_changed' })
+  const tried = await tryWith(seen).then(
     () => true,
-    (error: Error) => {
-      expect(error.message).toMatch(/not_enough_money|two_different_jobs/)
+    (error: { code: string }) => {
+      expect(['not_enough_money', 'invalid']).toContain(error.code)
       return false
     },
   )
