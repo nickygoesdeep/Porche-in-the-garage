@@ -123,7 +123,7 @@ describe('transfers', () => {
     const id = await saveTransfer(me, { ...on, key: 'a' })
     expect(await counted(id)).toEqual([false, false])
     expect(await counted(await saveTransfer(me, { ...on, counted: true, key: 'b' }))).toEqual([true, true])
-    await updateTransfer(me, await halves(id), { counted: true })
+    await updateTransfer(me, await halves(id), { outCounted: true, inCounted: true })
     expect(await counted(id)).toEqual([true, true])
     await fails(saveTransfer(me, { ...on, key: 'b' }), 'key_reused')
   })

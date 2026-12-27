@@ -82,7 +82,7 @@ describe('on the day accounts start', () => {
 
     it(`a new transfer from ${from} to ${to} leaves net worth right, in the starting balances or not`, async () => {
       for (const inStart of [true, false]) {
-        const fields = { ...emptyTransferFields(TODAY), from: id[from], to: id[to], amount: '200', inStart, choice: 'none' }
+        const fields = { ...emptyTransferFields(TODAY), from: id[from], to: id[to], amount: '200', fromInStart: inStart, toInStart: inStart, choice: 'none' }
         const read = readTransferFields(await load(), fields, TODAY)
         if (!('value' in read)) throw new Error('not read')
         await saveTransfer(me, { ...read.value, key: randomUUID() })
@@ -107,7 +107,7 @@ describe('on the day accounts start', () => {
         const read = readTransferFields(l, fields, TODAY, seen)
         if (!('value' in read)) throw new Error('not read')
         const shown = withTransfer(l, fields, read.value, seen)
-        await updateTransfer(me, seen, transferPatch(l, seen, read.value))
+        await updateTransfer(me, seen, transferPatch(l, seen, fields, read.value))
         const after = await load()
         const countedOn = (one: Txn) => after.txns.find((t) => t.id === one.id)!.counted
         expect([countedOn(seen[0]), countedOn(seen[1])]).toEqual([outCounts, backCounts])
@@ -115,6 +115,25 @@ describe('on the day accounts start', () => {
         for (const a of l.accounts) expect(accountBalance(after, a.id)).toBe(accountBalance(shown, a.id))
         await removeRows()
       }
+    }
+  })
+
+  it('each side of a transfer can be put right by itself, in one save', async () => {
+    const pairs = [[true, true], [true, false], [false, true], [false, false]] as const
+    const id0 = await saveTransfer(me, { fromAccountId: id.checking, toAccountId: id.visa, amount: 20_000, date: TODAY, description: 'Moved', counted: true, key: randomUUID() })
+    for (const [outCounts, backCounts] of [...pairs, ...pairs.toReversed()]) {
+      const l = await load()
+      const rows = l.txns.filter((t) => t.transferId === id0)
+      const seen: [Txn, Txn] = [rows.find((t) => t.amount < 0)!, rows.find((t) => t.amount > 0)!]
+      const fields = { ...fieldsOfTransfer(l, seen), fromInStart: !outCounts, toInStart: !backCounts }
+      const read = readTransferFields(l, fields, TODAY, seen)
+      if (!('value' in read)) throw new Error('not read')
+      const shown = withTransfer(l, fields, read.value, seen)
+      await updateTransfer(me, seen, transferPatch(l, seen, fields, read.value))
+      const after = await load()
+      expect(after.txns.map((t) => [t.accountId, t.counted]).toSorted()).toEqual([[id.checking, outCounts], [id.visa, backCounts]].toSorted())
+      expect(summary(after)).toEqual(summary(shown))
+      expect(worth(after)).toBe(START_WORTH + (outCounts ? -20_000 : 0) + (backCounts ? 20_000 : 0))
     }
   })
 

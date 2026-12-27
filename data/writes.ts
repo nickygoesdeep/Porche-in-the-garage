@@ -283,15 +283,21 @@ export function saveTransfer(db: SupabaseClient, t: NewTransfer | LinkedTransfer
 }
 
 /** What changes on both rows of a transfer. `amount` is positive. A new amount needs new splits and debt portions with it. */
-export type TransferPatch = Partial<Pick<NewTransfer, 'amount' | 'date' | 'description' | 'counted'>> & TransferParts
+export type TransferPatch = Partial<Pick<NewTransfer, 'amount' | 'date' | 'description'>> & TransferParts & {
+  /** Whether each side counts. Matters only on the day its account starts. */
+  outCounted?: boolean
+  inCounted?: boolean
+}
 
 /** Changes both rows of a transfer together, if both are still as they were seen. */
 export async function updateTransfer(db: SupabaseClient, seen: [Txn, Txn], patch: TransferPatch): Promise<void> {
-  const { outDebtPortion, inDebtPortion, splits, ...rest } = patch
+  const { outDebtPortion, inDebtPortion, outCounted, inCounted, splits, ...rest } = patch
   await call(db, 'update_transfer', {
     p_transfer_id: seen[0].transferId,
     p_patch: {
       ...rest,
+      ...(outCounted !== undefined && { out_counted: outCounted }),
+      ...(inCounted !== undefined && { in_counted: inCounted }),
       ...(outDebtPortion !== undefined && { out_debt_portion: outDebtPortion }),
       ...(inDebtPortion !== undefined && { in_debt_portion: inDebtPortion }),
       ...(splits && { splits: toSplitRows(splits) }),

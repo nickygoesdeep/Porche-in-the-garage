@@ -61,12 +61,12 @@ describe('readTransferFields', () => {
       .map((t) => ({ ...t, date: '2026-01-01' }))
     const all = withTxns(l, out!, back!)
     const seen = [out!, back!] as [NonNullable<typeof out>, NonNullable<typeof back>]
-    const now = { ...fieldsOfTransfer(all, seen), inStart: true }
+    const now = { ...fieldsOfTransfer(all, seen), fromInStart: true, toInStart: true }
     expect((readTransferFields(all, now, TODAY, seen) as { value: object }).value).toMatchObject({ counted: false, inDebtPortion: 0, splits: [{ jobId: null, amount: usd(-350) }] })
   })
 
   it('counts a transfer moved off the first day, even if it was said to be in the starting balance', () => {
-    const first = { inStart: true, date: '2026-01-01' }
+    const first = { fromInStart: true, toInStart: true, date: '2026-01-01' }
     expect(value(first)).toMatchObject({ counted: false })
     expect(value({ ...first, date: '2026-01-05' })).toMatchObject({ counted: true })
   })
@@ -101,23 +101,24 @@ describe('changing a transfer whose rows differ', () => {
     const all = withTxns(l, ...seen)
     return (over: Partial<TransferFields> = {}) => {
       const fields = { ...fieldsOfTransfer(all, seen), ...over }
-      const { value } = readTransferFields(all, fields, TODAY, seen) as { value: Parameters<typeof transferPatch>[2] }
-      return { value, asks: outlineOf(all, fields, seen).asksIfInStart, inStart: fields.inStart, patch: transferPatch(all, seen, value) }
+      const { value } = readTransferFields(all, fields, TODAY, seen) as { value: Parameters<typeof transferPatch>[3] }
+      return { value, asks: outlineOf(all, fields, seen).asksIfInStart, inStart: { from: fields.fromInStart, to: fields.toInStart }, patch: transferPatch(all, seen, fields, value) }
     }
   }
 
   it.each([
-    ['only the money out was in a starting balance', of(START, false, '2026-01-02', true), true],
-    ['only the money in was in a starting balance', of('2026-01-02', true, START, false), true],
-    ['one side of the same day counts', of(START, false, START, true), true],
-    ['the other side of the same day counts', of(START, true, START, false), true],
-    ['the money left before its account started', of('2025-12-31', false, START, true), false],
-  ])('keeps both days and what counts when %s', (_, edit, inStart) => {
-    expect(edit()).toMatchObject({ asks: true, inStart })
+    ['only the money out was in a starting balance', of(START, false, '2026-01-02', true), [true, false], [true, false]],
+    ['only the money in was in a starting balance', of('2026-01-02', true, START, false), [false, true], [false, true]],
+    ['one side of the same day counts', of(START, false, START, true), [true, true], [true, false]],
+    ['the other side of the same day counts', of(START, true, START, false), [true, true], [false, true]],
+    ['the money left before its account started', of('2025-12-31', false, START, true), [false, true], [false, false]],
+  ])('keeps both days and what counts when %s', (_, edit, asks, inStart) => {
+    expect(edit()).toMatchObject({ asks: { from: asks[0], to: asks[1] }, inStart: { from: inStart[0], to: inStart[1] } })
     const { patch } = edit({ amount: '400', description: 'Paid the card' })
     expect(patch).toMatchObject({ amount: usd(400), description: 'Paid the card' })
     expect(patch).not.toHaveProperty('date')
-    expect(patch).not.toHaveProperty('counted')
+    expect(patch).not.toHaveProperty('outCounted')
+    expect(patch).not.toHaveProperty('inCounted')
   })
 
   it('works out the old balance from the row on the card, and the job from the row that left', () => {
@@ -127,9 +128,16 @@ describe('changing a transfer whose rows differ', () => {
     expect(of(START, true, START, true)({ amount: '400' }).value).toMatchObject({ inDebtPortion: usd(200), splits: [{ jobId: 'visaDebt', amount: usd(-200) }, { jobId: null, amount: usd(-200) }] })
   })
 
-  it('gives both rows the new answer or the new day once the person changes it', () => {
-    expect(of(START, false, '2026-01-02', true)({ inStart: false })).toMatchObject({ patch: { counted: true }, value: { inDebtPortion: usd(150), splits: [{ jobId: 'visaDebt' }, { jobId: null }] } })
-    expect(of(START, false, '2026-01-02', true)({ date: '2026-01-05' }).patch).toMatchObject({ date: '2026-01-05', counted: true })
+  it('gives each row its own answer, both in one save', () => {
+    const both = of(START, false, START, true)
+    expect(both({ fromInStart: false })).toMatchObject({ patch: { outCounted: true, inCounted: true }, value: { inDebtPortion: usd(150), splits: [{ jobId: 'visaDebt' }, { jobId: null }] } })
+    expect(both({ toInStart: true })).toMatchObject({ patch: { outCounted: false, inCounted: false }, value: { inDebtPortion: 0, splits: [{ jobId: null }] } })
+    expect(both({ fromInStart: false, toInStart: true })).toMatchObject({ patch: { outCounted: true, inCounted: false }, value: { inDebtPortion: 0, splits: [{ jobId: null }] } })
+    expect(of(START, false, '2026-01-02', true)({ fromInStart: false })).toMatchObject({ patch: { outCounted: true, inCounted: true } })
+  })
+
+  it('gives both rows a new day', () => {
+    expect(of(START, false, '2026-01-02', true)({ date: '2026-01-05' }).patch).toMatchObject({ date: '2026-01-05', outCounted: true, inCounted: true })
   })
 })
 

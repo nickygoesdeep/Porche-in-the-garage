@@ -36,6 +36,10 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
   const change = (part: Partial<TransferFields>) => setTyped((before) => ({ ...before, ...part }))
   const { plan, asksIfInStart, mostDebt, choice } = outlineOf(ledger, fields, seen)
   const read = readTransferFields(ledger, fields, today, seen)
+  // A new transfer is saved with one answer for both sides. Once it is there, each can have its own.
+  const asksOnce = !seen && asksIfInStart.from && asksIfInStart.to
+  const answer = (side: 'fromInStart' | 'toInStart', inStart: boolean) => change(seen ? { [side]: inStart } : { fromInStart: inStart, toInStart: inStart })
+  const inStartOf = (id: string) => `It was already in the balance ${nameOf(id)} started with`
   const isDebt = ['card', 'loan'].includes(ledger.accounts.find((a) => a.id === fields.to)?.kind ?? '')
 
   // Shown once they have tried to save, and gone as soon as each is put right.
@@ -49,7 +53,7 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
     if ('errors' in read) return false
     const { value } = read
     const step = seen
-      ? { set: () => updateTransfer(db, seen, transferPatch(ledger, seen, value)) }
+      ? { set: () => updateTransfer(db, seen, transferPatch(ledger, seen, fields, value)) }
       : (key: string) => saveTransfer(db, { ...value, key })
     void save.run(step).then((saved) => saved && onSaved(ledger))
     return true
@@ -95,8 +99,17 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
         <TextField label="Amount" type="money" value={fields.amount} onChange={(amount) => change({ amount })} error={errors.amount} />
         <TextField label="Date" type="date" value={fields.date} onChange={(date) => change({ date })} error={errors.date} />
       </div>
-      {asksIfInStart && (
-        <CheckField label="It was already in the balances these accounts started with" checked={fields.inStart} onChange={(inStart) => change({ inStart })} />
+      {asksOnce ? (
+        <CheckField
+          label="It was already in the balances both accounts started with"
+          checked={fields.fromInStart && fields.toInStart}
+          onChange={(inStart) => answer('fromInStart', inStart)}
+        />
+      ) : (
+        <>
+          {asksIfInStart.from && <CheckField label={inStartOf(fields.from)} checked={fields.fromInStart} onChange={(inStart) => answer('fromInStart', inStart)} />}
+          {asksIfInStart.to && <CheckField label={inStartOf(fields.to)} checked={fields.toInStart} onChange={(inStart) => answer('toInStart', inStart)} />}
+        </>
       )}
       {plan && mostDebt > 0 && (
         <TextField

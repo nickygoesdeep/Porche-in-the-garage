@@ -1,7 +1,8 @@
 -- What a connected AI's tools need: giving many rows their jobs without confirming them, keys that stay used, and
 -- changing a job without its name and amounts in the address. And no AI ever confirms a transaction,
 -- archives a job or marks a bill paid.
--- Also for the app itself: keeping the place in a check-in without the person's answer in the address.
+-- Also for the app itself: keeping the place in a check-in without the person's answer in the address, and saying of
+-- each side of a transfer by itself whether it counts.
 
 ------------------------------------------------------------------------------------------------------
 -- Giving rows their jobs, for the person to look over
@@ -189,6 +190,47 @@ end
 $$;
 revoke all on function public.update_job(uuid, jsonb, jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.update_job(uuid, jsonb, jsonb) to authenticated;
+
+------------------------------------------------------------------------------------------------------
+-- Changing a transfer
+------------------------------------------------------------------------------------------------------
+
+-- As before, and `out_counted` and `in_counted` say of one side by itself whether it counts, where `counted` is for both.
+-- It matters when both accounts start on the row's day and only one starting balance had the money already.
+create or replace function public.update_transfer(p_transfer_id uuid, p_patch jsonb, p_seen jsonb) returns void
+language plpgsql volatile set search_path = '' as $$
+declare
+  money_out uuid;
+begin
+  perform private.begin_write(true);
+  if p_patch - array['date', 'amount', 'description', 'counted', 'out_counted', 'in_counted', 'out_debt_portion', 'in_debt_portion', 'splits'] <> '{}' then
+    raise exception 'invalid';
+  end if;
+  perform private.check_seen(p_seen);
+  select t.id into money_out from public.transactions t
+  where t.user_id = auth.uid() and t.transfer_id = p_transfer_id and t.amount < 0;
+  if not found then raise exception 'not_found'; end if;
+  if p_patch ? 'amount' and (p_patch ->> 'amount')::bigint > 0 is not true then raise exception 'invalid_transfer'; end if;
+  update public.transactions t set
+    date = case when p_patch ? 'date' then (p_patch ->> 'date')::date else t.date end,
+    amount = case when p_patch ? 'amount' then sign(t.amount) * (p_patch ->> 'amount')::bigint else t.amount end,
+    description = case when p_patch ? 'description' then p_patch ->> 'description' else t.description end,
+    merchant = case when p_patch ? 'description' then p_patch ->> 'description' else t.merchant end,
+    debt_portion = case
+      when t.id = money_out and p_patch ? 'out_debt_portion' then (p_patch ->> 'out_debt_portion')::bigint
+      when t.id <> money_out and p_patch ? 'in_debt_portion' then (p_patch ->> 'in_debt_portion')::bigint
+      else t.debt_portion end
+  where t.user_id = auth.uid() and t.transfer_id = p_transfer_id;
+  -- After the date, as for one row.
+  if p_patch ?| array['counted', 'out_counted', 'in_counted'] then
+    update public.transactions t set counted = coalesce(
+      (p_patch ->> case when t.id = money_out then 'out_counted' else 'in_counted' end)::boolean, (p_patch ->> 'counted')::boolean, t.counted)
+    where t.user_id = auth.uid() and t.transfer_id = p_transfer_id;
+  end if;
+  if p_patch ? 'splits' then perform private.put_splits(money_out, p_patch -> 'splits'); end if;
+  perform private.settle();
+end
+$$;
 
 ------------------------------------------------------------------------------------------------------
 -- Keeping the place in a check-in
