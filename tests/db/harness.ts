@@ -227,6 +227,12 @@ async function queryTable(sql: Sql, req: Request, table: string, url: URL, body:
       where.push(`t.${name(key)} is null`)
       continue
     }
+    const listed = /^in\.\(([^"]*)\)$/.exec(value)
+    if (listed) {
+      params.push(listed[1]!.split(','))
+      where.push(`t.${name(key)}::text = any ($${params.length}::text[])`)
+      continue
+    }
     const [, op, operand] = /^(eq|gt|lt)\.(.*)$/.exec(value) ?? []
     if (!op) throw new Error(`Unexpected filter: ${key}=${value}`)
     params.push(operand)

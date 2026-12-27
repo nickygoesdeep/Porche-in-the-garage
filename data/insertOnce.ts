@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Row } from './loadLedger.js'
+import { LoadError, type Row } from './loadLedger.js'
 import { toWriteError, WriteError } from './writes.js'
 
 /** Adds a row under `key`. The same key again returns the first row, or is refused if the details differ. */
@@ -21,4 +21,11 @@ export function firstRow(rows: Row[] | null): Row {
   const row = rows?.[0]
   if (!row) throw new WriteError('not_found')
   return row
+}
+
+/** What was added under this key, as it is now, or null. */
+export async function rowByKey(db: SupabaseClient, table: 'jobs' | 'assignments' | 'transactions' | 'promises', key: string): Promise<Row | null> {
+  const { data, error } = await db.from(table).select('*').eq('key', key)
+  if (error) throw new LoadError(error.code || 'network')
+  return data[0] ?? null
 }

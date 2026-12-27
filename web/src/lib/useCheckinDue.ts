@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { currentDue } from '../../../core/src/checkin.js'
+import { currentDue, isUnderway } from '../../../core/src/checkin.js'
 import { dayOfWeek, formatDay } from '../../../core/src/dates.js'
 import { useApp } from './app.js'
 import { DAY_NAMES } from './dayNames.js'
@@ -10,8 +10,7 @@ export function useCheckinDue() {
   const { profile, checkins } = data
   return useMemo(() => {
     const due = currentDue(profile?.checkinDay ?? 0, checkins, today)
-    const isUnderway = checkins.some((c) => c.dueDate === due.dueDate && c.finishedAt === null && c.step !== null)
-    return { ...due, isUnderway }
+    return { ...due, isUnderway: isUnderway(due.dueDate, checkins) }
   }, [profile, checkins, today])
 }
 

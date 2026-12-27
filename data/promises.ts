@@ -6,7 +6,7 @@ import { toWriteError } from './writes.js'
 
 const COLUMNS = 'id,kind,account_id,job_id,amount,text,made_on,made_at,pay_told,result,actual,decided_by'
 
-const toPromise = (r: Row): Promise_ => ({
+export const toPromise = (r: Row): Promise_ => ({
   id: r.id,
   kind: r.kind,
   targetId: r.kind === 'pay_debt' ? r.account_id : r.job_id,

@@ -4,11 +4,13 @@ import { vi } from 'vitest'
 export const ORIGIN = 'https://app.example.test'
 export const ISSUER = 'https://project.example.test/auth/v1'
 export const AUDIENCE = 'test-audience'
+export const PUBLISHABLE_KEY = 'sb_publishable_test'
 
 export function stubServerEnv() {
   vi.stubEnv('PUBLIC_ORIGIN', ORIGIN)
   vi.stubEnv('SUPABASE_URL', 'https://project.example.test')
   vi.stubEnv('MCP_AUDIENCE', AUDIENCE)
+  vi.stubEnv('SUPABASE_PUBLISHABLE_KEY', PUBLISHABLE_KEY)
 }
 
 export async function testKeys() {

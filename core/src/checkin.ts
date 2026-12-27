@@ -48,6 +48,10 @@ export function currentDue(
   return { dueDate: next, isOpen: false }
 }
 
+/** Whether the check-in for that date was begun and left part way. */
+export const isUnderway = (due: string, checkins: Checkin[]): boolean =>
+  checkins.some((c) => c.dueDate === due && c.finishedAt === null && c.step !== null)
+
 /** The finished check-in that already covers this due date, or null. The database refuses to finish a covered one. */
 export const coveredBy = (due: string, checkins: Checkin[]): Checkin | null =>
   checkins.find(

@@ -7,7 +7,8 @@ Do the steps in this order. Until step 2 is done, **anyone with a Google account
 
 ## 1. Apply the database changes
 
-Migrations `0001` to `0010` in `supabase/migrations/`, in order, after review. `0010` makes the sign-up list, closed and empty.
+Migrations `0001` to `0011` in `supabase/migrations/`, in order, after review. `0010` makes the sign-up list, closed and empty. `0011` is
+what a connected AI's tools need: apply it before the version of the app that has them goes live.
 
 ## 2. Switch on the sign-up check
 
@@ -98,7 +99,17 @@ database after they leave.
 Supabase still keeps its own copy outside the database, which the dashboard shows. Its documentation doesn't say for how long. Ask, then fill
 that part in on the privacy page.
 
-## 7. Before other people use it
+## 7. The key an AI's tools use
+
+`api/mcp.ts` reaches the database with the publishable key and the AI's own token, so the database's access rules decide what an AI sees.
+
+1. In Supabase, **Project Settings > API Keys**, copy the **publishable** key. It starts with `sb_publishable_`. Any other kind is refused.
+2. In Vercel, **Settings > Environment Variables**, add it as `SUPABASE_PUBLISHABLE_KEY`. It isn't a secret: the web app has the same one.
+3. Check that `SUPABASE_URL`, `MCP_AUDIENCE` and `PUBLIC_ORIGIN` are there too, then deploy again.
+
+If one is missing or wrong, every call from an AI gets a "Server error", and Vercel's log says which.
+
+## 8. Before other people use it
 
 - Have the privacy policy and terms (`web/src/screens/Legal.tsx`) reviewed, and fill in every part in brackets: legal name, contact
   address, governing law, limits of responsibility, legal requests, minimum age, Vercel region, how long sign-in logs are kept, date, and how people hear of changes.
