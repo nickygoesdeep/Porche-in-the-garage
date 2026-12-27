@@ -6,6 +6,7 @@ import { billWords, tileWords } from '../../web/src/lib/jobWords.js'
 import { freeMoneyTitle } from '../../web/src/lib/moneyBlocks.js'
 import { homeTiles } from '../../web/src/lib/homeTiles.js'
 import { failedNews } from '../../web/src/lib/saveNews.js'
+import { withKeys } from '../../web/src/lib/suggestionKeys.js'
 import { WriteError } from '../../data/writes.js'
 import { account, assign, job, jobTxn, ledger, usd } from '../core/build.js'
 
@@ -79,6 +80,23 @@ it('names what is wrong when more is owed than there is and no job holds money',
   expect(freeMoneyTitle(l)).toBe("You're $500 short")
 })
 
+it('does not say jobs hold more than they do', () => {
+  const l = ledger({
+    accounts: [account('checking', 'checking', usd(1000)), account('visa', 'card', usd(-1500))],
+    jobs: [job('trip', { kind: 'goal' })],
+    assignments: [assign(null, 'trip', usd(100))],
+  })
+  expect(freeMoneyTitle(l)).toBe("You're $600 short")
+})
+
+it('two suggestions for one job have keys of their own, and the others keep theirs when one goes', () => {
+  const s = (toJobId: string, amount: number) => ({ fromJobId: null, toJobId, amount, freeUsed: amount, reason: '' })
+  const keys = (list: ReturnType<typeof s>[]) => withKeys(list).map(({ key }) => key)
+  const all = [s('phone', 1), s('groceries', 2), s('rent', 3), s('groceries', 4)]
+  expect(new Set(keys(all)).size).toBe(4)
+  expect(keys(all.slice(1))).toEqual(keys(all).slice(1))
+})
+
 it('Home shows the jobs that need something, then the smallest, and at most six', () => {
   const jobs = [
     ...['a', 'b', 'c', 'd', 'e', 'f'].map((id) => job(id, { target: usd(10) })),
@@ -90,5 +108,17 @@ it('Home shows the jobs that need something, then the smallest, and at most six'
 })
 
 it('news of a part-saved change says why the rest was not', () => {
-  expect(failedNews(new WriteError('partly_changed')).text).toMatch(/^Some of that was saved/)
+  const missing = new WriteError('not_found', 'P0001')
+  const partly = missing.afterOthers()
+  expect(partly.message).toBe("Only part of that was saved. Something in the rest couldn't be found. It may have been deleted.")
+  expect(failedNews(partly).text).toBe("Only part of your last change was saved. Something in the rest couldn't be found. It may have been deleted. Check what's there now.")
+  expect(failedNews(missing).text).toMatch(/^Your last change wasn't saved/)
+  // "No money was moved" would be untrue of the part that was.
+  const changed = new WriteError('figures_changed').afterOthers()
+  expect(changed.message).toContain('Only part of that was saved')
+  expect(changed.message).not.toContain('no money was moved')
+  for (const code of ['unconfirmed', 'cancelled', 'failed'] as const) {
+    expect(new WriteError(code).afterOthers().message).toContain('Only part of that was saved')
+    expect(new WriteError(code).afterOthers().message).not.toContain('Nothing was saved')
+  }
 })

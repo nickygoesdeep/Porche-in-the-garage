@@ -43,17 +43,26 @@ function JobDetails({ job }: { job: Job }) {
   const { ledger } = data
   const panel = usePanel<'cover' | 'in' | 'out' | 'edit' | 'archive'>()
   const [said, setSaid] = useState('')
+  // Worded when it is shown, because only then is what the job holds up to date.
+  const [hasCovered, setCovered] = useState(false)
   const { available, overspent, state } = jobStanding(job, ledger, today)
   const need = overspent || job.archived ? null : needNow(job, ledger, today)
 
+  const isPart = hasCovered && overspent
+  const news = !hasCovered ? said : isPart ? `Money moved. It's still overspent by ${formatCents(-available)}.` : 'Covered.'
+
   const close = () => panel.show(null)
+  const clear = () => {
+    setSaid('')
+    setCovered(false)
+  }
   const done = (words: string) => () => {
     setSaid(words)
     close()
   }
   const opener = (name: 'cover' | 'in' | 'out' | 'edit' | 'archive') => {
     const { onClick, ...props } = panel.opener(name)
-    return { ...props, disabled: readOnly, onClick: () => (setSaid(''), onClick()) }
+    return { ...props, disabled: readOnly, onClick: () => (clear(), onClick()) }
   }
 
   return (
@@ -67,11 +76,11 @@ function JobDetails({ job }: { job: Job }) {
         </div>
         <div className="job-main">
           {/* Always present, so that a change in it is read out. */}
-          <p role="status" className="words good">
-            {said && (
+          <p role="status" className={`words ${isPart ? 'warning' : 'good'}`}>
+            {news && (
               <>
-                <Icon name="check" />
-                <span>{said}</span>
+                <Icon name={isPart ? 'warning' : 'check'} />
+                <span>{news}</span>
               </>
             )}
           </p>
@@ -115,7 +124,7 @@ function JobDetails({ job }: { job: Job }) {
                   ? `From "No job yet", your free money stays the same, because this has already been taken out of it. From another job, your free money goes up by ${formatCents(-available)}.`
                   : "It isn't overspent any more."}
               </p>
-              <MoveMoney start={{ to: job.id, amount: moneyText(available) }} onSaved={done('Covered.')} onCancel={close} />
+              <MoveMoney start={{ to: job.id, amount: moneyText(available) }} onSaved={() => (setCovered(true), close())} onCancel={close} />
             </Panel>
           )}
           {panel.open === 'in' && (
@@ -138,7 +147,7 @@ function JobDetails({ job }: { job: Job }) {
               <ArchiveJob job={job} onDone={done('Archived.')} onCancel={close} />
             </Panel>
           )}
-          {job.kind === 'bill' && !job.archived && <BillDates job={job} onSaving={() => setSaid('')} />}
+          {job.kind === 'bill' && !job.archived && <BillDates job={job} onSaving={clear} />}
           <RecentMoves job={job} />
         </div>
       </div>

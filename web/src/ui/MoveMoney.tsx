@@ -83,7 +83,11 @@ export function MoveMoney({ start = {}, onSaved, onCancel }: Props) {
               {j.name} ({formatCents(availableIn(ledger, j.id))})
             </option>
           ))}
-          {isEmptied && <option value={from}>{nameOf(from) ?? 'A job that was removed'} ($0)</option>}
+          {isEmptied && (
+            <option value={from}>
+              {nameOf(from) === undefined ? 'A job that was removed' : `${nameOf(from)} (${formatCents(availableIn(ledger, from))})`}
+            </option>
+          )}
         </SelectField>
         <SelectField label="To" value={to} onChange={setTo} error={errors.to}>
           <option value="">Choose a job</option>

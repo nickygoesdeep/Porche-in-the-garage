@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test'
-import { addDays, addMonths, formatDay } from '../../core/src/dates.js'
+import { addDays, addMonths, firstOfNextMonth, formatDay } from '../../core/src/dates.js'
 import { billStatus } from '../../core/src/shortfall.js'
 import { updateAccount } from '../../data/accounts.js'
+import { removeJob } from '../../data/jobs.js'
 import { expect, giveAll, heading, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
 
@@ -86,6 +87,20 @@ test.describe('an overspent job', () => {
     expect([await w.holds('Dining'), await w.holds('Groceries'), await w.free()]).toEqual([0, usd(262), usd(600)])
   })
 
+  test('covered only in part says what is still missing', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.spend('Dining', usd(138))
+    await signIn(page)
+    await openJob(page, 'Dining')
+    await button(page, 'Cover $38').click()
+    await page.getByLabel('Amount', { exact: true }).fill('10')
+    await button(page, 'Move money').click()
+    await expect(page.getByText("Money moved. It's still overspent by $28.")).toBeVisible()
+    await expect(page.locator('p[role=status]')).toHaveClass(/warning/)
+    await expect(page.getByText('Covered.')).toHaveCount(0)
+    expect(await w.holds('Dining')).toBe(usd(-28))
+  })
+
   test('can be covered with no free money left, from no job yet', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     await w.spend('Dining', usd(138))
@@ -130,6 +145,30 @@ test.describe('leftover money after setup', () => {
     await button(page, 'Place them all for me').click()
     await expect(page.getByText('Every dollar has a job')).toBeVisible()
     expect([await w.holds('Phone'), await w.free()]).toEqual([usd(65), 0])
+  })
+
+  test('is offered twice for one job without leaving old offers behind', async ({ page, backend, person }) => {
+    // Late in the month a spending job can be short for this month and for the next.
+    const late = addDays(firstOfNextMonth(today), -5)
+    await page.clock.setFixedTime(`${late > today ? late : today}T18:00:00Z`)
+    const w = new World({ backend, person })
+    await w.account('Everyday', 'checking', usd(2000))
+    await w.job('Groceries', 'spending', { target: usd(480) }, usd(300))
+    await w.spend('Groceries', usd(100))
+    await w.job('Phone', 'bill', { target: usd(65), dueDate: addDays(late, 2), repeat: 'monthly' })
+    await w.job('Rent', 'bill', { target: usd(700), dueDate: addDays(late, 6), repeat: 'monthly' })
+    await w.ready()
+    await signIn(page)
+    await page.getByRole('main').getByRole('link', { name: 'Give it a job' }).click()
+    const groceries = button(page, /to Groceries/)
+    await expect(groceries).toHaveCount(2)
+    await button(page, /^Give \$65 to Phone/).click()
+    await expect(button(page, /to Phone/)).toHaveCount(0)
+    await expect(groceries).toHaveCount(2)
+    await button(page, /^Give \$180 to Groceries/).click()
+    await expect(groceries).toHaveCount(1)
+    await expect(groceries).toBeEnabled()
+    await expect(button(page, /^Give \$180 to Groceries/)).toHaveCount(0)
   })
 
   test('with no jobs leads to adding one', async ({ page, backend, person }) => {
@@ -182,6 +221,32 @@ test.describe('figures that changed on another device', () => {
     expect([await w.holds('Dining'), await w.holds('Groceries')]).toEqual([usd(150), usd(150)])
   })
 
+  test('show what a chosen job really holds once it is overspent', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await signIn(page)
+    await openJob(page, 'Groceries')
+    await button(page, 'Put money in').click()
+    await page.getByLabel('From', { exact: true }).selectOption({ label: 'Dining ($100)' })
+    await w.spend('Dining', usd(138))
+    await comeBack(page)
+    await expect(page.getByLabel('From', { exact: true }).locator('option:checked')).toHaveText('Dining (-$38)')
+    await expect(page.getByLabel('From', { exact: true })).toHaveValue(w.jobs.Dining!)
+  })
+
+  test('refuse archiving a job that has been given money', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.job('Gifts', 'spending')
+    await signIn(page)
+    await openJob(page, 'Gifts')
+    await button(page, 'Archive').click()
+    await expect(page.getByText("There's no money in it")).toBeVisible()
+    await w.assign(null, 'Gifts', usd(200))
+    await button(page, 'Archive it').click()
+    await expect(page.getByRole('alert')).toContainText(CHANGED)
+    await expect(button(page, 'Free $200 and archive')).toBeVisible()
+    expect((await w.find('Gifts')).archived).toBe(false)
+  })
+
   test('refuse covering what is already covered', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     await w.spend('Dining', usd(138))
@@ -208,7 +273,80 @@ test.describe('figures that changed on another device', () => {
   })
 })
 
+test.describe('a save that stops part way', () => {
+  const PART = 'Only part of that was saved'
+  async function threeBills(where: Where) {
+    const w = await everyday(where)
+    for (const [i, name] of ['Phone', 'Water', 'Power'].entries()) {
+      await w.job(name, 'bill', { target: usd(65), dueDate: addDays(today, i + 2), repeat: 'monthly' })
+    }
+    return w
+  }
+
+  test('says so, with the reason, when a later step is refused', async ({ page, backend, person }) => {
+    const w = await threeBills({ backend, person })
+    await signIn(page)
+    await page.getByRole('main').getByRole('link', { name: 'Give it a job' }).click()
+    await expect(button(page, /to Water/)).toBeVisible()
+    await removeJob(w.db, w.jobs.Water!)
+    await button(page, 'Place them all for me').click()
+    await expect(page.getByRole('alert')).toContainText(PART)
+    await expect(page.getByRole('alert')).toContainText("couldn't be found")
+    expect(await w.holds('Phone')).toBe(usd(65))
+  })
+
+  test('says so across the app once its form has closed', async ({ page, backend, person, network }) => {
+    const w = await threeBills({ backend, person })
+    await signIn(page)
+    await page.getByRole('main').getByRole('link', { name: 'Give it a job' }).click()
+    await expect(button(page, /to Water/)).toBeVisible()
+    await removeJob(w.db, w.jobs.Water!)
+    const release = network.hold('/rpc/assign_money')
+    await button(page, 'Place them all for me').click()
+    await page.getByRole('navigation').getByRole('link', { name: 'Accounts' }).click()
+    await expect(heading(page, 'Accounts')).toBeVisible()
+    release('sent')
+    const notice = page.getByRole('status').first()
+    await expect(notice).toContainText('Only part of your last change was saved')
+    await expect(notice).toContainText("couldn't be found")
+    await expect(notice).not.toContainText("wasn't saved")
+    expect(await w.holds('Phone')).toBe(usd(65))
+  })
+
+  test('says so when money was freed but the job was not archived', async ({ page, backend, person, network }) => {
+    const w = await everyday({ backend, person })
+    await signIn(page)
+    await openJob(page, 'Dining')
+    await button(page, 'Archive').click()
+    const release = network.hold('/rpc/archive_job')
+    await button(page, 'Free $100 and archive').click()
+    await expect.poll(() => w.holds('Dining')).toBe(0)
+    await w.assign(null, 'Dining', usd(20))
+    release('sent')
+    await expect(page.getByRole('alert')).toContainText(PART)
+    await expect(page.getByRole('alert')).toContainText('figures')
+    await expect(button(page, 'Free $20 and archive')).toBeVisible()
+    expect((await w.find('Dining')).archived).toBe(false)
+  })
+})
+
 test.describe('more assigned than there is', () => {
+  test('says how much no job can give back', async ({ page, backend, person }) => {
+    const w = new World({ backend, person })
+    await w.account('Everyday', 'checking', usd(1000))
+    await w.account('Visa', 'card', 0)
+    await w.job('Trip', 'goal', { target: usd(2000) }, usd(100))
+    await w.spend(null, usd(1500), 'Visa')
+    await w.ready()
+    await signIn(page)
+    await expect(heading(page, "You're $600 short")).toBeVisible()
+    await expect(page.getByText('Your jobs can give back $100.')).toBeVisible()
+    await expect(page.getByText('new card charges are $500 more than your cash')).toBeVisible()
+    await expect(page.getByText(/hold \$600/)).toHaveCount(0)
+    await button(page, /^Take \$100 back from Trip/).click()
+    await expect(heading(page, "You're $500 short")).toBeVisible()
+  })
+
   test('says so, and takes it back from the job core suggests', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     await w.job('Trip', 'goal', { target: usd(2000) }, usd(600))
@@ -290,6 +428,7 @@ test.describe('a bill', () => {
     await w.job('Water', 'bill', { target: usd(40), dueDate: addDays(today, -3), repeat: 'monthly' })
     await signIn(page)
     await expect(page.getByRole('link', { name: /^Water.*Overdue, \$40 short/ })).toBeVisible()
+    expect(await faults(page)).toEqual([])
     await openJob(page, 'Water')
     await expect(page.getByText(/^Overdue since .*, \$40 short/)).toBeVisible()
   })
@@ -449,6 +588,13 @@ for (const count of [0, 1, 40]) {
     await w.ready()
     await signIn(page)
     await expect(page.getByText('Net worth')).toBeVisible()
+    if (count === 40) {
+      const more = page.getByRole('link', { name: /^and \d+ more in Jobs$/ })
+      await expect(more).toBeVisible()
+      expect((await page.locator('.undrawn').boundingBox())!.height).toBeLessThan(180)
+      // The list read out has every job that holds money.
+      await expect(page.getByRole('list', { name: 'Where your money is' }).getByRole('listitem')).toHaveCount(20)
+    }
     const check = async (where: string) => expect(await faults(page), where).toEqual([])
     await check('Home')
     await page.getByRole('navigation').getByRole('link', { name: 'Jobs' }).click()
@@ -474,6 +620,16 @@ const faults = (page: Page) =>
         if (inner.width === 0 || text.closest('.unseen')) continue
         if (inner.right > outer.right + 1 || inner.bottom > outer.bottom + 1) found.push(`spills: ${text.textContent}`)
       }
+    }
+    for (const words of document.querySelectorAll<HTMLElement>('.bills .words')) {
+      const icon = words.querySelector('.icon')?.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(words.querySelector(':scope > span')!)
+      const first = range.getClientRects()[0]
+      const card = words.closest('.card')!
+      const inside = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight)
+      if ([...range.getClientRects()].some((r) => r.right > inside + 1)) found.push(`past its padding: ${words.textContent}`)
+      if (icon && first && (first.top > icon.bottom || icon.top > first.bottom)) found.push(`icon alone: ${words.textContent}`)
     }
     for (const target of document.querySelectorAll<HTMLElement>('main button, main a:not(p a), select, input')) {
       const { width, height } = (target.closest('label') ?? target).getBoundingClientRect()

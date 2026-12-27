@@ -3,6 +3,7 @@ import { formatCents } from '../../../core/src/money.js'
 import { suggest, type Suggestion } from '../../../core/src/suggest.js'
 import { useApp } from '../lib/app.js'
 import { moveSteps } from '../lib/moveSteps.js'
+import { withKeys } from '../lib/suggestionKeys.js'
 import { useSave } from '../lib/useSave.js'
 import { SaveError } from './Form.js'
 
@@ -22,8 +23,8 @@ export function Suggestions() {
             {isTakingBack ? 'Tap one to take the money back.' : 'Tap a block to place it.'} Nothing moves until you do.
           </p>
           <ul className="cards two-wide">
-            {suggestions.map((s) => (
-              <SuggestionRow key={`${s.fromJobId}-${s.toJobId}`} suggestion={s} locked={placeAll.busy} />
+            {withKeys(suggestions).map(({ suggestion, key }) => (
+              <SuggestionRow key={key} suggestion={suggestion} locked={placeAll.busy} />
             ))}
           </ul>
           {suggestions.length > 1 && (
