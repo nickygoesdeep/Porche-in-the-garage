@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { placeIn, STEP_ORDER, steps, type StepName } from '../../../../core/src/checkin.js'
+import { neighboursOf, placeIn, STEP_ORDER, steps, type StepName } from '../../../../core/src/checkin.js'
 import { settlement } from '../../../../core/src/promises.js'
 import type { PromiseIdea } from '../../../../core/src/suggestPromise.js'
 import type { Cents } from '../../../../core/src/types.js'
@@ -37,6 +37,7 @@ export function CheckinSteps({ dueDate, notice, matched, onMatched, onFinished }
   const { db, data, today } = useApp()
   const { ledger, promises, checkins } = data
   const open = promises.find((p) => p.result === 'open') ?? null
+  const before = open && neighboursOf(open, promises, checkins).before
   const place = useCheckinPlace(dueDate, checkins.find((c) => c.dueDate === dueDate))
   const save = useSave()
   const [draft, setDraft] = useState(noDraft)
@@ -52,14 +53,14 @@ export function CheckinSteps({ dueDate, notice, matched, onMatched, onFinished }
 
   const index = shown.indexOf(at)
   const isLast = index === shown.length - 1
-  const settled = needed.includes('review_promise') && open ? settlement(open, ledger, today, place.said) : null
+  const settled = needed.includes('review_promise') && open ? settlement(open, ledger, today, place.said, before) : null
 
   function finish(next: FinishCheckin['next']) {
     // Only the person knows how this one went, and they haven't said.
     if (needed.includes('review_promise') && !settled) return place.setStep('review_promise')
     const write = async (key: string) => {
       // What is recorded for good has to be true now, whatever was entered on another device since this was loaded.
-      const ended = settled && { promiseId: open!.id, ...(await confirmSettlement(db, open!, today, place.said, settled)) }
+      const ended = settled && { promiseId: open!.id, ...(await confirmSettlement(db, open!, today, place.said, settled, before)) }
       await finishCheckin(db, { dueDate, finishedOn: today, settled: ended, next, key })
       // Before the load that shows it is finished, so that this never looks like another device's.
       onFinished()
@@ -89,10 +90,10 @@ export function CheckinSteps({ dueDate, notice, matched, onMatched, onFinished }
       {at === 'cover' && <CoverStep nav={nav} />}
       {at === 'assign' && <AssignStep nav={nav} />}
       {at === 'review_promise' && open && (
-        <ReviewStep nav={nav} promise={open} settled={settled} said={place.said} onSaid={place.setAnswer} onPromise={promiseThis} />
+        <ReviewStep nav={nav} promise={open} settled={settled} before={before} said={place.said} onSaid={place.setAnswer} onPromise={promiseThis} />
       )}
       {at === 'make_promise' && (
-        <PromiseStep nav={nav} last={open} settled={settled} draft={draft} onDraft={setDraft} onFinish={finish} />
+        <PromiseStep nav={nav} last={open} before={before} settled={settled} draft={draft} onDraft={setDraft} onFinish={finish} />
       )}
     </>
   )

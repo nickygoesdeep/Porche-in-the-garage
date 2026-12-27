@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { Checkin } from '../../core/src/checkin.js'
 import { missingMoney, summary } from '../../core/src/ledger.js'
 import { openPromise, overview } from '../../core/src/overview.js'
 import type { Promise_ } from '../../core/src/promises.js'
@@ -45,6 +46,18 @@ describe('overview', () => {
     })
     expect(openPromise([promise({ result: 'kept' })], 0, [], TODAY)).toBeNull()
   })
+})
+
+it('leaves out of the open promise what the one before it already had', () => {
+  // Settled early on the 9th, with a purchase entered that morning and dated the 10th, still one of its own days.
+  const checkins: Checkin[] = [{ id: 'c', dueDate: '2026-01-11', startedAt: null, finishedAt: '2026-01-09T18:00:00Z', finishedOn: '2026-01-09', unassignedAtFinish: 0, step: null, said: null }]
+  const old = promise({ id: 'old', result: 'kept', actual: usd(30), decidedBy: 'app' })
+  const now = promise({ madeOn: '2026-01-09', madeAt: '2026-01-09T18:00:00Z' })
+  const spent = { ...l, txns: [jobTxn('checking', 'dining', usd(-30), { date: '2026-01-10', createdAt: '2026-01-09T12:00:00Z' })] }
+  const soFar = (promises: Promise_[]) => overview(spent, openPromise(promises, 0, checkins, TODAY), TODAY).promise!.progress.actual
+  expect(soFar([now, old])).toBe(0)
+  expect(soFar([now])).toBe(usd(30))
+  expect(soFar([now, { ...old, targetId: 'empty' }])).toBe(usd(30))
 })
 
 it('counts everything to check: rows, possible transfers and possible bills, and no row twice', () => {

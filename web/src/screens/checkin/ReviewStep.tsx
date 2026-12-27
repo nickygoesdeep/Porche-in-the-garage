@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
-import { howItWent, judgedPeriod, promiseTitle, type Promise_, type Settlement } from '../../../../core/src/promises.js'
+import { howItWent, judgedPeriod, promiseTitle, type Promise_, type Settled, type Settlement } from '../../../../core/src/promises.js'
 import { smallerPromise, type PromiseIdea } from '../../../../core/src/suggestPromise.js'
 import { useApp } from '../../lib/app.js'
 import { endWords } from '../../lib/promiseWords.js'
@@ -13,6 +13,8 @@ import { StepActions, type Nav } from './StepActions.js'
 interface Props {
   nav: Nav
   promise: Promise_
+  /** The one settled before it. */
+  before: Settled | null
   /** What finishing would record, or null while only the person can say. */
   settled: Settlement | null
   said: 'kept' | 'missed' | null
@@ -22,11 +24,11 @@ interface Props {
 }
 
 /** How last week's promise went. The person's word counts beside the app's number. */
-export function ReviewStep({ nav, promise, settled, said, onSaid, onPromise }: Props) {
+export function ReviewStep({ nav, promise, before, settled, said, onSaid, onPromise }: Props) {
   const { data, today } = useApp()
   const { ledger } = data
   const [isAsked, setAsked] = useState(false)
-  const went = howItWent(promise, ledger, today)
+  const went = howItWent(promise, ledger, today, { before })
   const { from, to } = judgedPeriod(promise, today)
   const isMissed = settled?.result === 'missed'
   const smaller = isMissed && went ? smallerPromise(promise, went.actual, ledger) : null

@@ -1,7 +1,7 @@
 import { needsCheck } from './activity.js'
 import { addDays, dayOfWeek, daysBetween } from './dates.js'
 import { ledgersByJob, overspentJobs, SPENDABLE_KINDS, summary } from './ledger.js'
-import { isReadyForReview, MIN_DAYS_APART, type Promise_ } from './promises.js'
+import { isReadyForReview, MIN_DAYS_APART, type Neighbours, type Promise_ } from './promises.js'
 import { isDueSoon, nextDue, shortfall } from './shortfall.js'
 import { suggest } from './suggest.js'
 import type { Cents, Job, Ledger } from './types.js'
@@ -63,6 +63,17 @@ export function reviewedIn(p: Promise_, checkins: Checkin[]): Checkin | null {
   if (p.result === 'open') return null
   const fits = checkins.filter((c) => c.finishedOn !== null && isReadyForReview(p, c.finishedOn))
   return fits.toSorted((a, b) => (a.finishedOn! < b.finishedOn! ? -1 : 1))[0] ?? null
+}
+
+/** The promises made just before and just after this one, the earlier with the check-in that settled it. */
+export function neighboursOf(p: Promise_, promises: Promise_[], checkins: Checkin[]): Neighbours {
+  const byAge = promises.toSorted((a, b) => Date.parse(a.madeAt) - Date.parse(b.madeAt))
+  const last = byAge.findLast((o) => Date.parse(o.madeAt) < Date.parse(p.madeAt))
+  const review = last && reviewedIn(last, checkins)
+  return {
+    before: last && review?.finishedOn && review.finishedAt ? { promise: last, review: { on: review.finishedOn, at: review.finishedAt } } : null,
+    next: byAge.find((o) => Date.parse(o.madeAt) > Date.parse(p.madeAt)) ?? null,
+  }
 }
 
 /** Whether the next check-in can be done before its day. Within a week, so that doing it again never skips weeks. */

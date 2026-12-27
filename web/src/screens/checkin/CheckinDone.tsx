@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { reviewDateOf, reviewedIn, type Checkin } from '../../../../core/src/checkin.js'
+import { neighboursOf, reviewDateOf, reviewedIn, type Checkin } from '../../../../core/src/checkin.js'
 import { formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
-import { judgedPeriod, promiseAfter, promiseProgress, promiseTitle, type Promise_ } from '../../../../core/src/promises.js'
+import { judgedPeriod, promiseProgress, promiseTitle, type Promise_ } from '../../../../core/src/promises.js'
 import { useApp } from '../../lib/app.js'
 import { promiseWords, settledWords } from '../../lib/promiseWords.js'
 import { longDay, useCheckinDue } from '../../lib/useCheckinDue.js'
@@ -32,7 +32,7 @@ export function CheckinDone({ checkin, isMine, notice, onNext }: Props) {
   const ended = promises.find((p) => reviewedIn(p, checkins)?.id === checkin.id)
   const open = promises.find((p) => p.result === 'open')
   const left = checkin.unassignedAtFinish ?? 0
-  const { line, more } = ended ? settledWords(ended, ledger, { on: checkin.finishedOn!, at: checkin.finishedAt! }, promiseAfter(ended, promises)) : {}
+  const { line, more } = ended ? settledWords(ended, ledger, { on: checkin.finishedOn!, at: checkin.finishedAt! }, neighboursOf(ended, promises, checkins)) : {}
   return (
     <>
       <CheckinTop notice={notice} />
@@ -93,7 +93,7 @@ export function CheckinDone({ checkin, isMine, notice, onNext }: Props) {
 /** The promise now running: a new one, or one carried over because it was too young to look at. */
 function ThisWeek({ promise, isNew }: { promise: Promise_; isNew: boolean }) {
   const { data, today } = useApp()
-  const { ledger, profile, checkins } = data
+  const { ledger, profile, promises, checkins } = data
   const review = reviewDateOf(promise, profile?.checkinDay ?? 0, checkins, today)
   return (
     <section className="card promise-end" aria-label="This week's promise">
@@ -104,7 +104,7 @@ function ThisWeek({ promise, isNew }: { promise: Promise_; isNew: boolean }) {
           Pay {formatCents(promise.payTold)} by {formatDay(judgedPeriod(promise, review).to, today)}, at your bank.
         </p>
       )}
-      {!isNew && <Words said={promiseWords(promise, promiseProgress(promise, ledger, review))} />}
+      {!isNew && <Words said={promiseWords(promise, promiseProgress(promise, ledger, review, false, neighboursOf(promise, promises, checkins).before))} />}
       <p className="hint">We'll look at how it went on {longDay(review, today)}.</p>
     </section>
   )

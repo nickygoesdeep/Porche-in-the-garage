@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { howItWent, promiseTitle, type Promise_, type Settlement } from '../../../../core/src/promises.js'
+import { howItWent, promiseTitle, type Promise_, type Settled, type Settlement } from '../../../../core/src/promises.js'
 import { ideasFor, promiseIdeas, promiseTargets, smallerPromise } from '../../../../core/src/suggestPromise.js'
 import { APP_NAME } from '../../../../core/src/config.js'
 import type { FinishCheckin } from '../../../../data/writes.js'
@@ -17,6 +17,8 @@ interface Props {
   nav: Nav
   /** The promise that ends with this check-in, and what will be recorded for it. */
   last: Promise_ | null
+  /** The one settled before that. */
+  before: Settled | null
   settled: Settlement | null
   draft: PromiseDraft
   onDraft: (draft: PromiseDraft) => void
@@ -31,11 +33,11 @@ const KINDS: { value: Promise_['kind']; label: string }[] = [
 ]
 
 /** One promise for the week, or none. Finishing records it together with how the last one ended. */
-export function PromiseStep({ nav, last, settled, draft, onDraft, onFinish }: Props) {
+export function PromiseStep({ nav, last, before, settled, draft, onDraft, onFinish }: Props) {
   const { data, today } = useApp()
   const { ledger } = data
   const [errors, setErrors] = useState<PromiseErrors>({})
-  const went = last && howItWent(last, ledger, today)
+  const went = last && howItWent(last, ledger, today, { before })
   const smaller = last && went && settled?.result === 'missed' ? smallerPromise(last, went.actual, ledger) : null
   const ideas = [
     ...(smaller ? [smaller] : []),

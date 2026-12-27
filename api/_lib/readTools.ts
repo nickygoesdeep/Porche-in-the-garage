@@ -2,10 +2,10 @@ import { z } from 'zod'
 import { compareNewest, filterRows, inNewestOrder, NO_FILTERS, NO_JOB, type Place } from '../../core/src/activityList.js'
 import { netWorthHistory } from '../../core/src/balances.js'
 import { cashFlow, pairsInFlow } from '../../core/src/cashflow.js'
-import { currentDue, isUnderway, reviewedIn, steps } from '../../core/src/checkin.js'
+import { currentDue, isUnderway, neighboursOf, reviewedIn, steps } from '../../core/src/checkin.js'
 import { summary, withFigures } from '../../core/src/ledger.js'
 import { accountsInOrder, jobsInOrder } from '../../core/src/listOrder.js'
-import { changedSince, promiseAfter } from '../../core/src/promises.js'
+import { changedSince } from '../../core/src/promises.js'
 import { toCheck, transfersToSuggest } from '../../core/src/review.js'
 import { suggest } from '../../core/src/suggest.js'
 import { promiseIdeas } from '../../core/src/suggestPromise.js'
@@ -159,7 +159,7 @@ const getPromises = readTool({
       open: o.promise && openPromiseView(o.promise, ledger),
       settled: settled.slice(0, MOST_SETTLED).map((p) => {
         const review = reviewedIn(p, checkins)
-        const now = review?.finishedOn && review.finishedAt ? changedSince(p, ledger, { on: review.finishedOn, at: review.finishedAt }, promiseAfter(p, promises)) : null
+        const now = review?.finishedOn && review.finishedAt ? changedSince(p, ledger, { on: review.finishedOn, at: review.finishedAt }, neighboursOf(p, promises, checkins)) : null
         return { ...promiseView(p, ledger), result: p.result, actual: moneyOrNull(p.actual), decided_by: p.decidedBy, number_now: moneyOrNull(now) }
       }),
       more_settled: settled.length > MOST_SETTLED,

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Checkin } from '../core/src/checkin.js'
-import { settlement, type Promise_, type Settlement } from '../core/src/promises.js'
+import { settlement, type Promise_, type Settled, type Settlement } from '../core/src/promises.js'
 import { loadLedger } from './loadLedger.js'
 import { call, WriteError } from './writes.js'
 
@@ -9,7 +9,7 @@ export const loadMark = (db: SupabaseClient): Promise<string> => call(db, 'ledge
 
 /**
  * Works out again how a promise ended, from the ledger as it is now, and refuses with `figures_changed` unless that is
- * `shown`, the result on screen. The mark is read first, so a change during or after the load makes finishing refuse.
+ * `shown`, the result on screen. `before` is the promise settled before it. The mark is read first, so a change during or after the load makes finishing refuse.
  */
 export async function confirmSettlement(
   db: SupabaseClient,
@@ -17,12 +17,13 @@ export async function confirmSettlement(
   today: string,
   said: Checkin['said'],
   shown: Settlement,
+  before: Settled | null,
 ): Promise<Settlement & { mark: string }> {
   let mark: string
   let now: Settlement | null
   try {
     mark = await loadMark(db)
-    now = settlement(p, await loadLedger(db), today, said)
+    now = settlement(p, await loadLedger(db), today, said, before)
   } catch (error) {
     // Nothing has been sent yet, so it is certain that nothing was saved.
     console.warn('could not check a result', error instanceof Error ? error.name : 'unknown')

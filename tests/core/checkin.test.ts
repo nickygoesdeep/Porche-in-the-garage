@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { canStartEarly, type Checkin, coveredBy, currentDue, placeIn, reviewDateOf, reviewedIn, steps } from '../../core/src/checkin.js'
+import { canStartEarly, type Checkin, coveredBy, currentDue, neighboursOf, placeIn, reviewDateOf, reviewedIn, steps } from '../../core/src/checkin.js'
 import { addDays } from '../../core/src/dates.js'
 import type { Promise_ } from '../../core/src/promises.js'
 import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withAssignments, withTxns } from './build.js'
@@ -267,5 +267,20 @@ describe('reviewedIn', () => {
     const checkins = [finished('2027-01-17'), finished('2027-01-03', '2027-01-09'), finished('2027-01-10'), finished('2027-01-24')]
     expect(reviewedIn(settled, checkins)?.finishedOn).toBe('2027-01-17')
     expect(reviewedIn({ ...settled, result: 'open' }, checkins)).toBeNull()
+  })
+})
+
+describe('neighboursOf', () => {
+  const one = (id: string, madeOn: string, over: Partial<Promise_> = {}): Promise_ => ({
+    id, kind: 'limit', targetId: 'dining', amount: 8000, text: '', madeOn, madeAt: `${madeOn}T18:00:00Z`, payTold: null, result: 'kept', actual: 0, decidedBy: 'app', ...over,
+  })
+  const done = (on: string): Checkin => ({ id: on, dueDate: on, startedAt: null, finishedAt: `${on}T18:00:00Z`, finishedOn: on, unassignedAtFinish: 0, step: null, said: null })
+  const all = [one('c', '2027-01-17', { result: 'open', actual: null }), one('a', '2027-01-03'), one('b', '2027-01-10')]
+  const checkins = ['2027-01-17', '2027-01-03', '2027-01-10'].map(done)
+
+  it('has the promise before with the check-in that settled it, and the one after', () => {
+    expect(neighboursOf(all[2]!, all, checkins)).toEqual({ before: { promise: all[1], review: { on: '2027-01-10', at: '2027-01-10T18:00:00Z' } }, next: all[0] })
+    expect(neighboursOf(all[1]!, all, checkins)).toEqual({ before: null, next: all[2] })
+    expect(neighboursOf(all[0]!, all, checkins)).toMatchObject({ before: { promise: { id: 'b' }, review: { on: '2027-01-17' } }, next: null })
   })
 })

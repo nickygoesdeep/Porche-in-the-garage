@@ -127,7 +127,7 @@ describe('pay_debt on a card', () => {
 
   it('leaves out a payment entered after an early review', () => {
     const paid = withTxns(start, ...pay(150, 150, '2026-01-09'))
-    expect(howItWent(p, paid, '2026-01-08', null, '2026-01-08T18:00:00Z')).toMatchObject({ actual: 0, result: 'missed' })
+    expect(howItWent(p, paid, '2026-01-08', {}, '2026-01-08T18:00:00Z')).toMatchObject({ actual: 0, result: 'missed' })
   })
 
   it('stays kept when more is charged afterwards', () => {
@@ -375,7 +375,7 @@ describe('save', () => {
 
   it('stops at the review', () => {
     const later = withAssignments(start, move(null, 'fund', 100, '2026-01-12'))
-    expect(howItWent(p, later, REVIEW, null, `${REVIEW}T18:00:00Z`)!.actual).toBe(0)
+    expect(howItWent(p, later, REVIEW, {}, `${REVIEW}T18:00:00Z`)!.actual).toBe(0)
     expect(result([move(null, 'fund', 100, '2026-01-20')], true, '2026-01-25').result).toBe('kept')
   })
 
@@ -446,18 +446,18 @@ describe('settlement', () => {
   const own = promise({ kind: 'own_words', targetId: null, amount: null, text: 'Call' })
 
   it('is the app’s answer, unless the person says they kept what the app counts as missed', () => {
-    expect(settlement(promise({}), under, REVIEW, null)).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
-    expect(settlement(promise({}), over, REVIEW, null)).toEqual({ result: 'missed', actual: usd(95), decidedBy: 'app' })
-    expect(settlement(promise({}), over, REVIEW, 'kept')).toEqual({ result: 'kept', actual: usd(95), decidedBy: 'user' })
+    expect(settlement(promise({}), under, REVIEW, null, null)).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
+    expect(settlement(promise({}), over, REVIEW, null, null)).toEqual({ result: 'missed', actual: usd(95), decidedBy: 'app' })
+    expect(settlement(promise({}), over, REVIEW, 'kept', null)).toEqual({ result: 'kept', actual: usd(95), decidedBy: 'user' })
     // A late change made it kept anyway, and the person's word can only help.
-    expect(settlement(promise({}), under, REVIEW, 'kept')).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
-    expect(settlement(promise({}), under, REVIEW, 'missed')).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
+    expect(settlement(promise({}), under, REVIEW, 'kept', null)).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
+    expect(settlement(promise({}), under, REVIEW, 'missed', null)).toEqual({ result: 'kept', actual: usd(79), decidedBy: 'app' })
   })
 
   it('waits for the person where only they know', () => {
-    expect(settlement(own, start, REVIEW, null)).toBeNull()
-    expect(settlement(own, start, REVIEW, 'kept')).toEqual({ result: 'kept', actual: null, decidedBy: 'user' })
-    expect(settlement(own, start, REVIEW, 'missed')).toEqual({ result: 'missed', actual: null, decidedBy: 'user' })
+    expect(settlement(own, start, REVIEW, null, null)).toBeNull()
+    expect(settlement(own, start, REVIEW, 'kept', null)).toEqual({ result: 'kept', actual: null, decidedBy: 'user' })
+    expect(settlement(own, start, REVIEW, 'missed', null)).toEqual({ result: 'missed', actual: null, decidedBy: 'user' })
   })
 })
 
@@ -477,9 +477,9 @@ describe('changedSince', () => {
   const later = `${REVIEW}T20:00:00Z`
   const spent = (dollars: number) => withTxns(start, jobTxn('checking', 'dining', usd(-dollars), at('2026-01-06')))
   it('gives the number a settled promise would have now, when that is different', () => {
-    expect(changedSince(settled, spent(79), review, null)).toBeNull()
-    expect(changedSince(settled, spent(95), review, null)).toBe(usd(95))
-    expect(changedSince(promise({}), spent(95), review, null)).toBeNull()
+    expect(changedSince(settled, spent(79), review, { before: null, next: null })).toBeNull()
+    expect(changedSince(settled, spent(95), review, { before: null, next: null })).toBe(usd(95))
+    expect(changedSince(promise({}), spent(95), review, { before: null, next: null })).toBeNull()
   })
 
   describe('for saving', () => {
@@ -487,7 +487,7 @@ describe('changedSince', () => {
     const made = { madeOn: REVIEW, madeAt: review.at, id: 'next' }
     const setAside = { ...assign(null, 'fund', usd(50)), ...at('2026-01-06') }
     const move = (from: string | null, to: string | null, dollars: number, createdAt = later, date = REVIEW) => ({ ...assign(from, to, usd(dollars)), date, createdAt })
-    const now = (moves: Assignment[], next: Promise_ | null = null) => changedSince(saving, withAssignments(start, setAside, ...moves), review, next)
+    const now = (moves: Assignment[], next: Promise_ | null = null) => changedSince(saving, withAssignments(start, setAside, ...moves), review, { before: null, next })
 
     it('says when money was moved back out that day, but not when more was set aside', () => {
       expect(now([])).toBeNull()
@@ -506,7 +506,7 @@ describe('changedSince', () => {
     })
 
     it('says when a move from that week is gone', () => {
-      expect(changedSince(saving, start, review, null)).toBe(0)
+      expect(changedSince(saving, start, review, { before: null, next: null })).toBe(0)
     })
   })
 
@@ -518,24 +518,24 @@ describe('changedSince', () => {
 
     it('counts a payment made after the check-in toward the new promise for it, and no other', () => {
       const l = paid(later)
-      expect(changedSince(last, l, review, next())).toBeNull()
+      expect(changedSince(last, l, review, { before: null, next: next() })).toBeNull()
       expect(promiseProgress(next(), l, '2026-01-18').actual).toBe(usd(150))
     })
 
     it('is a late entry for the old one when no new promise covers that account', () => {
-      for (const other of [null, next({ targetId: 'amex' }), promise({ madeOn: REVIEW, madeAt: review.at })]) expect(changedSince(last, paid(later), review, other)).toBe(usd(150))
+      for (const other of [null, next({ targetId: 'amex' }), promise({ madeOn: REVIEW, madeAt: review.at })]) expect(changedSince(last, paid(later), review, { before: null, next: other })).toBe(usd(150))
     })
 
     it('is still the old one’s when it was made before the check-in, or on an earlier day', () => {
       for (const l of [paid(`${REVIEW}T12:00:00Z`), paid(later, '2026-01-09')]) {
-        expect(changedSince(last, l, review, next())).toBe(usd(150))
+        expect(changedSince(last, l, review, { before: null, next: next() })).toBe(usd(150))
         expect(promiseProgress(next(), l, '2026-01-18').actual).toBe(0)
       }
     })
 
     it('counts every payment toward exactly one, even when the new promise came later that day', () => {
       const evening = next({ madeAt: `${REVIEW}T23:00:00Z` })
-      expect(changedSince(last, paid(later), review, evening)).toBe(usd(150))
+      expect(changedSince(last, paid(later), review, { before: null, next: evening })).toBe(usd(150))
       expect(promiseProgress(evening, paid(later), '2026-01-18').actual).toBe(0)
     })
   })

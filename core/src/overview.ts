@@ -1,22 +1,24 @@
-import { reviewDateOf, type Checkin, type Weekday } from './checkin.js'
+import { neighboursOf, reviewDateOf, type Checkin, type Weekday } from './checkin.js'
 import { missingMoney, overspentJobs, summary } from './ledger.js'
 import { jobsInOrder } from './listOrder.js'
-import { judgedPeriod, promiseProgress, type Promise_ } from './promises.js'
+import { judgedPeriod, promiseProgress, type Promise_, type Settled } from './promises.js'
 import { jobStanding, type Standing } from './standing.js'
 import type { Cents, Job, Ledger } from './types.js'
 
 /** How many of the bills due next are part of an overview. */
 const NEXT_BILLS = 3
 
-/** The promise not settled yet, with the day it will be looked at. */
+/** The promise not settled yet, with the day it will be looked at and the promise settled before it. */
 export interface OpenPromise {
   promise: Promise_
   reviewDate: string
+  before: Settled | null
 }
 
 export function openPromise(promises: Promise_[], checkinDay: Weekday, checkins: Checkin[], today: string): OpenPromise | null {
   const promise = promises.find((p) => p.result === 'open')
-  return promise ? { promise, reviewDate: reviewDateOf(promise, checkinDay, checkins, today) } : null
+  if (!promise) return null
+  return { promise, reviewDate: reviewDateOf(promise, checkinDay, checkins, today), before: neighboursOf(promise, promises, checkins).before }
 }
 
 export interface Overview extends ReturnType<typeof summary> {
@@ -43,7 +45,7 @@ export function overview(l: Ledger, open: OpenPromise | null, today: string): Ov
     nextBills,
     promise: open && {
       promise: open.promise,
-      progress: promiseProgress(open.promise, l, open.reviewDate),
+      progress: promiseProgress(open.promise, l, open.reviewDate, false, open.before),
       period: judgedPeriod(open.promise, open.reviewDate),
     },
   }
