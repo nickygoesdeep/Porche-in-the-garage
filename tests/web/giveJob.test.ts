@@ -37,6 +37,19 @@ describe('saying that jobs already chosen are right', () => {
     ])
   })
 
+  it('works out a refund again when an earlier charge takes over what it paid off', () => {
+    // An assistant added the refund with all of it off the old balance. Then a charge from before it was imported.
+    const back = txn('visa', usd(50), { id: 'back', confirmed: false, debtPortion: usd(50), date: '2026-01-04' })
+    const bought = jobTxn('visa', 'rent', usd(-50), { id: 'bought', confirmed: false, date: '2026-01-03' })
+    const later = jobTxn('visa', 'dining', usd(50), { id: 'later', confirmed: false, date: '2026-01-05' })
+    const { given } = confirmJobs(withTxns(l, back, bought, later), [back, bought, later])
+    expect(given.map((g) => [g.txn.id, g.debtPortion, g.splits])).toEqual([
+      ['bought', 0, [{ jobId: 'rent', amount: usd(-50) }]],
+      ['back', 0, [{ jobId: null, amount: usd(50) }]],
+      ['later', usd(50), [{ jobId: null, amount: usd(50) }]],
+    ])
+  })
+
   it('leaves a split as it is, unless part of it belongs to the old balance: that has to be opened', () => {
     const parts = [{ jobId: 'dining', amount: usd(-10) }, { jobId: 'rent', amount: usd(-5) }]
     const bought = txn('checking', usd(-15), { id: 'bought', confirmed: false, splits: parts })

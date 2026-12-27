@@ -21,7 +21,7 @@ function give(l: Ledger, rows: Txn[], jobOf: (t: Txn) => string | null, keepsPar
       continue
     }
     const splits = keepsParts(txn) ? txn.splits : toSplits([{ jobId: jobOf(txn), amount: Math.abs(amount) - debtPortion }], debtPortion, amount < 0 ? -1 : 1)
-    if (debtPortion > 0) after = withEdit(after, txn.id, { splits, debtPortion })
+    if (debtPortion !== txn.debtPortion) after = withEdit(after, txn.id, { splits, debtPortion })
     given.push({ txn, splits, debtPortion })
   }
   return { given, toOpen }

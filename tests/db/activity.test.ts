@@ -202,6 +202,13 @@ describe('an import', () => {
       async () => deleteTxn(me, (await ofBatch()).find((t) => t.transferId === null)!),
     ]
     let last = seen
+    const edit = async (patch: { description?: string; confirmed?: boolean }) => {
+      await updateTxn(me, last.find((t) => t.amount === -700)!.id, patch)
+      await fails(undoImport(me, batchId, last), 'figures_changed')
+      last = await ofBatch()
+    }
+    await edit({ description: 'Gift for Sam' })
+    await edit({ confirmed: true })
     for (const change of changes) {
       await change(last.find((t) => t.amount === -700)!)
       await fails(undoImport(me, batchId, last), 'figures_changed')

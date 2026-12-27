@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { cashFlow, type MonthFlow } from '../../../../core/src/cashflow.js'
+import { cashFlow, pairsInFlow, type MonthFlow } from '../../../../core/src/cashflow.js'
 import { formatCents } from '../../../../core/src/money.js'
 import type { Cents } from '../../../../core/src/types.js'
 import { useApp } from '../../lib/app.js'
@@ -19,7 +19,8 @@ const FIRST = 6
 export function CashFlow() {
   const { data, today } = useApp()
   const { ledger } = data
-  const { pairs } = useToCheck()
+  const toCheck = useToCheck()
+  const pairs = pairsInFlow(ledger, toCheck.pairs)
   const flows = useMemo(() => cashFlow(ledger), [ledger])
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
@@ -28,7 +29,7 @@ export function CashFlow() {
   const most = Math.max(...shown.flatMap((f) => [f.moneyIn, f.moneyOut]))
   const now = flows.find((f) => today.startsWith(f.month)) ?? { moneyIn: 0, moneyOut: 0 }
   const possible = count(pairs.length, 'possible transfer')
-  const pairsNow = pairs.filter((p) => [p.out, p.in].some((t) => t.date.slice(0, 7) === today.slice(0, 7))).length
+  const pairsNow = pairsInFlow(ledger, pairs, today.slice(0, 7)).length
   return (
     <section className="card cash-flow" aria-labelledby="cash-flow">
       <h2 id="cash-flow" className="wide-only">

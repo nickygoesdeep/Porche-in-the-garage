@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cashFlow } from '../../core/src/cashflow.js'
+import { cashFlow, pairsInFlow } from '../../core/src/cashflow.js'
 import { transfersToSuggest } from '../../core/src/review.js'
 import { account, jobTxn, ledger, transfer, txn, usd } from './build.js'
 
@@ -42,5 +42,16 @@ describe('cashFlow', () => {
     expect(flow(old, txn('checking', usd(-5), { date: '2026-01-04' })).map((m) => [m.month, m.moneyOut])).toEqual([
       ['2026-01', usd(5)], ['2025-12', 0], ['2025-11', usd(40)],
     ])
+  })
+
+  it('knows which possible transfers are in the totals: a pair of accounts only tracked is in none', () => {
+    const l = ledger({ accounts: [...accounts, account('fund', 'investment', usd(500)), account('savings', 'savings', 0)] })
+    const pair = (from: string, to: string, date: string) => ({ out: txn(from, usd(-70), { date }), in: txn(to, usd(70), { date }) })
+    const [everyday, half, tracked] = [pair('checking', 'savings', '2026-01-31'), pair('checking', 'loan', '2026-02-01'), pair('fund', 'loan', '2026-02-02')]
+    expect(pairsInFlow(l, [everyday, half, tracked])).toEqual([everyday, half])
+    expect(pairsInFlow(l, [everyday, half, tracked], '2026-02')).toEqual([half])
+    // Only the side that is counted says which month it is in.
+    const across = { out: txn('checking', usd(-70), { date: '2026-01-31' }), in: txn('loan', usd(70), { date: '2026-02-01' }) }
+    expect(pairsInFlow(l, [across], '2026-02')).toEqual([])
   })
 })

@@ -64,6 +64,12 @@ describe('readTransferFields', () => {
     expect((readTransferFields(all, now, TODAY, seen) as { value: object }).value).toMatchObject({ counted: false, inDebtPortion: 0, splits: [{ jobId: null, amount: usd(-350) }] })
   })
 
+  it('counts a transfer moved off the first day, even if it was said to be in the starting balance', () => {
+    const first = { inStart: true, date: '2026-01-01' }
+    expect(value(first)).toMatchObject({ counted: false })
+    expect(value({ ...first, date: '2026-01-05' })).toMatchObject({ counted: true })
+  })
+
   it('takes money for a loan from the job they choose, which starts as the loan’s own', () => {
     expect(value({ to: 'loan' })).toMatchObject({ description: 'Loan payment', splits: [{ jobId: 'loanDebt', amount: usd(-350) }] })
     expect(value({ to: 'loan', choice: 'dining' })).toMatchObject({ splits: [{ jobId: 'dining', amount: usd(-350) }] })

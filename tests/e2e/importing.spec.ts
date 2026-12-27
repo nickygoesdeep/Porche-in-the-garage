@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test'
 import { addDays, formatDay } from '../../core/src/dates.js'
 import { accountBalance } from '../../core/src/ledger.js'
+import { loadImports } from '../../data/imports.js'
 import { setRule } from '../../data/rules.js'
-import { updateTxn } from '../../data/writes.js'
+import { undoImport, updateTxn } from '../../data/writes.js'
 import { setRowCap } from '../db/harness.js'
 import { bankFile, chooseFile, longFile, openImport } from './bankFiles.js'
 import { faults } from './faults.js'
@@ -269,6 +270,21 @@ test.describe('when the connection fails', () => {
     isDown = false
     await button(page, 'Try again').first().click()
     await expect(page.getByRole('heading', { name: 'Imported 4 transactions' })).toBeVisible()
+  })
+
+  test('an import undone on another device is not called saved once this one has loaded that, online or not', async ({ page, backend, person, network }) => {
+    const w = await start(page, { backend, person })
+    await choose(page, 'Everyday', bankFile('one-bad-row'))
+    await button(page, 'Import 4 transactions').click()
+    await expect(page.getByRole('heading', { name: 'Imported 4 transactions' })).toBeVisible()
+    const [batch] = await loadImports(w.db)
+    await undoImport(w.db, batch!.id)
+    await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByText("That import isn't here any more")).toBeVisible()
+    await network.setOffline(true)
+    await expect(page.getByText("You're offline.")).toBeVisible()
+    await expect(page.getByText("That import isn't here any more")).toBeVisible()
+    await expect(page.getByText('Your import was saved')).toHaveCount(0)
   })
 
   test('an import that never arrived says so, keeps the preview, and can be sent again', async ({ page, backend, person, network }) => {

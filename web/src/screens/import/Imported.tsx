@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { needsCheck } from '../../../../core/src/activity.js'
 import { rowsOfImport } from '../../../../core/src/changes.js'
 import type { Account, Ledger } from '../../../../core/src/types.js'
@@ -23,7 +24,11 @@ export function Imported({ account, batchKey, before, onUndone }: Props) {
   const { ledger, imports } = data
   const panel = usePanel<'undo'>()
   const batch = imports.find((b) => b.key === batchKey)
-  if (!batch && stale) {
+  // This is first shown once the save is certain and loading has been tried again. Until a load works, the import may
+  // only be missing from what this device has; after one, it is gone.
+  const [hasLoaded, setLoaded] = useState(stale === null)
+  if (stale === null && !hasLoaded) setLoaded(true)
+  if (!batch && !hasLoaded) {
     return (
       <Panel title="Your import was saved">
         <p>What it did will show here once your money can be loaded again. There's no need to import the file again.</p>
