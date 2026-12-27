@@ -29,7 +29,8 @@ it('the privacy policy names what is kept without being typed in, and what outli
 it('choosing to let an AI make changes says what it can do, and not what only the person can', () => {
   const { hint } = ACCESS_OPTIONS.find((option) => option.value === 'edit')!
   expect(hint).toContain('which job a transaction is for')
-  expect(hint).toContain('Only you can mark a transaction as checked')
+  expect(hint).toContain('Only you can mark a transaction as checked or archive a job')
+  expect(hint).toContain('no tool for marking a bill paid')
   expect(hint).not.toContain('correct or check')
 })
 
