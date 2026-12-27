@@ -1,3 +1,4 @@
+import { APP_NAME } from '../../../core/src/config.js'
 import { BackLink } from './BackLink.js'
 import { Icon } from './Icon.js'
 import { Title } from './Title.js'
@@ -9,7 +10,9 @@ export const PartMissing = () => (
     <Title>This screen couldn't be opened</Title>
     <p role="alert" className="warning">
       <Icon name="warning" />
-      <span>It needs a connection the first time. Nothing has been changed or lost.</span>
+      <span>
+        There may be no connection, or {APP_NAME} may have been updated since you opened it. Check your connection, then try again to get the latest version.
+      </span>
     </p>
     <button className="button" onClick={() => window.location.reload()}>
       Try again

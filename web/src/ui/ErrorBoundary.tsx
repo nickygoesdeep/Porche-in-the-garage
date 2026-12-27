@@ -16,7 +16,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: 
         <h1 className="title">This screen stopped working</h1>
         <p role="alert" className="warning">
           <Icon name="warning" />
-          <span>Something went wrong showing this page. Your saved money hasn't changed.</span>
+          <span>Something went wrong showing this page. Reload to see where things stand.</span>
         </p>
         <button className="button" onClick={() => window.location.reload()}>
           Reload

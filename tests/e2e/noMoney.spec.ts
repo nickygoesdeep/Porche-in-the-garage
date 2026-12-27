@@ -45,7 +45,7 @@ for (const paying of ['paying it all now', 'over time']) {
 test('a screen that breaks says so and offers to reload', async ({ page }) => {
   await page.addInitScript(() => Reflect.deleteProperty(window, 'ResizeObserver'))
   await page.goto('/')
-  await expect(page.getByRole('alert')).toContainText('went wrong')
+  await expect(page.getByRole('alert')).toContainText('Something went wrong showing this page. Reload to see where things stand.')
   await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
 })
 

@@ -317,6 +317,8 @@ test.describe('when the connection fails', () => {
     await signIn(page)
     await openImport(page)
     await expect(heading(page, "This screen couldn't be opened")).toBeVisible()
+    await expect(page.getByRole('alert')).toContainText('There may be no connection, or')
+    await expect(page.getByRole('alert')).toContainText('may have been updated since you opened it')
     await context.unroute(/ImportFile.*\.js/)
     await button(page, 'Try again').click()
     await expect(heading(page, 'Import a bank file')).toBeVisible()
