@@ -8,8 +8,8 @@ Do the steps in this order. Until step 2 is done, **anyone with a Google account
 ## 1. Apply the database changes
 
 Migrations `0001` to `0011` in `supabase/migrations/`, in order, after review. `0010` makes the sign-up list, closed and empty. `0011` is
-what a connected AI's tools need, and how the app changes a job: apply it before the version of the app that uses it goes live, or
-changing a job and marking a bill paid will fail.
+what a connected AI's tools need, and how the app changes a job and keeps your place in a check-in: apply it before the version of the
+app that uses it goes live, or changing a job, marking a bill paid and keeping your place will fail.
 
 ## 2. Switch on the sign-up check
 

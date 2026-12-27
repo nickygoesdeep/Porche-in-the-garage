@@ -62,6 +62,25 @@ describe('where a check-in was left', () => {
     await fails(saveCheckinPlace(me, place(answer(null, 'kept'))), 'already_finished')
   })
 
+  it('takes an answer over one this device sent without hearing back, and only over those', async () => {
+    const after = (maybe: Checkin['said'][], said: Checkin['said'] = null) => ({ dueDate: TODAY, step: 'review_promise' as const, answer: { said, saw: null, maybe } })
+    await saveCheckinPlace(me, place(answer('kept')))
+    await fails(saveCheckinPlace(me, after([])), 'changed_since')
+    await fails(saveCheckinPlace(me, after(['missed'])), 'changed_since')
+    await saveCheckinPlace(me, after(['missed', 'kept']))
+    expect(await loadCheckins(me)).toMatchObject([{ said: null }])
+  })
+
+  it('puts neither the step nor the answer in the address, which ends up in logs', async () => {
+    const sent: string[] = []
+    const watched = db.client(w.me, async (request) => void sent.push(request.url))
+    await saveCheckinPlace(watched, place(answer('kept')))
+    await saveCheckinPlace(watched, place(answer('missed', 'kept')))
+    await fails(saveCheckinPlace(watched, place(answer('kept', null))), 'changed_since')
+    expect(sent.length).toBeGreaterThan(0)
+    expect(sent.join(' ')).not.toMatch(/kept|missed|review_promise|said/)
+  })
+
   it('is gone once it is finished, and can’t be set again', async () => {
     await saveCheckinPlace(me, place(answer('missed')))
     await finishCheckin(me, finish())
@@ -74,7 +93,8 @@ describe('where a check-in was left', () => {
     await fails(saveCheckinPlace(me, place(answer('maybe' as 'kept'))), 'invalid')
     await saveCheckinPlace(me, place())
     const ai = await db.connect(w.me, 'edit')
-    await expect(saveCheckinPlace(db.client(ai), place({ step: 'assign' }))).rejects.toBeInstanceOf(WriteError)
+    await fails(saveCheckinPlace(db.client(ai), place({ step: 'assign' })), 'not_allowed')
+    await fails(saveCheckinPlace(db.client(ai), { ...place(), dueDate: daysAgo(-7) }), 'not_allowed')
     const other = await db.person()
     await saveCheckinPlace(db.client(other), place({ step: 'confirm' }))
     expect(await loadCheckins(me)).toMatchObject([{ step: 'cover' }])

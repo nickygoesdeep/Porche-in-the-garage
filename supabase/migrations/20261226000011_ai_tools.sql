@@ -1,5 +1,6 @@
 -- What a connected AI's tools need: giving many rows their jobs without confirming them, keys that stay used, and
 -- changing a job without its name and amounts in the address. And no AI ever confirms a transaction.
+-- Also for the app itself: keeping the place in a check-in without the person's answer in the address.
 
 ------------------------------------------------------------------------------------------------------
 -- Giving rows their jobs, for the person to look over
@@ -148,3 +149,37 @@ end
 $$;
 revoke all on function public.update_job(uuid, jsonb, jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.update_job(uuid, jsonb, jsonb) to authenticated;
+
+------------------------------------------------------------------------------------------------------
+-- Keeping the place in a check-in
+------------------------------------------------------------------------------------------------------
+
+-- Keeps where the person is in a check-in that isn't finished, whether or not it was started before. Only for the
+-- person. `p_seen` is there only when an answer was given: every answer that this device knows may be the one kept now.
+-- Saying again what is there already is no conflict: the reply to an earlier try may have been lost. It is a function so
+-- that the answers don't go in the address of the request, as filters on the table would.
+create function public.keep_checkin_place(p_due_date date, p_step text, p_said text default null, p_seen jsonb default null)
+returns void
+language plpgsql volatile set search_path = '' as $$
+declare
+  kept public.checkins;
+begin
+  perform private.begin_write(true);
+  if (p_seen is null and p_said is not null) or jsonb_typeof(coalesce(p_seen, '[]')) <> 'array' then raise exception 'invalid'; end if;
+  select c.* into kept from public.checkins c where c.user_id = auth.uid() and c.due_date = p_due_date;
+  if not found then
+    insert into public.checkins (due_date, started_at, step, said) values (p_due_date, now(), p_step, p_said);
+  elsif kept.finished_on is not null then
+    raise exception 'already_finished';
+  elsif p_seen is null then
+    update public.checkins c set step = p_step where c.user_id = auth.uid() and c.id = kept.id;
+  elsif kept.said is not distinct from p_said or p_seen @> jsonb_build_array(kept.said) then
+    update public.checkins c set step = p_step, said = p_said where c.user_id = auth.uid() and c.id = kept.id;
+  else
+    raise exception 'changed_since';
+  end if;
+  perform private.settle();
+end
+$$;
+revoke all on function public.keep_checkin_place(date, text, text, jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.keep_checkin_place(date, text, text, jsonb) to authenticated;

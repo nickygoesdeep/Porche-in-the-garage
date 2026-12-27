@@ -185,6 +185,7 @@ test('"I did keep it" is kept beside the number, on any device, and can be taken
 })
 
 test.describe('keeping the place', () => {
+  const KEEP = '/rpc/keep_checkin_place'
   const overspent = async (where: Where, clock: Clock) => {
     const w = await promised(where, DINING_80)
     await clock.to('2027-01-06T18:00:00Z', w)
@@ -197,7 +198,7 @@ test.describe('keeping the place', () => {
     const w = await overspent({ backend, person }, clock)
     await toReview(page)
     await expect.poll(async () => (await kept(w))?.step).toBe('review_promise')
-    const release = network.hold('/checkins', 'PATCH')
+    const release = network.hold(KEEP)
     await button(page, 'I did keep it').click()
     await next(page)
     await reaches(page, TITLES.promise)
@@ -231,13 +232,13 @@ test.describe('keeping the place', () => {
     await expect.poll(async () => (await kept(w))?.step).not.toBe('cover')
   })
 
-  for (const [slow, method] of [['the save of it', 'PATCH'], ['the load after it', 'GET']] as const) {
+  for (const [slow, path, method] of [['the save of it', KEEP, 'POST'], ['the load after it', '/checkins', 'GET']] as const) {
     test(`is there on coming straight back, even while ${slow} is slow`, async ({ page, backend, person, clock, network }) => {
       const w = await overspent({ backend, person }, clock)
       await toReview(page)
       await expect.poll(async () => (await kept(w))?.step).toBe('review_promise')
       await page.waitForLoadState('networkidle')
-      const release = network.hold('/checkins', method)
+      const release = network.hold(path, method)
       await button(page, 'I did keep it').click()
       await next(page)
       await reaches(page, TITLES.promise)
@@ -254,7 +255,7 @@ test.describe('keeping the place', () => {
     const w = await overspent({ backend, person }, clock)
     await toReview(page)
     await expect.poll(async () => (await kept(w))?.step).toBe('review_promise')
-    network.fail('PATCH', '/checkins', 'refused', 2)
+    network.fail('POST', KEEP, 'refused', 2)
     const said = page.getByText("We couldn't keep your place in the check-in.")
     await next(page)
     await expect(said).toHaveCount(1)
@@ -306,7 +307,7 @@ test.describe('keeping the place', () => {
       const w = await overspent({ backend, person }, clock)
       await toReview(page)
       await loaded(page, { step: 'review_promise' })
-      network.fail('PATCH', '/checkins')
+      network.fail('POST', KEEP)
       await button(page, 'I did keep it').click()
       await expect(page.getByText("We couldn't keep your place in the check-in.")).toBeVisible()
       await expect(page.getByText('Kept, as you said')).toBeVisible()
@@ -328,7 +329,7 @@ test.describe('keeping the place', () => {
     const w = await overspent({ backend, person }, clock)
     await toReview(page)
     await loaded(page, { step: 'review_promise' })
-    network.fail('PATCH', '/checkins')
+    network.fail('POST', KEEP)
     await next(page)
     await expect(page.getByText("We couldn't keep your place in the check-in.")).toBeVisible()
     await page.getByRole('link', { name: 'Close the check-in' }).click()
@@ -342,8 +343,8 @@ test.describe('keeping the place', () => {
     const w = await overspent({ backend, person }, clock)
     await toReview(page)
     await loaded(page, { step: 'review_promise' })
-    network.fail('PATCH', '/checkins', 'lost')
-    const release = network.hold('/checkins', 'PATCH')
+    network.fail('POST', KEEP, 'lost')
+    const release = network.hold(KEEP)
     await button(page, 'I did keep it').click()
     await button(page, "Use the app's count instead").click()
     release('sent')
@@ -360,17 +361,15 @@ test.describe('keeping the place', () => {
     await loaded(page, { step: 'review_promise' })
     await page.waitForLoadState('networkidle')
     await elsewhere(w, { step: 'review_promise', answer: { said: 'missed', saw: null } })
-    // The save's own last look at the check-in, then the reload.
+    // The load after the save.
     const looks: string[] = []
     page.on('request', (r) => r.method() === 'GET' && r.url().includes('/checkins') && looks.push(r.url()))
-    const first = network.hold('/checkins', 'GET')
-    const second = network.hold('/checkins', 'GET')
+    const release = network.hold('/checkins', 'GET')
     await button(page, 'I did keep it').click()
-    first('sent')
-    await expect.poll(() => looks.length).toBe(2)
+    await expect.poll(() => looks.length).toBe(1)
     await expect(promiseEnd(page)).toContainText('Kept, as you said')
     await expect(page.getByText(CHANGED)).toHaveCount(0)
-    second('sent')
+    release('sent')
     await expect(page.getByText(CHANGED)).toBeVisible()
     await expect(promiseEnd(page)).toContainText('$15 over')
   })
@@ -379,7 +378,7 @@ test.describe('keeping the place', () => {
     const w = await overspent({ backend, person }, clock)
     await toReview(page)
     await loaded(page, { step: 'review_promise' })
-    network.fail('PATCH', '/checkins')
+    network.fail('POST', KEEP)
     await button(page, 'I did keep it').click()
     await expect(page.getByText("We couldn't keep your place in the check-in.")).toBeVisible()
     await next(page)
@@ -409,16 +408,16 @@ test.describe('keeping the place', () => {
     const w = await overspent({ backend, person }, clock)
     await toReview(page)
     await loaded(page, { step: 'review_promise' })
-    let patches = 0
-    page.on('requestfinished', (r) => r.method() === 'PATCH' && r.url().includes('/checkins') && patches++)
-    const release = network.hold('/checkins', 'PATCH')
+    let saves = 0
+    page.on('requestfinished', (r) => r.method() === 'POST' && r.url().endsWith(KEEP) && saves++)
+    const release = network.hold(KEEP)
     await button(page, 'I did keep it').click()
     await button(page, "Use the app's count instead").click()
     await button(page, 'I did keep it').click()
     await button(page, "Use the app's count instead").click()
     release('sent')
     // The first answer is saved before the last, so only the last being loaded shows both were.
-    await expect.poll(() => patches).toBe(2)
+    await expect.poll(() => saves).toBe(2)
     await loaded(page, { said: null })
     await expect(promiseEnd(page)).toContainText('$15 over')
     expect((await kept(w))?.said).toBeNull()
