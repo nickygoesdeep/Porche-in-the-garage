@@ -339,7 +339,7 @@ describe('functions', () => {
     )
     expect(found).toEqual(
       FUNCTIONS.map((proname) => ({
-        proname, prosecdef: false, config: proname === 'undo_agent_action' ? FIXED_FORMATS : 'search_path=""', anon: false, service: false,
+        proname, prosecdef: false, config: ['ledger_mark', 'undo_agent_action'].includes(proname) ? FIXED_FORMATS : 'search_path=""', anon: false, service: false,
       })),
     )
   })

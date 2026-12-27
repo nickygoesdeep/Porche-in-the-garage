@@ -76,10 +76,13 @@ $$;
 -- else, so it says nothing about whose it is, and no one can set it.
 alter table public.profiles add column calendar_id uuid not null default gen_random_uuid();
 
--- What the person's ledger is like at this moment, in one word: a different one after any change to it. A screen that
+-- What the person's ledger is like at this moment, in one word: a different one after any change to it, and the same
+-- whatever formats a session writes dates and numbers in, which is why they are fixed. A screen that
 -- reads this first, then the ledger, can say later which ledger its figures came from.
 create function public.ledger_mark() returns text
-language plpgsql stable set search_path = '' as $$
+language plpgsql stable set search_path = ''
+set timezone = 'UTC' set datestyle = 'ISO, MDY' set intervalstyle = 'postgres' set extra_float_digits = 1 set bytea_output = 'hex'
+as $$
 declare
   t text;
   rows_mark text;

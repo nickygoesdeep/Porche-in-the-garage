@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { beforeEach, beforeAll, describe, expect, it } from 'vitest'
+import type { Checkin } from '../../core/src/checkin.js'
 import { loadCheckins } from '../../data/profile.js'
 import { loadPromises } from '../../data/promises.js'
 import { loadMark, saveCheckinPlace } from '../../data/checkins.js'
@@ -26,7 +27,8 @@ const fails = (call: Promise<unknown>, code: WriteErrorCode) =>
 const finish = (over: Partial<FinishCheckin> = {}): FinishCheckin => ({
   dueDate: TODAY, finishedOn: TODAY, settled: null, next: null, key: randomUUID(), ...over,
 })
-const place = (over: object = {}) => ({ dueDate: TODAY, step: 'cover' as const, said: null, ...over })
+const place = (over: object = {}) => ({ dueDate: TODAY, step: 'cover' as const, ...over })
+const answer = (said: Checkin['said'], saw: Checkin['said'] = null) => ({ step: 'review_promise' as const, answer: { said, saw } })
 
 describe('where a check-in was left', () => {
   it('is kept once for each check-in, whichever device says so, with when it was started', async () => {
@@ -34,20 +36,34 @@ describe('where a check-in was left', () => {
     const [first] = await loadCheckins(me)
     expect(first).toMatchObject({ dueDate: TODAY, step: 'cover', said: null, finishedOn: null })
     expect(Date.parse(first!.startedAt!)).toBeGreaterThan(Date.now() - 60_000)
-    await saveCheckinPlace(db.client(w.me), place({ step: 'review_promise', said: 'kept' }))
+    await saveCheckinPlace(db.client(w.me), place(answer('kept')))
     expect(await loadCheckins(me)).toEqual([{ ...first, step: 'review_promise', said: 'kept' }])
   })
 
   it('leaves alone an answer it wasn’t told, and takes one back when told so', async () => {
-    await saveCheckinPlace(me, place({ step: 'review_promise', said: 'kept' }))
+    await saveCheckinPlace(me, place(answer('kept')))
     await saveCheckinPlace(me, { dueDate: TODAY, step: 'make_promise' })
     expect(await loadCheckins(me)).toMatchObject([{ step: 'make_promise', said: 'kept' }])
-    await saveCheckinPlace(me, place({ step: 'review_promise', said: null }))
+    await saveCheckinPlace(me, place(answer(null, 'kept')))
     expect(await loadCheckins(me)).toMatchObject([{ said: null }])
   })
 
+  it('takes an answer only while the one kept is still the one that device saw', async () => {
+    await saveCheckinPlace(me, place(answer('kept')))
+    await saveCheckinPlace(me, place(answer(null, 'kept')))
+    // Another device still shows the first answer, then one that never was.
+    for (const late of [answer('missed', 'kept'), answer('kept', 'missed')]) await fails(saveCheckinPlace(me, { ...place(late), step: 'make_promise' }), 'changed_since')
+    expect(await loadCheckins(me)).toMatchObject([{ step: 'review_promise', said: null }])
+    // Saying again what is already kept is no conflict: the reply to the first may have been lost.
+    await saveCheckinPlace(me, place(answer('kept')))
+    await saveCheckinPlace(me, { ...place(answer('kept')), step: 'make_promise' })
+    expect(await loadCheckins(me)).toMatchObject([{ step: 'make_promise', said: 'kept' }])
+    await finishCheckin(me, finish())
+    await fails(saveCheckinPlace(me, place(answer(null, 'kept'))), 'already_finished')
+  })
+
   it('is gone once it is finished, and can’t be set again', async () => {
-    await saveCheckinPlace(me, place({ said: 'missed' }))
+    await saveCheckinPlace(me, place(answer('missed')))
     await finishCheckin(me, finish())
     expect(await loadCheckins(me)).toMatchObject([{ step: null, said: null, finishedOn: TODAY }])
     await fails(saveCheckinPlace(me, place()), 'already_finished')
@@ -55,7 +71,7 @@ describe('where a check-in was left', () => {
 
   it('is only one of the steps and answers there are, and never an AI’s to change', async () => {
     await fails(saveCheckinPlace(me, place({ step: 'dance' })), 'invalid')
-    await fails(saveCheckinPlace(me, place({ said: 'maybe' })), 'invalid')
+    await fails(saveCheckinPlace(me, place(answer('maybe' as 'kept'))), 'invalid')
     await saveCheckinPlace(me, place())
     const ai = await db.connect(w.me, 'edit')
     await expect(saveCheckinPlace(db.client(ai), place({ step: 'assign' }))).rejects.toBeInstanceOf(WriteError)
@@ -125,6 +141,19 @@ describe('finishing a check-in', () => {
     // The same key again is the first answer, whatever has changed since.
     await mine((sql) => addTxn(sql, w.checking, -100))
     expect(await finishCheckin(me, { ...settled(await loadMark(me)), key: 'one' })).toEqual(done)
+  })
+
+  it('has one mark for one ledger, whatever formats a session uses', async () => {
+    const settings = [{}, { TimeZone: 'Asia/Tokyo' }, { TimeZone: 'America/Chicago' }, { DateStyle: 'German' }, { extra_float_digits: '-5' }]
+    const marks = await Promise.all(
+      settings.map((s) =>
+        mine(async (sql) => {
+          for (const [name, value] of Object.entries(s)) await sql('select set_config($1, $2, true)', [name, value])
+          return (await sql('select ledger_mark() as mark'))[0]!.mark
+        }),
+      ),
+    )
+    expect(new Set(marks).size).toBe(1)
   })
 
   it('promises to pay only what the screen said, whatever was charged since', async () => {

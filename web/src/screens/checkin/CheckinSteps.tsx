@@ -49,15 +49,14 @@ export function CheckinSteps({ dueDate, notice, onFinished }: { dueDate: string;
   function finish(next: FinishCheckin['next']) {
     // Only the person knows how this one went, and they haven't said.
     if (needed.includes('review_promise') && !settled) return place.setStep('review_promise')
-    void save
-      .run(async (key) => {
-        // What is recorded for good has to be true now, whatever was entered on another device since this was loaded.
-        const ended = settled && { promiseId: open!.id, ...(await confirmSettlement(db, open!, today, place.said, settled)) }
-        await finishCheckin(db, { dueDate, finishedOn: today, settled: ended, next, key })
-        // Before the load that shows it is finished, so that this never looks like another device's.
-        onFinished()
-      })
-      .then((saved) => saved && onFinished())
+    const write = async (key: string) => {
+      // What is recorded for good has to be true now, whatever was entered on another device since this was loaded.
+      const ended = settled && { promiseId: open!.id, ...(await confirmSettlement(db, open!, today, place.said, settled)) }
+      await finishCheckin(db, { dueDate, finishedOn: today, settled: ended, next, key })
+      // Before the load that shows it is finished, so that this never looks like another device's.
+      onFinished()
+    }
+    void save.run(settled ? { recheck: write } : write).then((saved) => saved && onFinished())
   }
 
   const nav: Nav = {

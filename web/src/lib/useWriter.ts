@@ -8,9 +8,12 @@ import { forgetUnsettled, keepUnsettled, readUnsettled } from './unsettled.js'
 /**
  * One request that changes something. Most add something, and carry the key they are given so that the
  * database can say what became of them. `set` is for one that sets a value or removes something, where
- * doing it twice is the same as once; it has no key to ask about.
+ * doing it twice is the same as once; it has no key to ask about. `recheck` is for one that looks at the figures again
+ * itself before it sends, and refuses if they are no longer the ones on screen: if they changed after that look, it is
+ * made once more, as a new save with a key of its own.
  */
-export type Step = ((key: string) => Promise<unknown>) | { set: () => Promise<unknown> }
+type Keyed = (key: string) => Promise<unknown>
+export type Step = Keyed | { set: () => Promise<unknown> } | { recheck: Keyed }
 
 export interface Writer {
   /** A save is running, or one is waiting to be settled. Nothing else can be saved meanwhile. */
@@ -91,7 +94,7 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
   /** Sends one request and makes certain what became of it. The answer is whether that took a wait. */
   const send = useCallback(
     async (step: Step, onWait: () => void): Promise<boolean> => {
-      if (typeof step === 'object') {
+      if ('set' in step) {
         try {
           await step.set()
         } catch (error) {
@@ -100,6 +103,15 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
           throw new WriteError('unconfirmed')
         }
         return false
+      }
+      if ('recheck' in step) {
+        try {
+          return await send(step.recheck, onWait)
+        } catch (error) {
+          // A definite refusal: nothing was saved under that key, and nothing can be.
+          if (codeOf(error) !== 'figures_changed') throw error
+          return send(step.recheck, onWait)
+        }
       }
       const key = crypto.randomUUID()
       keepUnsettled(userId, key)

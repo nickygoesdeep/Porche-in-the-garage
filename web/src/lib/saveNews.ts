@@ -30,6 +30,13 @@ export const placeNews = (): SaveNews => ({
   text: "We couldn't keep your place in the check-in. You can carry on, but another device may start from an earlier step.",
 })
 
+/** An answer about the last promise gave way to one from another device, which is the one now shown. */
+export const answerNews = (): SaveNews => ({
+  id: 'answer',
+  isGood: false,
+  text: 'Your answer about the promise was changed on another device, so this one was not kept. What you see now is the other one.',
+})
+
 /** What became of the saves that were in progress when the app was last closed. */
 export function reopenedNews(outcomes: Outcome[]): SaveNews {
   if (outcomes.length === 1) return outcomes[0] === 'saved' ? savedNews() : failedNews(new WriteError('cancelled'))

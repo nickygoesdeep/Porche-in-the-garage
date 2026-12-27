@@ -63,7 +63,8 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   const timezone = (state.kind === 'ready' && state.data.profile?.timezone) || deviceTimezone
   const today = useToday(timezone, refresh)
   const writer = useWriter(db, userId, refresh)
-  const place = usePlaceKeeper(db, state.kind === 'ready' && state.stale === null && !writer.saving, refresh, writer)
+  const loaded = state.kind === 'ready' ? state.data.checkins : null
+  const place = usePlaceKeeper(db, loaded, state.kind === 'ready' && state.stale === null && !writer.saving, refresh, writer)
   const route = useRoute()
   useTitleFocus(route)
   const jobId = jobIdIn(route)

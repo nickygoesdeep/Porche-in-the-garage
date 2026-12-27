@@ -32,22 +32,38 @@ export async function confirmSettlement(
   return { ...now, mark }
 }
 
-/** `said` is given only by the device it was answered on. Without it, an answer already kept stays. */
-export type Place = Pick<Checkin, 'dueDate' | 'step'> & Partial<Pick<Checkin, 'said'>>
+/**
+ * Where a check-in was left. `answer` is there only when one was given: `saw` is the answer kept before it, as this
+ * device last knew.
+ */
+export interface Place extends Pick<Checkin, 'dueDate' | 'step'> {
+  answer?: { said: Checkin['said']; saw: Checkin['said'] }
+}
 
-/** Keeps where the person is in a check-in that isn't finished, whether or not it was started before. */
-export async function saveCheckinPlace(db: SupabaseClient, p: Place): Promise<void> {
-  const place = { step: p.step, ...(p.said !== undefined && { said: p.said }) }
-  const change = () => db.from('checkins').update(place).eq('due_date', p.dueDate).select('id')
-  const changed = await change()
-  if (changed.error) throw toWriteError(changed.error)
-  if (changed.data.length > 0) return
-  const started = { due_date: p.dueDate, started_at: new Date().toISOString(), ...place }
-  const added = await db.from('checkins').insert(started).select('id')
-  if (!added.error) return
-  const refused = toWriteError(added.error)
-  // Another device, or an earlier try whose reply was lost, added it in between.
+/**
+ * Keeps where the person is in a check-in that isn't finished, whether or not it was started before. An answer never
+ * replaces one that this device hasn't seen: then nothing is kept, and it is refused with `changed_since`.
+ */
+export async function saveCheckinPlace(db: SupabaseClient, { dueDate, step, answer }: Place): Promise<void> {
+  const place = { step, ...(answer && { said: answer.said }) }
+  const change = async (): Promise<boolean> => {
+    // Saying again what is there already is no conflict: the reply to an earlier try may have been lost.
+    for (const there of answer ? new Set([answer.saw, answer.said]) : [undefined]) {
+      const row = db.from('checkins').update(place).eq('due_date', dueDate)
+      const { data, error } = await (there === undefined ? row : there === null ? row.is('said', null) : row.eq('said', there)).select('id')
+      if (error) throw toWriteError(error)
+      if (data.length > 0) return true
+    }
+    return false
+  }
+  if (await change()) return
+  const { error } = await db.from('checkins').insert({ due_date: dueDate, started_at: new Date().toISOString(), ...place }).select('id')
+  if (!error) return
+  const refused = toWriteError(error)
+  // It was there all along with another answer, or another device or an earlier try added it in between.
   if (refused.code !== 'duplicate') throw refused
-  const again = await change()
-  if (again.error) throw toWriteError(again.error)
+  if (await change()) return
+  const now = await db.from('checkins').select('finished_on').eq('due_date', dueDate)
+  if (now.error) throw toWriteError(now.error)
+  throw new WriteError(now.data[0]?.finished_on ? 'already_finished' : 'changed_since')
 }

@@ -6,26 +6,21 @@ type Said = Checkin['said']
 
 /**
  * Where the person is in a check-in, and what they said about their promise. It starts from what was kept, moves at
- * once, and is kept as they go, so that any device can carry on from there.
+ * once, and is kept as they go, so that any device can carry on from there. An answer is shown from here only until it
+ * is loaded. From then on what was loaded is shown, so one given later on another device takes its place.
  */
 export function useCheckinPlace(dueDate: string, kept: Checkin | undefined) {
-  const { place } = useApp()
-  // Coming straight back, what was loaded may not have caught up with where they left it.
-  const [left] = useState(() => place.left(dueDate))
-  const [step, setStep] = useState<StepName | null>(left?.step ?? kept?.step ?? null)
-  // Until they answer here, an answer given on another device stands, and is never sent from this one.
-  const [answer, setAnswer] = useState<Said | undefined>(left?.said)
+  const { keep, left } = useApp().place
+  const mine = left?.dueDate === dueDate ? left : null
+  const [step, setStep] = useState<StepName | null>(mine?.step ?? kept?.step ?? null)
 
   return {
     step,
     setStep: (to: StepName) => {
       setStep(to)
-      place.keep({ dueDate, step: to, ...(answer !== undefined && { said: answer }) })
+      keep({ dueDate, step: to })
     },
-    said: answer === undefined ? (kept?.said ?? null) : answer,
-    setAnswer: (said: Said) => {
-      setAnswer(said)
-      place.keep({ dueDate, step, said })
-    },
+    said: mine?.answer ? mine.answer.said : (kept?.said ?? null),
+    setAnswer: (said: Said) => keep({ dueDate, step, said }),
   }
 }
