@@ -1,0 +1,83 @@
+import { balanceTransferPortion, splitCardCredit } from './cards.js'
+import { accountBalance, carriedDebt, isTracked } from './ledger.js'
+import type { Cents, Ledger, Split } from './types.js'
+
+export interface PlannedTransfer {
+  fromAccountId: string
+  toAccountId: string
+  /** Positive. */
+  amount: Cents
+  date: string
+}
+
+interface Options {
+  /** The part that comes off a card's old balance, if the person says it themselves. */
+  debtPart?: Cents
+  /** Rows to leave out, because this replaces them or joins them. */
+  without?: string[]
+  /** On an account's first day, whether it counts rather than being in the starting balance already. */
+  countsOnStart?: boolean
+}
+
+/**
+ * How a transfer has to be recorded. `spending` is the part that leaves the person's everyday money and so
+ * can come out of jobs: any of them, only the debt job of one card, or none.
+ */
+export interface TransferPlan {
+  outDebtPortion: Cents
+  inDebtPortion: Cents
+  spending: Cents
+  jobs: 'none' | 'any' | { debtOf: string }
+}
+
+const counts = (l: Ledger, accountId: string, date: string, countsOnStart = false): boolean => {
+  const { startDate } = l.accounts.find((a) => a.id === accountId)!
+  return date > startDate || (countsOnStart && date === startDate)
+}
+
+/** What a card owed at the end of that day. */
+function cardOn(l: Ledger, cardId: string, date: string, without: string[] = []): { owed: Cents; carried: Cents } {
+  const then = { ...l, txns: l.txns.filter((t) => t.date <= date && !without.includes(t.id)) }
+  return { owed: 0 - accountBalance(then, cardId), carried: carriedDebt(then, cardId) }
+}
+
+/** The part of a payment or refund on a card that comes off its old balance. New charges are paid first. Zero elsewhere. */
+export function cardCreditPart(
+  l: Ledger,
+  { accountId, amount, date }: { accountId: string; amount: Cents; date: string },
+  { without, countsOnStart }: Omit<Options, 'debtPart'> = {},
+): Cents {
+  const isCard = l.accounts.some((a) => a.id === accountId && a.kind === 'card')
+  if (!isCard || amount <= 0 || !counts(l, accountId, date, countsOnStart)) return 0
+  const { owed, carried } = cardOn(l, accountId, date, without)
+  return splitCardCredit(amount, owed, carried).debtPart
+}
+
+export function planTransfer(l: Ledger, t: PlannedTransfer, options: Options = {}): TransferPlan {
+  const { fromAccountId, toAccountId, amount, date } = t
+  const kindOf = (id: string) => l.accounts.find((a) => a.id === id)!.kind
+  const [from, to] = [kindOf(fromAccountId), kindOf(toAccountId)]
+  const nothing: TransferPlan = { outDebtPortion: 0, inDebtPortion: 0, spending: 0, jobs: 'none' }
+
+  if (isTracked(to)) return isTracked(from) ? nothing : { ...nothing, spending: amount, jobs: 'any' }
+  if (to !== 'card' || !counts(l, toAccountId, date, options.countsOnStart)) return nothing
+  if (from === 'card') {
+    const moved = options.debtPart ?? balanceTransferPortion(amount, cardOn(l, toAccountId, date, options.without).carried)
+    return moved === 0 ? nothing : { ...nothing, outDebtPortion: -moved, inDebtPortion: moved }
+  }
+  const debtPart = options.debtPart ?? cardCreditPart(l, { accountId: toAccountId, amount, date }, options)
+  if (debtPart === 0 || isTracked(from)) return { ...nothing, inDebtPortion: debtPart }
+  return { ...nothing, inDebtPortion: debtPart, spending: debtPart, jobs: { debtOf: toAccountId } }
+}
+
+/** The job that pays off this card or loan, if there is one. */
+export const debtJobOf = (l: Ledger, accountId: string): string | null =>
+  l.jobs.find((j) => j.kind === 'debt' && j.accountId === accountId && !j.archived)?.id ?? null
+
+/** The jobs of the money-out row. `jobId` is the person's choice, where the plan lets them choose any. */
+export function transferSplits(l: Ledger, { spending, jobs }: TransferPlan, amount: Cents, jobId: string | null): Split[] {
+  const from = jobs === 'none' ? null : jobs === 'any' ? jobId : debtJobOf(l, jobs.debtOf)
+  if (from === null) return [{ jobId: null, amount: -amount }]
+  const rest = amount - spending
+  return [{ jobId: from, amount: -spending }, ...(rest > 0 ? [{ jobId: null, amount: -rest }] : [])]
+}

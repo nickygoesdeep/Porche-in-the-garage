@@ -41,7 +41,7 @@ export function findRepeats(
   const merchants = new Map<string, Txn[]>()
   for (const charge of charges) {
     const name = charge.merchant.trim().toLowerCase()
-    merchants.set(name, [...(merchants.get(name) ?? []), charge])
+    merchants.set(name, merchants.get(name) ?? []).get(name)!.push(charge)
   }
   return [...merchants]
     .toSorted(([a], [b]) => (a < b ? -1 : 1))

@@ -10,7 +10,7 @@ import { addJob as saveJob } from '../../data/jobs.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { settleWrite } from '../../data/settle.js'
 import {
-  addTxns, assignMoney, correctBalance, finishCheckin, saveTransfer, undoAgentAction, WriteError, type WriteErrorCode,
+  addTxns, assignMoney, correctBalance, finishCheckin, importTxns, saveTransfer, undoAgentAction, WriteError, type WriteErrorCode,
 } from '../../data/writes.js'
 import { addAccount, addTxn, DAY, insert, refused, seed, START, TODAY, type World } from './fixtures.js'
 import { createDb, type Caller, type Row, type Sql, type TestDb } from './harness.js'
@@ -40,6 +40,7 @@ const VIA_FUNCTIONS: [string, (key: string) => Promise<unknown>][] = [
   ['transactions', (key) => addTxns(me, [txnRow(), txnRow()], key)],
   ['a transfer', (key) => saveTransfer(me, { fromAccountId: w.checking, toAccountId: w.savings, amount: 5, date: DAY, description: 'x', key })],
   ['a correction', (key) => correctBalance(me, { accountId: w.checking, balance: 5, date: DAY, key })],
+  ['an import', (key) => importTxns(me, w.checking, [], { date: 'a', description: 'b', amount: 'c', dateFormat: 'MDY', flipSign: false }, key)],
   ['a check-in', (key) => finishCheckin(me, { dueDate: TODAY, finishedOn: TODAY, settled: null, next: null, key })],
 ]
 /** The same tables written to directly, as any signed-in caller can. */
@@ -49,6 +50,7 @@ const DIRECT: [table: string, row: () => Row, suffix: string][] = [
   ['assignments', () => ({ to_job_id: w.rent, amount: 5, date: DAY }), ''],
   ['transactions', () => ({ account_id: w.checking, date: DAY, amount: 0 }), '#1'],
   ['transactions', () => ({ account_id: w.checking, date: DAY, amount: 0 }), '#12'],
+  ['import_batches', () => ({ account_id: w.checking }), ''],
   ['promises', () => ({ kind: 'own_words', text: 'x', made_on: TODAY }), ''],
   ['checkins', () => ({ due_date: TODAY }), ''],
 ]

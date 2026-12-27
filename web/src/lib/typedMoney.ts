@@ -1,4 +1,4 @@
-import { parseAmount } from '../../../core/src/csv.js'
+import { parseAmount } from '../../../core/src/amounts.js'
 import { formatCents } from '../../../core/src/money.js'
 import type { Cents } from '../../../core/src/types.js'
 

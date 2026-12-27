@@ -209,7 +209,7 @@ describe('importTxns', () => {
     await mine((sql) => sql('update jobs set archived = true where id = $1', [w.rent]))
     const first = file(COFFEE, COFFEE, '01/06/2026,OLD GYM,-30.00', '12/20/2025,PAYROLL,900.00')
     expect(first).toHaveLength(4)
-    expect(await importTxns(me, w.checking, first, map)).toMatchObject({ added: 4 })
+    expect(await importTxns(me, w.checking, first, map, randomUUID())).toMatchObject({ added: 4 })
     const l = await load()
     const jobOf = (merchant: string) => l.txns.filter((t) => t.merchant === merchant).map((t) => t.splits)
     expect(jobOf('Corner Cafe')).toEqual([[{ jobId: w.dining, amount: -450 }], [{ jobId: w.dining, amount: -450 }]])
@@ -217,8 +217,8 @@ describe('importTxns', () => {
     expect(l.txns.every((t) => !t.confirmed)).toBe(true)
     expect(l.txns.find((t) => t.amount === 90_000)!.counted).toBe(false)
 
-    expect(await importTxns(me, w.checking, first, map)).toMatchObject({ added: 0 })
-    expect(await importTxns(me, w.checking, file(COFFEE, COFFEE, COFFEE), map)).toMatchObject({ added: 1 })
+    expect(await importTxns(me, w.checking, first, map, randomUUID())).toMatchObject({ added: 0 })
+    expect(await importTxns(me, w.checking, file(COFFEE, COFFEE, COFFEE), map, randomUUID())).toMatchObject({ added: 1 })
     const saved = await mine((sql) => sql('select csv_map from accounts where id = $1', [w.checking]))
     expect(saved[0]!.csv_map).toEqual(map)
   })
@@ -226,23 +226,23 @@ describe('importTxns', () => {
   it('takes a row of zero from a merchant with a rule', async () => {
     await mine((sql) => insert(sql, 'merchant_rules', { merchant: 'Corner Cafe', job_id: w.dining }))
     const zero = { ...file(COFFEE)[0]!, amount: 0 }
-    expect(await importTxns(me, w.checking, [zero], map)).toMatchObject({ added: 1 })
+    expect(await importTxns(me, w.checking, [zero], map, randomUUID())).toMatchObject({ added: 1 })
   })
 
   it('adds nothing when it fails midway', async () => {
     const rows = file(COFFEE, '01/06/2026,BOOKS,-9.00')
-    await fails(importTxns(me, w.checking, [...rows, { ...rows[0]!, fingerprint: 'x', date: '2026-02-30' }], map), 'invalid')
-    await fails(importTxns(me, w.checking, [...rows, { ...rows[0]!, fingerprint: null as never }], map), 'invalid')
+    await fails(importTxns(me, w.checking, [...rows, { ...rows[0]!, fingerprint: 'x', date: '2026-02-30' }], map, randomUUID()), 'invalid')
+    await fails(importTxns(me, w.checking, [...rows, { ...rows[0]!, fingerprint: null as never }], map, randomUUID()), 'invalid')
     await mine((sql) => sql('update accounts set archived = true where id = $1', [w.savings]))
-    await fails(importTxns(me, w.savings, rows, map), 'archived')
-    await fails(importTxns(ai, w.checking, rows, map), 'not_allowed')
+    await fails(importTxns(me, w.savings, rows, map, randomUUID()), 'archived')
+    await fails(importTxns(ai, w.checking, rows, map, randomUUID()), 'not_allowed')
     expect((await load()).txns).toEqual([])
     expect(await mine((sql) => sql('select 1 from import_batches'))).toEqual([])
     expect(await mine((sql) => sql('select 1 from accounts where csv_map is not null'))).toEqual([])
   })
 
   it('is undone whole, and gives a linked partner back as an ordinary row', async () => {
-    const { batchId } = await importTxns(me, w.checking, file(COFFEE, '01/06/2026,TO SAVINGS,-50.00'), map)
+    const { batchId } = await importTxns(me, w.checking, file(COFFEE, '01/06/2026,TO SAVINGS,-50.00'), map, randomUUID())
     const kept = await addOne()
     const partner = await addOne({ accountId: w.savings, amount: 5_000 })
     const outTxnId = (await load()).txns.find((t) => t.amount === -5_000)!.id
@@ -254,7 +254,7 @@ describe('importTxns', () => {
       transferId: null, confirmed: false, splits: [{ jobId: null, amount: 5_000 }],
     })
     await fails(undoImport(me, batchId), 'not_found')
-    expect(await importTxns(me, w.checking, file(COFFEE), map)).toMatchObject({ added: 1 })
+    expect(await importTxns(me, w.checking, file(COFFEE), map, randomUUID())).toMatchObject({ added: 1 })
   })
 })
 

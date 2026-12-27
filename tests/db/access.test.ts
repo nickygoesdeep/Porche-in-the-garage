@@ -4,15 +4,16 @@ import { addAccount, addJob, addTransfer, addTxn, assign, DAY, DENIED, daysAgo, 
 import { createDb, type Caller, type Row, type Sql, type TestDb } from './harness.js'
 
 const TABLES = [
-  'accounts', 'agent_actions', 'agent_grants', 'assignments', 'balance_snapshots', 'checkins', 'import_batches', 'jobs',
+  'accounts', 'agent_actions', 'agent_grants', 'assignments', 'balance_snapshots', 'checkins', 'dismissed_suggestions', 'import_batches', 'jobs',
   'merchant_rules', 'profiles', 'promises', 'settled_keys', 'transaction_splits', 'transactions',
 ]
 /** What the log and undo run with, so that a client's own settings can't make the two disagree. */
 const FIXED_FORMATS =
   'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
-  'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'finish_checkin', 'import_transactions', 'link_transfer', 'my_access',
-  'remove_transfer', 'save_splits', 'settle_write', 'undo_agent_action', 'undo_import', 'update_transaction',
+  'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'delete_transaction', 'finish_checkin',
+  'give_jobs', 'import_transactions', 'link_transfer', 'my_access', 'remove_transfer', 'save_splits', 'settle_write', 'undo_agent_action',
+  'undo_import', 'update_transaction', 'update_transfer',
 ]
 /** What an edit AI may do by writing straight to a table. Everything not listed is refused. */
 const AI_MAY = {
@@ -36,6 +37,7 @@ async function fill(w: World) {
     await insert(sql, 'balance_snapshots', { account_id: w.fund, date: DAY, balance: 5_000 })
     await insert(sql, 'import_batches', { account_id: w.checking })
     await sql("select settle_write('lost')")
+    await insert(sql, 'dismissed_suggestions', { kind: 'transfer', about: 'a b' })
     await insert(sql, 'merchant_rules', { merchant: 'Corner Cafe', job_id: w.dining })
     await insert(sql, 'checkins', { due_date: daysAgo(1), started_at: new Date().toISOString() })
     await assign(sql, null, w.rent, 1_000)
@@ -64,6 +66,7 @@ const newRow = (w: World): Record<string, Row> => ({
   assignments: { to_job_id: w.rent, amount: 1, date: DAY },
   balance_snapshots: { account_id: w.fund, date: DAY, balance: 1 },
   checkins: { due_date: '2026-02-01' },
+  dismissed_suggestions: { kind: 'transfer', about: randomUUID() },
   import_batches: { account_id: w.checking },
   jobs: { name: 'New', kind: 'goal' },
   merchant_rules: { merchant: randomUUID(), job_id: w.rent },
@@ -75,7 +78,7 @@ const newRow = (w: World): Record<string, Row> => ({
 })
 const CHANGE: Record<string, string> = {
   accounts: "name = 'Changed'", agent_actions: 'undone_at = now()', agent_grants: "access = 'edit'", assignments: 'amount = 2',
-  balance_snapshots: 'balance = 2', checkins: 'started_at = now()', import_batches: 'account_id = account_id', jobs: "name = 'Changed'",
+  balance_snapshots: 'balance = 2', checkins: 'started_at = now()', dismissed_suggestions: "about = 'x'", import_batches: 'account_id = account_id', jobs: "name = 'Changed'",
   merchant_rules: 'job_id = job_id', profiles: "timezone = 'UTC'", promises: "text = 'Changed'", settled_keys: 'saved = true', transaction_splits: 'job_id = null',
   transactions: "merchant = 'Changed'",
 }
@@ -97,7 +100,7 @@ beforeAll(async () => {
 }, 60_000)
 
 describe('every table', () => {
-  it('is one of the fourteen, has row security on, and holds a row to test with', async () => {
+  it('is one of the fifteen, has row security on, and holds a row to test with', async () => {
     expect(tables).toEqual(TABLES)
     const open = await db.owner(
       `select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity`,
@@ -362,7 +365,10 @@ describe('functions', () => {
     create_transfer: `create_transfer('${w.checking}', '${w.savings}', 5, '${DAY}', 'x', 0, 0, null, 'k-${randomUUID()}')`,
     save_splits: `save_splits('${txn}', '[{"job_id": "${w.rent}", "amount": -100}]', true)`,
     finish_checkin: `finish_checkin('${TODAY}', '${TODAY}', null, null, 'k-${randomUUID()}')`,
-    import_transactions: `import_transactions('${w.checking}', '[]', '{}')`,
+    import_transactions: `import_transactions('${w.checking}', '[]', '{}', 'k-${randomUUID()}')`,
+    delete_transaction: `delete_transaction('{"id": "${txn}"}')`,
+    give_jobs: `give_jobs('[{"id": "${txn}", "splits": []}]', '[]')`,
+    update_transfer: `update_transfer('${transfer}', '{"description": "x"}', '[]')`,
     link_transfer: `link_transfer('${txn}', '${txn}', 0, 0, null)`,
     remove_transfer: `remove_transfer('${transfer}', true)`,
     undo_agent_action: `undo_agent_action('${call}')`,

@@ -15,10 +15,17 @@ export class LoadError extends Error {
 
 export type Row = Record<string, any>
 
-export async function readAll(db: SupabaseClient, table: string, columns: string): Promise<Row[]> {
+/** Every row the caller may see, or every one where `only.column` is `only.is`. */
+export async function readAll(
+  db: SupabaseClient,
+  table: string,
+  columns: string,
+  only?: { column: string; is: string },
+): Promise<Row[]> {
   const rows: Row[] = []
   for (;;) {
     let query = db.from(table).select(columns).order('id').limit(PAGE_SIZE)
+    if (only) query = query.eq(only.column, only.is)
     const last = rows.at(-1)
     if (last) query = query.gt('id', last.id)
     const { data, error } = await query
@@ -60,6 +67,8 @@ const toTxn = (r: Row): Txn => ({
   debtPortion: r.debt_portion,
   splits: (r.transaction_splits as Row[]).map((s): Split => ({ jobId: s.job_id, amount: s.amount })),
   createdAt: r.created_at,
+  importBatchId: r.import_batch_id,
+  adjustment: r.adjustment,
 })
 
 export const toJob = (r: Row): Job => ({
@@ -129,7 +138,7 @@ export async function loadLedger(db: SupabaseClient): Promise<Ledger> {
   const txns = await readAll(
     db,
     'transactions',
-    'id,account_id,date,amount,description,merchant,confirmed,counted,transfer_id,debt_portion,created_at,' +
+    'id,account_id,date,amount,description,merchant,confirmed,counted,transfer_id,debt_portion,created_at,import_batch_id,adjustment,' +
       'transaction_splits(job_id,amount)',
   )
   const assignments = await readAll(db, 'assignments', 'id,from_job_id,to_job_id,amount,date,created_at')

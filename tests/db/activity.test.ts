@@ -1,0 +1,220 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { randomUUID } from 'node:crypto'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { CsvMap, DraftTxn } from '../../core/src/csv.js'
+import { fingerprinter } from '../../core/src/dedupe.js'
+import { accountBalance, jobAvailable } from '../../core/src/ledger.js'
+import type { Txn } from '../../core/src/types.js'
+import { loadForImport, loadImports } from '../../data/imports.js'
+import { loadLedger } from '../../data/loadLedger.js'
+import { loadRules, removeRule, setRule } from '../../data/rules.js'
+import { settleWrite } from '../../data/settle.js'
+import { dismiss, loadDismissals } from '../../data/suggestions.js'
+import {
+  addTxns, correctBalance, deleteTxn, giveJobs, importTxns, removeTransfer, saveTransfer, undoImport, updateTransfer, updateTxn, WriteError,
+  type NewTxn, type WriteErrorCode,
+} from '../../data/writes.js'
+import { DAY, seed, START, type World } from './fixtures.js'
+import { createDb, type Sql, type TestDb } from './harness.js'
+
+// What the Activity screen writes: edits that a second device can't overwrite unseen, transfers changed
+// whole, many rows given their jobs at once, imports that can't happen twice, rules and turned-down suggestions.
+
+let db: TestDb
+let w: World
+let me: SupabaseClient
+const mine = <T>(run: (sql: Sql) => Promise<T>) => db.as(w.me, run)
+const load = () => loadLedger(me)
+const find = async (id: string): Promise<Txn> => (await load()).txns.find((t) => t.id === id)!
+const add = async (over: Partial<NewTxn> = {}): Promise<Txn> => {
+  const row = { accountId: w.checking, date: DAY, amount: -1_000, description: 'SQ *CAFE', merchant: 'Cafe', confirmed: true, ...over }
+  return find((await addTxns(me, [row], randomUUID()))[0]!)
+}
+const fails = (call: Promise<unknown>, code: WriteErrorCode) =>
+  expect(call).rejects.toSatisfy((e) => e instanceof WriteError && e.code === code)
+const editor = async () => db.client(await db.connect(w.me, 'edit'))
+
+beforeAll(async () => {
+  db = await createDb()
+}, 60_000)
+beforeEach(async () => {
+  w = await seed(db)
+  me = db.client(w.me)
+})
+
+describe('changing a row that someone was looking at', () => {
+  it('is refused once anything about it is different, and leaves the other change alone', async () => {
+    const changes = [
+      { date: '2026-01-06' }, { amount: -900, splits: [{ jobId: null, amount: -900 }] }, { description: 'x' }, { merchant: 'x' },
+      { confirmed: false }, { splits: [{ jobId: w.dining, amount: -1_000 }] },
+    ]
+    for (const change of changes) {
+      const seen = await add()
+      await updateTxn(me, seen.id, change)
+      const now = await find(seen.id)
+      await fails(updateTxn(me, seen.id, { merchant: 'Mine' }, seen), 'changed_since')
+      await fails(deleteTxn(me, seen), 'changed_since')
+      await fails(giveJobs(me, [{ txn: seen, splits: seen.splits }]), 'changed_since')
+      expect(await find(seen.id)).toEqual(now)
+      await updateTxn(me, seen.id, { merchant: 'Mine' }, now)
+    }
+  })
+
+  it('goes ahead when it is the same, in whatever order its parts arrive', async () => {
+    const seen = await add({ splits: [{ jobId: w.dining, amount: -400 }, { jobId: null, amount: -600 }] })
+    await updateTxn(me, seen.id, { merchant: 'Mine' }, { ...seen, splits: seen.splits.toReversed() })
+    await deleteTxn(me, await find(seen.id))
+    expect((await load()).txns).toEqual([])
+    await fails(deleteTxn(me, seen), 'not_found')
+    await fails(updateTxn(me, seen.id, { merchant: 'x' }, seen), 'not_found')
+  })
+
+  it('deletes only an ordinary row, and only for its owner', async () => {
+    await saveTransfer(me, { fromAccountId: w.checking, toAccountId: w.savings, amount: 5, date: DAY, description: 'x', key: 'k' })
+    const [half] = (await load()).txns
+    await fails(deleteTxn(me, half!), 'invalid_transfer')
+    const row = await add()
+    await fails(deleteTxn(await editor(), row), 'not_allowed')
+    await fails(deleteTxn(db.client(await db.person()), row), 'not_found')
+  })
+})
+
+describe('transfers', () => {
+  const pay = { amount: 20_000, date: DAY, description: 'Card payment' }
+  const halves = async (id: string): Promise<[Txn, Txn]> => {
+    const rows = (await load()).txns.filter((t) => t.transferId === id)
+    return [rows.find((t) => t.amount < 0)!, rows.find((t) => t.amount > 0)!]
+  }
+  const make = async (over = {}) => {
+    const id = await saveTransfer(me, {
+      ...pay, fromAccountId: w.checking, toAccountId: w.visa, inDebtPortion: 20_000, splits: [{ jobId: w.visaDebt, amount: -20_000 }], key: randomUUID(), ...over,
+    })
+    return halves(id)
+  }
+
+  it('change on both sides together', async () => {
+    const seen = await make()
+    await updateTransfer(me, seen, { amount: 5_000, date: '2026-01-07', outDebtPortion: 0, inDebtPortion: 4_000, splits: [{ jobId: w.visaDebt, amount: -4_000 }, { jobId: null, amount: -1_000 }] })
+    const [out, back] = await halves(seen[0].transferId!)
+    expect([out.amount, back.amount, out.date, back.date, back.debtPortion]).toEqual([-5_000, 5_000, '2026-01-07', '2026-01-07', 4_000])
+    expect([out.description, back.splits]).toEqual(['Card payment', []])
+    await fails(updateTransfer(me, seen, { description: 'x' }), 'changed_since')
+    await fails(updateTransfer(me, [out, back], { splits: [{ jobId: w.rent, amount: -5_000 }] }), 'job_not_allowed')
+    await fails(updateTransfer(await editor(), [out, back], { description: 'x' }), 'not_allowed')
+    await updateTransfer(me, [out, back], { description: 'Visa' })
+    expect((await halves(out.transferId!)).map((t) => [t.description, t.merchant])).toEqual([['Visa', 'Visa'], ['Visa', 'Visa']])
+  })
+
+  it('are joined and taken apart only as they were seen', async () => {
+    const [out, back] = [await add({ amount: -700 }), await add({ accountId: w.savings, amount: 700 })]
+    await updateTxn(me, back.id, { date: '2026-01-06' })
+    await fails(saveTransfer(me, { outTxnId: out.id, inTxnId: back.id, seen: [out, back] }), 'changed_since')
+    const id = await saveTransfer(me, { outTxnId: out.id, inTxnId: back.id, seen: [out, await find(back.id)] })
+    const seen = await halves(id)
+    await updateTransfer(me, seen, { description: 'To savings' })
+    await fails(removeTransfer(me, id, { keepRows: false, seen }), 'changed_since')
+    await removeTransfer(me, id, { keepRows: false, seen: await halves(id) })
+    expect((await load()).txns).toEqual([])
+  })
+
+  it('count on the day an account starts only if the person says so', async () => {
+    const on = { fromAccountId: w.checking, toAccountId: w.savings, amount: 5, date: START, description: '' }
+    const counted = async (id: string) => (await halves(id)).map((t) => t.counted)
+    const id = await saveTransfer(me, { ...on, key: 'a' })
+    expect(await counted(id)).toEqual([false, false])
+    expect(await counted(await saveTransfer(me, { ...on, counted: true, key: 'b' }))).toEqual([true, true])
+    await updateTransfer(me, await halves(id), { counted: true })
+    expect(await counted(id)).toEqual([true, true])
+    await fails(saveTransfer(me, { ...on, key: 'b' }), 'key_reused')
+  })
+})
+
+describe('giving many rows their jobs', () => {
+  it('saves all of them, confirmed, or none', async () => {
+    const rows = [await add({ confirmed: false }), await add({ confirmed: false, amount: -2_000 })]
+    const refund = await add({ accountId: w.visa, amount: 900, confirmed: false })
+    const to = (jobId: string) => rows.map((txn) => ({ txn, splits: [{ jobId, amount: txn.amount }] }))
+    await giveJobs(me, [...to(w.dining), { txn: refund, splits: [{ jobId: null, amount: 900 }], debtPortion: 900 }])
+    const l = await load()
+    expect(l.txns.every((t) => t.confirmed)).toBe(true)
+    expect(jobAvailable(l, w.dining)).toBe(-3_000)
+    expect((await find(refund.id)).debtPortion).toBe(900)
+
+    const [first, second] = l.txns.filter((t) => t.accountId === w.checking)
+    await updateTxn(me, second!.id, { merchant: 'x' })
+    await fails(giveJobs(me, [first!, second!].map((txn) => ({ txn, splits: [{ jobId: w.rent, amount: txn.amount }] }))), 'changed_since')
+    expect(jobAvailable(await load(), w.rent)).toBe(0)
+  })
+
+  it('is for the person', async () => {
+    const txn = await add()
+    await fails(giveJobs(await editor(), [{ txn, splits: txn.splits }]), 'not_allowed')
+    await fails(giveJobs(me, []), 'invalid')
+  })
+})
+
+describe('an import', () => {
+  const map: CsvMap = { date: 'Date', description: 'Description', amount: 'Amount', dateFormat: 'MDY', flipSign: false }
+  const rows = (...amounts: number[]): DraftTxn[] => {
+    const fingerprint = fingerprinter(w.checking)
+    return amounts.map((amount) => ({ date: DAY, amount, description: 'Shop', merchant: 'Shop', fingerprint: fingerprint(DAY, amount, 'Shop') }))
+  }
+
+  it('happens once for one key, and its answer can be found out', async () => {
+    const first = await importTxns(me, w.checking, rows(-5, -6), map, 'k')
+    expect(first.added).toBe(2)
+    expect(await importTxns(me, w.checking, rows(-5, -6), map, 'k')).toEqual(first)
+    await fails(importTxns(me, w.checking, rows(-5), map, 'k'), 'key_reused')
+    expect(await settleWrite(me, 'k')).toBe('saved')
+    expect(await settleWrite(me, 'lost')).toBe('cancelled')
+    await fails(importTxns(me, w.checking, rows(-7), map, 'lost'), 'cancelled')
+    expect((await load()).txns.map((t) => t.importBatchId)).toEqual([first.batchId, first.batchId])
+    expect(await loadImports(me)).toMatchObject([{ id: first.batchId, accountId: w.checking, key: 'k' }])
+  })
+
+  it('leaves behind what the next one needs, and undoing it takes that away', async () => {
+    expect(await loadForImport(me, w.checking)).toEqual({ taken: new Set(), map: null })
+    const eight = rows(-1, -2, -3, -4, -5, -6, -7, -8)
+    const { batchId } = await importTxns(me, w.checking, eight, map, 'k')
+    expect(await loadForImport(me, w.checking)).toEqual({ taken: new Set(eight.map((r) => r.fingerprint)), map })
+    expect((await loadForImport(me, w.savings)).taken.size).toBe(0)
+    await undoImport(me, batchId)
+    expect((await loadForImport(me, w.checking)).taken.size).toBe(0)
+    expect(await loadImports(me)).toEqual([])
+  })
+})
+
+it('a corrected balance is marked as an adjustment, and nothing else is', async () => {
+  await add()
+  await correctBalance(me, { accountId: w.checking, balance: 5, date: DAY, key: 'k' })
+  const l = await load()
+  expect(accountBalance(l, w.checking)).toBe(5)
+  expect(l.txns.map((t) => [t.description, t.adjustment]).toSorted()).toEqual([['Balance adjustment', true], ['SQ *CAFE', false]])
+})
+
+describe('merchant rules', () => {
+  it('are set, changed and removed by the person', async () => {
+    await setRule(me, { merchant: 'Corner Cafe', jobId: w.dining })
+    await setRule(me, { merchant: 'CORNER CAFE', jobId: w.rent })
+    const rules = await loadRules(me)
+    expect(rules).toMatchObject([{ merchant: 'Corner Cafe', jobId: w.rent }])
+    await fails(setRule(await editor(), { merchant: 'Gym', jobId: w.rent }), 'not_allowed')
+    await fails(setRule(me, { merchant: 'Gym', jobId: randomUUID() }), 'in_use')
+    await removeRule(me, rules[0]!.id)
+    await removeRule(me, rules[0]!.id)
+    expect(await loadRules(me)).toEqual([])
+  })
+})
+
+describe('a suggestion turned down', () => {
+  it('stays down, once, for this person only', async () => {
+    const no = { kind: 'repeat', about: 'monthly cedar gym', amount: 5_000 } as const
+    await dismiss(me, no)
+    await dismiss(me, no)
+    await dismiss(me, { kind: 'transfer', about: 'a b', amount: null })
+    expect((await loadDismissals(me)).toSorted((a, b) => a.kind.localeCompare(b.kind))).toEqual([no, { kind: 'transfer', about: 'a b', amount: null }])
+    expect(await loadDismissals(db.client(await db.person()))).toEqual([])
+    await fails(dismiss(await editor(), { ...no, about: 'x' }), 'not_allowed')
+    await expect(mine((sql) => sql('update dismissed_suggestions set amount = 1'))).rejects.toThrow('permission denied')
+  })
+})

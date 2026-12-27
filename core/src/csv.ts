@@ -1,4 +1,5 @@
 import Papa from 'papaparse'
+import { parseAmount } from './amounts.js'
 import { addDays } from './dates.js'
 import { fingerprinter, tidyMerchant, tidyText } from './dedupe.js'
 import type { Cents } from './types.js'
@@ -30,31 +31,6 @@ export interface DraftTxn {
 }
 
 type DateFormat = CsvMap['dateFormat']
-
-const NUMBER = /^(\d+|[1-9]\d{0,2}(?:,\d{3})+)?(?:\.(\d{1,2}))?$/
-
-/** Cents from text such as "$1,204.00", "(45.10)", "45.10-" or "45.10 DR"; null for anything unclear. */
-export function parseAmount(raw: string): Cents | null {
-  let text = raw.trim().replace('\u2212', '-')
-  const signs: boolean[] = []
-  const strip = (pattern: RegExp, negative: boolean) => {
-    const rest = text.replace(pattern, '$1')
-    if (rest !== text) signs.push(negative)
-    text = rest
-  }
-  strip(/^\((.*)\)$/, true)
-  strip(/^(.*\S)\s*DR$/i, true)
-  strip(/^(.*\S)\s*CR$/i, false)
-  strip(/^(.*)-$/, true)
-  strip(/^(\$?)-/, true)
-  strip(/^(\$?)\+/, false)
-
-  const [, whole = '', fraction = ''] = NUMBER.exec(text.replace('$', '')) ?? []
-  if (signs.length > 1 || text.lastIndexOf('$') > 0 || whole + fraction === '') return null
-  const cents = Number(whole.replaceAll(',', '') + fraction.padEnd(2, '0'))
-  if (!Number.isSafeInteger(cents)) return null
-  return signs[0] && cents !== 0 ? -cents : cents
-}
 
 const TIME = '(?:[T\\s,]\\s*\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?\\s*(?:[AP]M)?\\s*(?:Z|[+-]\\d{2}:?\\d{2})?)?'
 const YEAR_LAST = new RegExp(`^(\\d{1,2})([/.-])(\\d{1,2})\\2(\\d{4}|\\d{2})${TIME}$`, 'i')
@@ -121,6 +97,9 @@ const DELIMITERS = [',', ';', '\t']
 const MAX_ROW_LINES = 20
 
 const toLines = (text: string): string[] => text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)
+
+/** One line as the file has it, counting from 1, for showing beside why it was refused. */
+export const lineAt = (text: string, line: number): string => toLines(text)[line - 1] ?? ''
 
 interface Row {
   cells: string[]
@@ -304,6 +283,15 @@ function learnHabits(rows: Row[], columns: Columns): Habits {
   }
 }
 
+const NOT_DOLLARS = 'not in US dollars'
+/** Columns that name the currency of the row's own amount, not of what was paid abroad. */
+const CURRENCY_NAMES = ['currency', 'currency code', 'ccy']
+const DOLLARS = ['', 'USD', 'US$', '$', 'US DOLLAR', 'US DOLLARS']
+/** The sign or code of another currency. */
+const OTHER_CURRENCY = /[€£¥₹₩]|(?:^|[^A-Z])(?:EUR|GBP|CAD|AUD|NZD|JPY|CHF|MXN|INR|CNY|HKD|SGD|SEK|NOK|DKK|BRL|ZAR)(?:[^A-Z]|$)|(?<![A-Z])(?:CA?|AU?|NZ|HK|S|R)\$/i
+
+const whyUnreadable = (raw: string): string => (OTHER_CURRENCY.test(raw) ? NOT_DOLLARS : "amount can't be read")
+
 /** The signed amount of a row, or why it has none. */
 function readAmount(cells: string[], columns: Columns, flipSign: boolean, habits: Habits): Cents | string {
   const cellAt = (index: number) => cells[index] ?? ''
@@ -311,7 +299,7 @@ function readAmount(cells: string[], columns: Columns, flipSign: boolean, habits
     const raw = cellAt(columns.amount)
     if (raw === '') return NO_AMOUNT
     const amount = parseAmount(raw)
-    if (amount === null) return "amount can't be read"
+    if (amount === null) return whyUnreadable(raw)
     if (amount === 0) return 'amount is zero'
     const inWords = SUFFIX.test(raw)
     if (columns.type < 0) return flipSign && !inWords ? -amount : amount
@@ -323,7 +311,7 @@ function readAmount(cells: string[], columns: Columns, flipSign: boolean, habits
     return debit ? -Math.abs(amount) : Math.abs(amount)
   }
   const [debit, credit] = [columns.debit, columns.credit].map((i) => (cellAt(i) === '' ? 0 : parseAmount(cellAt(i))))
-  if (debit == null || credit == null) return "amount can't be read"
+  if (debit == null || credit == null) return whyUnreadable(`${cellAt(columns.debit)} ${cellAt(columns.credit)}`)
   if (debit !== 0 && credit !== 0) return 'debit and credit are both filled'
   if (debit === 0 && credit === 0) return NO_AMOUNT
   return debit !== 0 ? -Math.abs(debit) : Math.abs(credit)
@@ -370,6 +358,7 @@ export function parseCsv(
     at = broken ? at + 1 : row.end
   }
   const habits = learnHabits(found, columns)
+  const currency = header.row.cells.findIndex((c) => CURRENCY_NAMES.includes(plain(c)))
 
   /** Adds the row, or says why it can't. */
   const addRow = ({ cells }: Row): string | null => {
@@ -382,6 +371,7 @@ export function parseCsv(
     if (cells.slice(width).some((c) => c !== '')) return 'more cells than the header'
     const date = readDate(cells)
     if (date === null) return "date can't be read"
+    if (currency >= 0 && !DOLLARS.includes((cells[currency] ?? '').toUpperCase())) return NOT_DOLLARS
     const amount = readAmount(cells, columns, map.flipSign, habits)
     if (typeof amount === 'string') return amount
     const raw = cells[columns.description] ?? ''

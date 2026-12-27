@@ -4,7 +4,7 @@ import type { CsvMap, DraftTxn } from '../core/src/csv.js'
 import type { Promise_ } from '../core/src/promises.js'
 import { editBill } from '../core/src/editBill.js'
 import { billStatus, dueDateAfter } from '../core/src/shortfall.js'
-import type { Assignment, Cents, Job, Split } from '../core/src/types.js'
+import type { Assignment, Cents, Job, Split, Txn } from '../core/src/types.js'
 import { loadLedger, toAssignment, toCheckin, toJob } from './loadLedger.js'
 
 const MESSAGES = {
@@ -156,17 +156,50 @@ export function correctBalance(
   return call(db, 'correct_balance', { p_account_id: a.accountId, p_balance: a.balance, p_date: a.date, p_key: a.key })
 }
 
+/** A row as it was when the person decided what to do with it. If it is different by now, that is refused with `changed_since`. */
+const toSeen = (t: Txn) => ({
+  id: t.id,
+  date: t.date,
+  amount: t.amount,
+  description: t.description,
+  merchant: t.merchant,
+  confirmed: t.confirmed,
+  counted: t.counted,
+  debt_portion: t.debtPortion,
+  transfer_id: t.transferId,
+  splits: toSplitRows(t.splits),
+})
+
 export type TxnPatch = Partial<Omit<NewTxn, 'accountId'>>
 
-/** Changes the given fields in one go. A new amount needs new splits with it. */
-export async function updateTxn(db: SupabaseClient, id: string, patch: TxnPatch): Promise<void> {
+/** Changes the given fields in one go. A new amount needs new splits with it. Give `seen` whenever someone was looking at the row. */
+export async function updateTxn(db: SupabaseClient, id: string, patch: TxnPatch, seen?: Txn): Promise<void> {
   const { splits, debtPortion, ...rest } = patch
   const p_patch = {
     ...rest,
     ...(debtPortion !== undefined && { debt_portion: debtPortion }),
     ...(splits && { splits: toSplitRows(splits) }),
   }
-  await call(db, 'update_transaction', { p_id: id, p_patch })
+  await call(db, 'update_transaction', { p_id: id, p_patch, ...(seen && { p_seen: [toSeen(seen)] }) })
+}
+
+/** Deletes an ordinary row, if it is still as it was seen. */
+export async function deleteTxn(db: SupabaseClient, seen: Txn): Promise<void> {
+  await call(db, 'delete_transaction', { p_seen: toSeen(seen) })
+}
+
+export interface GivenJobs {
+  txn: Txn
+  splits: Split[]
+  debtPortion?: Cents
+}
+
+/** Gives rows their jobs and marks them confirmed: all of them, or none if any is no longer as it was seen. */
+export async function giveJobs(db: SupabaseClient, rows: GivenJobs[]): Promise<void> {
+  await call(db, 'give_jobs', {
+    p_rows: rows.map((r) => ({ id: r.txn.id, splits: toSplitRows(r.splits), debt_portion: r.debtPortion ?? null })),
+    p_seen: rows.map((r) => toSeen(r.txn)),
+  })
 }
 
 /** Gives a transaction its jobs. `confirmed` is left alone unless given. */
@@ -196,12 +229,15 @@ export interface NewTransfer extends TransferParts {
   amount: Cents
   date: string
   description: string
+  /** Matters only on the day either account starts. */
+  counted?: boolean
   key: string
 }
 /** Two transactions already there, such as a payment imported from both banks. */
 export interface LinkedTransfer extends TransferParts {
   outTxnId: string
   inTxnId: string
+  seen?: [Txn, Txn]
 }
 
 /** Records a new transfer, or joins two existing rows into one. Returns the transfer's id. */
@@ -216,6 +252,7 @@ export function saveTransfer(db: SupabaseClient, t: NewTransfer | LinkedTransfer
       p_out_debt_portion: outDebt,
       p_in_debt_portion: inDebt,
       p_splits,
+      ...(t.seen && { p_seen: t.seen.map(toSeen) }),
     })
   }
   return call(db, 'create_transfer', {
@@ -228,25 +265,54 @@ export function saveTransfer(db: SupabaseClient, t: NewTransfer | LinkedTransfer
     p_to_debt_portion: inDebt,
     p_splits,
     p_key: t.key,
+    ...(t.counted !== undefined && { p_counted: t.counted }),
+  })
+}
+
+/** What changes on both rows of a transfer. `amount` is positive. A new amount needs new splits and debt portions with it. */
+export type TransferPatch = Partial<Pick<NewTransfer, 'amount' | 'date' | 'description' | 'counted'>> & TransferParts
+
+/** Changes both rows of a transfer together, if both are still as they were seen. */
+export async function updateTransfer(db: SupabaseClient, seen: [Txn, Txn], patch: TransferPatch): Promise<void> {
+  const { outDebtPortion, inDebtPortion, splits, ...rest } = patch
+  await call(db, 'update_transfer', {
+    p_transfer_id: seen[0].transferId,
+    p_patch: {
+      ...rest,
+      ...(outDebtPortion !== undefined && { out_debt_portion: outDebtPortion }),
+      ...(inDebtPortion !== undefined && { in_debt_portion: inDebtPortion }),
+      ...(splits && { splits: toSplitRows(splits) }),
+    },
+    p_seen: seen.map(toSeen),
   })
 }
 
 /** Deletes both rows of a transfer, or with `keepRows` turns them back into two ordinary transactions. */
-export async function removeTransfer(db: SupabaseClient, transferId: string, a: { keepRows: boolean }): Promise<void> {
-  await call(db, 'remove_transfer', { p_transfer_id: transferId, p_keep_rows: a.keepRows })
+export async function removeTransfer(
+  db: SupabaseClient,
+  transferId: string,
+  a: { keepRows: boolean; seen?: [Txn, Txn] },
+): Promise<void> {
+  await call(db, 'remove_transfer', {
+    p_transfer_id: transferId,
+    p_keep_rows: a.keepRows,
+    ...(a.seen && { p_seen: a.seen.map(toSeen) }),
+  })
 }
 
-/** Adds the rows not already there, all or none, and remembers the column map on the account. */
+/** Adds the rows not already there, all or none, and remembers the column map on the account. The same `key` again returns the first import. */
 export async function importTxns(
   db: SupabaseClient,
   accountId: string,
   rows: DraftTxn[],
   map: CsvMap,
+  key: string,
 ): Promise<{ batchId: string; added: number }> {
   const result = await call<{ batch_id: string; added: number }>(db, 'import_transactions', {
     p_account_id: accountId,
     p_rows: rows,
     p_map: map,
+    p_key: key,
   })
   return { batchId: result.batch_id, added: result.added }
 }

@@ -60,15 +60,22 @@ export const withoutExisting = (rows: DraftTxn[], existing: Set<string>): DraftT
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
-/** Pairs that look like one move between two accounts; `a` is the money-out row. Closest dates first. */
-export function findTransfers(txns: Txn[]): { a: string; b: string }[] {
+/**
+ * Pairs that look like one move between two accounts; `a` is the money-out row. Closest dates first. A pair
+ * that `isDismissed` is left out, and its rows may then match others.
+ */
+export function findTransfers(
+  txns: Txn[],
+  isDismissed: (a: string, b: string) => boolean = () => false,
+): { a: string; b: string }[] {
   const free = txns.filter((t) => t.counted && t.transferId === null)
-  const arrivals = free.filter((t) => t.amount > 0)
+  const arrivals = new Map<Cents, Txn[]>()
+  for (const t of free) if (t.amount > 0) arrivals.set(t.amount, arrivals.get(t.amount) ?? []).get(t.amount)!.push(t)
   const candidates = free
     .filter((t) => t.amount < 0)
     .flatMap((a) =>
-      arrivals
-        .filter((b) => b.amount === -a.amount && b.accountId !== a.accountId)
+      (arrivals.get(-a.amount) ?? [])
+        .filter((b) => b.accountId !== a.accountId && !isDismissed(a.id, b.id))
         .map((b) => ({ a, b, gap: Math.abs(daysBetween(a.date, b.date)) })),
     )
     .filter(({ gap }) => gap <= TRANSFER_DAYS)

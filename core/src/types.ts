@@ -33,7 +33,8 @@ export interface Split {
 /**
  * A transfer is two rows sharing `transferId`. `debtPortion` sits on card rows:
  * positive lowers carried debt, negative raises it (a balance transfer in).
- * Rows with `counted: false` are history and affect no balance or job.
+ * Rows with `counted: false` are history and affect no balance or job. `importBatchId` is the import that
+ * added a row, or null. `adjustment` marks the difference added when a balance was corrected.
  */
 export interface Txn {
   id: string
@@ -48,6 +49,8 @@ export interface Txn {
   debtPortion: Cents
   splits: Split[]
   createdAt: string
+  importBatchId: string | null
+  adjustment: boolean
 }
 
 /** Money moved between jobs; `null` is "no job yet". */

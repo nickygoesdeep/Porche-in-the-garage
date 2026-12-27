@@ -3,6 +3,9 @@ import type { Account, AccountKind, Assignment, Cents, Ledger, Snapshot, Txn } f
 const CASH_KINDS: readonly AccountKind[] = ['checking', 'savings', 'cash']
 const TRACKED_KINDS: readonly AccountKind[] = ['loan', 'investment', 'property', 'other']
 
+/** Counts toward net worth only, so its money has no jobs. */
+export const isTracked = (kind: AccountKind): boolean => TRACKED_KINDS.includes(kind)
+
 const total = (amounts: Cents[]): Cents => amounts.reduce((sum, amount) => sum + amount, 0)
 
 function findAccount(l: Ledger, accountId: string): Account {
@@ -31,7 +34,7 @@ function latestSnapshot(l: Ledger, account: Account): Snapshot | undefined {
 export function accountBalance(l: Ledger, accountId: string): Cents {
   const account = findAccount(l, accountId)
   const rows = countedOn(l, accountId)
-  const entered = TRACKED_KINDS.includes(account.kind) ? latestSnapshot(l, account) : undefined
+  const entered = isTracked(account.kind) ? latestSnapshot(l, account) : undefined
   if (!entered) return account.startBalance + total(rows.map((t) => t.amount))
   return entered.balance + total(rows.filter((t) => compareEntries(t, entered) > 0).map((t) => t.amount))
 }

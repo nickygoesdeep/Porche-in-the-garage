@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { type CsvMap, guessDateFormat, guessFromFile, guessMap, parseAmount, parseCsv, readHeaders } from '../../core/src/csv.js'
+import { type CsvMap, guessDateFormat, guessFromFile, guessMap, lineAt, parseCsv, readHeaders } from '../../core/src/csv.js'
+import { parseAmount } from '../../core/src/amounts.js'
 import { withoutExisting } from '../../core/src/dedupe.js'
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}.csv`, import.meta.url), 'utf8')
@@ -553,4 +554,27 @@ describe('parseCsv: any file', () => {
       RUNS,
     )
   })
+})
+
+describe('money that is not in US dollars', () => {
+  const map: CsvMap = { date: 'Date', description: 'Description', amount: 'Amount', dateFormat: 'YMD', flipSign: false }
+  const read = (...lines: string[]) => parseCsv(lines.join('\n'), map, 'a')
+
+  it('is refused by its currency column, row by row', () => {
+    const { rows, errors } = read('Date,Description,Amount,Currency', '2026-01-02,Cafe,-4.00,EUR', '2026-01-03,Cafe,-5.00,usd', '2026-01-04,Cafe,-6.00,')
+    expect(rows.map((r) => r.amount)).toEqual([-500, -600])
+    expect(errors).toEqual([{ line: 2, reason: 'not in US dollars' }])
+  })
+
+  it('is refused by a sign or code in the amount', () => {
+    const lines = ['-€4.00', '£4', '4.00 EUR', 'CAD 4.00', 'C$4.00'].map((a) => `2026-01-02,Cafe,${a}`)
+    const { rows, errors } = read('Date,Description,Amount', ...lines, '2026-01-02,Cafe,abc', '2026-01-02,Cafe,US$4 x')
+    expect(rows).toEqual([])
+    expect(errors.map((e) => e.reason)).toEqual([...lines.map(() => 'not in US dollars'), "amount can't be read", "amount can't be read"])
+  })
+})
+
+it('lineAt gives back a line as the file has it', () => {
+  expect(lineAt('\uFEFFDate,Amount\r\n1/2/26,x', 2)).toBe('1/2/26,x')
+  expect(lineAt('a', 9)).toBe('')
 })
