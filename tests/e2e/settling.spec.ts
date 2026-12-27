@@ -393,7 +393,7 @@ test.describe('a save that fails after its form has closed', () => {
     const groceries = (await ledgerOf({ backend, person })).jobs.find((j) => j.name === 'Groceries')!.id
     await backend.db.as(person, (sql) => sql(`select assign_money($1, null, 48000, '${today()}', 'elsewhere')`, [groceries]))
     release('sent')
-    await expect(page.getByRole('status')).toContainText("Your last change wasn't saved. There isn't enough money for that.")
+    await expect(page.getByRole('status')).toContainText("Your last change wasn't saved. The figures have changed since you last saw them")
     await button(page, 'Dismiss').click()
     await expect(page.getByRole('status')).toHaveText('')
   })

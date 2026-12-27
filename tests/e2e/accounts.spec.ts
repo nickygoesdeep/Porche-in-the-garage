@@ -77,7 +77,7 @@ test('the tabs and the address bar agree', async ({ page }) => {
   await openAccounts(page)
   await expect(page).toHaveURL(/\/accounts$/)
   await page.getByRole('link', { name: 'Jobs' }).click()
-  await expect(page.getByText('This screen is not built yet.')).toBeVisible()
+  await expect(heading(page, 'Jobs')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Jobs' })).toHaveAttribute('aria-current', 'page')
   await page.goBack()
   await expect(heading(page, 'Accounts')).toBeVisible()

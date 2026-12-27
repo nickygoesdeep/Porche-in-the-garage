@@ -3,12 +3,15 @@ import { useMemo } from 'react'
 import { AppContext, type App as AppValue } from './lib/app.js'
 import { supabase } from './lib/supabase.js'
 import { useLedger } from './lib/useLedger.js'
-import { useRoute } from './lib/useRoute.js'
+import { jobIdIn, useRoute } from './lib/useRoute.js'
 import { useSession } from './lib/useSession.js'
 import { useToday } from './lib/useToday.js'
 import { useWriter } from './lib/useWriter.js'
 import { Accounts } from './screens/Accounts.js'
+import { Give } from './screens/Give.js'
 import { Home } from './screens/Home.js'
+import { JobPage } from './screens/JobPage.js'
+import { Jobs } from './screens/Jobs.js'
 import { Landing } from './screens/Landing.js'
 import { NotBuilt } from './screens/NotBuilt.js'
 import { Settings } from './screens/Settings.js'
@@ -41,6 +44,7 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   const today = useToday(timezone, refresh)
   const writer = useWriter(db, userId, refresh)
   const route = useRoute()
+  const jobId = jobIdIn(route)
 
   if (state.kind === 'loading') return <Loading />
   if (state.kind === 'failed') return <LoadFailed onRetry={() => void refresh()} />
@@ -60,7 +64,10 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
       {isSetUp ? (
         <Shell route={route} notice={notice}>
           {route === '/' && <Home />}
-          {route === '/jobs' && <NotBuilt name="Jobs" />}
+          {route === '/give' && <Give />}
+          {route === '/check-in' && <NotBuilt name="Check-in" />}
+          {route === '/jobs' && <Jobs />}
+          {jobId && <JobPage jobId={jobId} />}
           {route === '/activity' && <NotBuilt name="Activity" />}
           {route === '/accounts' && <Accounts />}
           {route === '/settings' && <Settings />}
