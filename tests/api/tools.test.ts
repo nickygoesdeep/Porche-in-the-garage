@@ -419,7 +419,7 @@ describe('add_transactions', () => {
       result: 'added',
       // Dining holds nothing, so what was spent from it came out of the free money.
       no_job_yet: cents(188_750),
-      money_in: { became_free_money: cents(90_000), note: expect.stringContaining('no job') },
+      money_in: { available_to_assign: cents(90_000), note: expect.stringContaining('assign_money') },
       transactions: [
         { amount: { cents: -1_250, text: '-$12.50' }, merchant: 'Corner Cafe', description: 'SQ *CORNER CAFE', confirmed: false, counted: true, jobs: [{ job_id: w.dining }] },
         { amount: cents(90_000), confirmed: false, jobs: [{ job_id: null, job_name: null }] },
@@ -470,7 +470,7 @@ describe('add_transactions', () => {
     // New charges are paid first, and only that part is free money again.
     const start = await free()
     const mixed = await add('mixed', {})
-    expect(mixed).toMatchObject({ money_in: { became_free_money: cents(300), note: expect.stringContaining('assign_money') }, transactions: [{ off_old_balance: cents(700) }] })
+    expect(mixed).toMatchObject({ money_in: { available_to_assign: cents(300), note: expect.stringContaining('assign_money') }, transactions: [{ off_old_balance: cents(700) }] })
     expect((await free()) - start).toBe(300)
     for (const [key, over, off] of [
       ['old debt', {}, 1_000],
@@ -481,10 +481,41 @@ describe('add_transactions', () => {
       const before = await free()
       const seen = await add(key, over)
       expect(await free(), key).toBe(before)
-      expect(seen.money_in.became_free_money, key).toEqual(cents(0))
+      expect(seen.money_in.available_to_assign, key).toEqual(cents(0))
       expect(seen.money_in.note, key).not.toContain('assign_money')
       expect(seen.transactions[0].off_old_balance, key).toEqual(off === null ? undefined : cents(off))
     }
+  })
+
+  describe('never offers money that is not there to assign', () => {
+    const income = (amount_cents: number) => ({ account_id: w.checking, date: DAY, amount_cents, description: 'Payroll' })
+    const none = { available_to_assign: cents(0), note: expect.not.stringContaining('Use assign_money') }
+
+    it('when free money was already below zero', async () => {
+      await mine((sql) => assign(sql, null, w.rent, 100_000))
+      await purchase(-5_000)
+      expect(summary(await ledger()).noJobYet).toBe(-5_000)
+      expect(await ask(editor, 'add_transactions', { key: 'a', transactions: [income(3_000)] })).toMatchObject({ no_job_yet: cents(-2_000), money_in: none })
+      expect(await ask(editor, 'add_transactions', { key: 'b', transactions: [income(10_000)] })).toMatchObject({ no_job_yet: cents(8_000), money_in: { available_to_assign: cents(8_000) } })
+    })
+
+    it('when a call sent again finds it was given a job since', async () => {
+      const args = { key: 'k', transactions: [income(3_000)] }
+      expect(await ask(editor, 'add_transactions', args)).toMatchObject({ money_in: { available_to_assign: cents(3_000) } })
+      await mine((sql) => assign(sql, null, w.rent, 103_000))
+      expect(await ask(editor, 'add_transactions', args)).toMatchObject({ result: 'already_added', no_job_yet: cents(0), money_in: none })
+    })
+
+    it('when a card refund is dated before a payment already recorded', async () => {
+      await mine(async (sql) => {
+        await addTxn(sql, w.visa, -300, { date: '2026-01-03' })
+        await addTransfer(sql, w.checking, w.visa, 300, { out: { date: '2026-01-10' }, in: { date: '2026-01-10' } })
+      })
+      const before = summary(await ledger()).noJobYet
+      const seen = await ask(editor, 'add_transactions', { key: 'k', transactions: [{ account_id: w.visa, date: DAY, amount_cents: 300, description: 'Refund' }] })
+      expect(summary(await ledger()).noJobYet).toBe(before)
+      expect(seen.money_in).toEqual(none)
+    })
   })
 
   it('counts two refunds together as the figures do', async () => {
@@ -492,7 +523,7 @@ describe('add_transactions', () => {
     const before = summary(await ledger()).noJobYet
     const refund = { account_id: w.visa, date: DAY, amount_cents: 300, description: 'Refund' }
     const seen = await ask(editor, 'add_transactions', { key: 'k', transactions: [refund, refund] })
-    expect(seen.money_in.became_free_money).toEqual(cents(400))
+    expect(seen.money_in.available_to_assign).toEqual(cents(400))
     expect(seen.transactions.map((x: any) => x.off_old_balance.cents).toSorted()).toEqual([0, 200])
     expect(summary(await ledger()).noJobYet - before).toBe(400)
   })

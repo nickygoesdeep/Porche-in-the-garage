@@ -5,7 +5,7 @@ import { availableIn, summary } from '../../core/src/ledger.js'
 import { promiseTitle } from '../../core/src/promises.js'
 import { debtsWithoutJob, nextDue } from '../../core/src/shortfall.js'
 import { mostToPromise, promiseTargets } from '../../core/src/suggestPromise.js'
-import { freeFrom } from '../../core/src/transfers.js'
+import { availableFrom } from '../../core/src/transfers.js'
 import type { Job, Ledger, Split, Txn } from '../../core/src/types.js'
 import { loadAsAdded } from '../../data/agentLog.js'
 import { hasRowsOf, rowByKey } from '../../data/insertOnce.js'
@@ -26,13 +26,13 @@ const storedKey = ({ clientId }: Caller, tool: string, theirs: string): string =
 
 const jobEnd = (l: Ledger, jobId: string | null) => ({ job_id: jobId, job_name: jobName(l, jobId), available: money(availableIn(l, jobId)) })
 
-/** What the money in among these rows did, so that nobody goes looking for free money that never came. */
+/** How much of the money in among these rows is there to assign, so that nobody goes looking for free money that isn't. */
 function moneyInNote(l: Ledger, rows: Txn[]) {
-  const free = freeFrom(l, rows)
-  const note = free > 0
+  const available = availableFrom(l, rows)
+  const note = available > 0
     ? 'This much of the money in is free money with no job yet. Use assign_money to give it one.'
-    : 'None of the money in is waiting for a job. It paid off an old card balance, is from before the account was set up, is on an account that counts toward net worth only, or has a job already.'
-  return { became_free_money: money(free), note }
+    : 'None of the money in is available to assign. It paid off an old card balance, made up for free money that was below zero, is from before the account was set up, is on an account that counts toward net worth only, or has a job already.'
+  return { available_to_assign: money(available), note }
 }
 
 /** Rows as they are now, with free money, or null when that can't be loaded. */
@@ -51,7 +51,7 @@ const rowsAfter = (caller: Caller, ids: string[]) =>
 const addTransactions = addTool({
   name: 'add_transactions',
   title: 'Add transactions',
-  description: `Records up to ${MOST_ROWS} purchases or money received that aren't in the app yet, all or none. It moves no real money. Look with list_transactions first, so nothing is added twice. Each arrives not confirmed, for the person to look over. A purchase can be given a job. Money in always arrives with no job. The answer's money_in says how much of it became free money, which assign_money can give a job. Not for moves between the person's own accounts, which they record in the app. ${UNTRUSTED}`,
+  description: `Records up to ${MOST_ROWS} purchases or money received that aren't in the app yet, all or none. It moves no real money. Look with list_transactions first, so nothing is added twice. Each arrives not confirmed, for the person to look over. A purchase can be given a job. Money in always arrives with no job. The answer's money_in says how much of it is available to assign, which assign_money can give a job. Not for moves between the person's own accounts, which they record in the app. ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     transactions: z
