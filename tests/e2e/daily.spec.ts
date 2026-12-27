@@ -103,6 +103,24 @@ test.describe('an overspent job', () => {
     expect(await w.holds('Dining')).toBe(usd(-28))
   })
 
+  test('never says it is still overspent when what it holds now cannot be loaded', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.spend('Dining', usd(138))
+    await signIn(page)
+    await openJob(page, 'Dining')
+    await button(page, 'Cover $38').click()
+    let isDown = true
+    await page.route(/rest\/v1\/transactions/, (route) => (isDown ? route.abort('connectionfailed') : route.fallback()))
+    await button(page, 'Move money').click()
+    // Loading is tried a few times before it is given up.
+    await expect(page.getByRole('main').getByText(/^Money moved\./)).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(/still overspent/)).toHaveCount(0)
+    expect(await w.holds('Dining')).toBe(0)
+    isDown = false
+    await button(page, 'Try again').first().click()
+    await expect(page.getByText('Covered.')).toBeVisible()
+  })
+
   test('can be covered with no free money left, from no job yet', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     await w.spend('Dining', usd(138))

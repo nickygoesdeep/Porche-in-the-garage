@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { addDays, formatDay } from '../../core/src/dates.js'
 import { accountBalance } from '../../core/src/ledger.js'
 import { setRule } from '../../data/rules.js'
+import { updateTxn } from '../../data/writes.js'
 import { setRowCap } from '../db/harness.js'
 import { bankFile, chooseFile, longFile, openImport } from './bankFiles.js'
 import { faults } from './faults.js'
@@ -109,6 +110,10 @@ test.describe('which way the money went', () => {
   test('is asked when every amount is positive', async ({ page, backend, person }) => {
     const w = await start(page, { backend, person })
     await choose(page, 'Visa', bankFile('all-positive'))
+    // Until they say, nothing on screen says which way it went.
+    await expect(fact(page, 'Total')).toHaveText('$100')
+    await expect(page.getByText(/Money (in|out)/)).toHaveCount(0)
+    await expect(page.getByText(/^The balance of Visa/)).toHaveCount(0)
     await button(page, 'Import 2 transactions').click()
     await expect(page.getByText('Choose one, so that the money goes the right way.')).toBeVisible()
     await expect(page.getByRole('radio', { name: /Purchases/ })).toBeFocused()
@@ -251,6 +256,21 @@ test.describe('when the connection fails', () => {
     expect((await w.load()).txns).toHaveLength(4)
   })
 
+  test('an import that was saved is never said to be gone, when what it did cannot be loaded', async ({ page, backend, person }) => {
+    const w = await start(page, { backend, person })
+    await choose(page, 'Everyday', bankFile('one-bad-row'))
+    let isDown = true
+    await page.route(/import_batches/, (route) => (isDown ? route.abort('connectionfailed') : route.fallback()))
+    await button(page, 'Import 4 transactions').click()
+    await expect(page.getByRole('heading', { name: 'Your import was saved' })).toBeFocused({ timeout: 15_000 })
+    await expect(page.getByText("What it did will show here once your money can be loaded again.")).toBeVisible()
+    await expect(page.getByText("That import isn't here any more")).toHaveCount(0)
+    expect((await w.load()).txns).toHaveLength(4)
+    isDown = false
+    await button(page, 'Try again').first().click()
+    await expect(page.getByRole('heading', { name: 'Imported 4 transactions' })).toBeVisible()
+  })
+
   test('an import that never arrived says so, keeps the preview, and can be sent again', async ({ page, backend, person, network }) => {
     const w = await start(page, { backend, person })
     await choose(page, 'Everyday', bankFile('one-bad-row'))
@@ -285,6 +305,47 @@ test.describe('when the connection fails', () => {
     await button(page, 'Try again').click()
     await expect(heading(page, 'Import a bank file')).toBeVisible()
   })
+})
+
+test('money in from a merchant with a rule waits for a look, with the job from the rule first', async ({ page, backend, person }) => {
+  const w = await start(page, { backend, person })
+  await setRule(w.db, { merchant: 'Corner Cafe', jobId: w.jobs.Dining! })
+  await page.reload()
+  await choose(page, 'Everyday', `Date,Description,Amount\n${today},CORNER CAFE,20.00\n${today},GREENLEAF,-5.00\n`)
+  await button(page, 'Import 2 transactions').click()
+  await expect(page.getByText('2 need a look')).toBeVisible()
+  expect([await w.holds('Dining'), (await w.load()).txns.find((t) => t.amount > 0)!.splits]).toEqual([usd(100), [{ jobId: null, amount: usd(20) }]])
+  await page.getByRole('link', { name: 'Give jobs' }).click()
+  await expect(button(page, "That one's right")).toHaveCount(0)
+  const refund = page.getByRole('listitem').filter({ hasText: 'Corner Cafe' })
+  await expect(page.getByText('Your rule puts Corner Cafe in Dining. Choose it here if this is money back.')).toBeVisible()
+  const job = page.getByLabel('Does it go straight to a job?')
+  await expect(job).toHaveValue('')
+  await expect(job.locator('option').nth(1)).toHaveText('Dining ($100)')
+  // Nothing is chosen for them.
+  await refund.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Choose a job, or "No job yet".')).toBeVisible()
+  await job.selectOption({ index: 1 })
+  await refund.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Corner Cafe: saved.')).toBeVisible()
+  expect(await w.holds('Dining')).toBe(usd(120))
+})
+
+test('undoing is refused when something changed after the question was asked', async ({ page, backend, person }) => {
+  const w = await start(page, { backend, person })
+  await choose(page, 'Everyday', bankFile('one-bad-row'))
+  await button(page, 'Import 4 transactions').click()
+  await button(page, 'Undo').click()
+  await expect(page.getByText('This deletes the 4 transactions it added.')).toBeVisible()
+  const coffee = (await w.load()).txns.find((t) => t.merchant === 'Tidepool Coffee')!
+  await updateTxn(w.db, coffee.id, { splits: [{ jobId: w.jobs.Dining!, amount: coffee.amount }] })
+  await button(page, 'Undo this import').click()
+  await expect(page.getByText('The figures have changed since you last saw them')).toBeVisible()
+  expect((await w.load()).txns).toHaveLength(4)
+  await expect(page.getByText('1 has a job. The money goes back to that job')).toBeVisible()
+  await button(page, 'Undo this import').click()
+  await expect(page.getByText('The import was undone.')).toBeVisible()
+  expect((await w.load()).txns).toEqual([])
 })
 
 test('rules fill in jobs, a bill moves on, and undoing after giving jobs says what is lost', async ({ page, backend, person }) => {

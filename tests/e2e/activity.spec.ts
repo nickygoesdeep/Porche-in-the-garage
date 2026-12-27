@@ -2,9 +2,9 @@ import type { Page } from '@playwright/test'
 import { addDays, addMonths, formatDay } from '../../core/src/dates.js'
 import { accountBalance } from '../../core/src/ledger.js'
 import type { Txn } from '../../core/src/types.js'
-import { loadDismissals } from '../../data/suggestions.js'
+import { dismiss, loadDismissals } from '../../data/suggestions.js'
 import { loadRules } from '../../data/rules.js'
-import { addTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
+import { addTxns, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
 import { faults } from './faults.js'
 import { expect, heading, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
@@ -36,6 +36,11 @@ const add = (w: World, merchant: string, amount: number, over: Partial<Omit<NewT
   const cents = usd(amount)
   const splits = [{ jobId: job ? w.jobs[job]! : null, amount: cents }]
   return addTxns(w.db, [{ accountId: w.accounts[on]!, date: today, amount: cents, description: merchant, merchant, confirmed: true, counted: true, splits, ...rest }], crypto.randomUUID())
+}
+/** On a phone, money in and out is one line until it is opened. */
+const openFlow = async (page: Page) => {
+  const line = page.getByRole('region', { name: 'Money in and out' }).getByRole('button', { expanded: false }).first()
+  if (test.info().project.name === 'phone') await line.click()
 }
 const find = async (w: World, merchant: string): Promise<Txn> => (await w.load()).txns.find((t) => t.merchant === merchant)!
 
@@ -86,11 +91,63 @@ test.describe('the list', () => {
     await saveTransfer(w.db, { fromAccountId: w.accounts.Everyday!, toAccountId: w.accounts['Rainy day']!, amount: usd(50), date: today, description: 'Set aside', key: crypto.randomUUID() })
     await signIn(page)
     await activity(page)
+    await openFlow(page)
     const month = page.getByRole('region', { name: 'Money in and out' }).getByRole('listitem').first()
     await expect(month).toContainText('so far')
     await expect(month).toContainText('In$900')
     await expect(month).toContainText('Out$12.50')
     await expect(month).toContainText('Difference+$887.50')
+  })
+
+  test('a card payment in history counts as money in and out until its two sides are joined', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    const past = { date: addDays(today, -70), counted: false }
+    await add(w, 'Big Shop', -500, { ...past, on: 'Visa' })
+    await add(w, 'Card Payment', -500, past)
+    await add(w, 'Payment Thank You', 500, { ...past, on: 'Visa' })
+    const figures = async () => {
+      const l = await w.load()
+      return [...Object.values(w.accounts).map((id) => accountBalance(l, id)), await w.free()]
+    }
+    const before = await figures()
+    await signIn(page)
+    await activity(page)
+    await openFlow(page)
+    const flow = page.getByRole('region', { name: 'Money in and out' })
+    await expect(flow).toContainText('In$500')
+    await expect(flow).toContainText('Out$1,000')
+    await expect(flow).toContainText('1 possible transfer between your accounts is counted here')
+    await flow.getByRole('link', { name: 'Check it' }).click()
+    await button(page, "It's one transfer").click()
+    await expect(page.getByText('Saved as one transfer.')).toBeVisible()
+    expect(await figures()).toEqual(before)
+    await page.getByRole('link', { name: 'Activity', exact: true }).first().click()
+    await openFlow(page)
+    await expect(flow).toContainText('In$0')
+    await expect(flow).toContainText('Out$500')
+    await expect(flow).not.toContainText('possible transfer')
+  })
+
+  test('starts on the first screen of a phone, with this month in one line that opens', async ({ page, backend, person }, { project }) => {
+    test.skip(project.name !== 'phone', 'a wide screen has room for both side by side')
+    const w = await everyday({ backend, person })
+    await add(w, 'Payroll', 900, { date: `${today.slice(0, 7)}-01` })
+    await add(w, 'Corner Cafe', -12.5)
+    await add(w, 'Lantern Books', -20)
+    await add(w, 'To savings', -75)
+    await add(w, 'From checking', 75, { on: 'Rainy day' })
+    await signIn(page)
+    await activity(page)
+    await expect(page.getByRole('link', { name: /^Things to check/ })).toBeVisible()
+    const navTop = (await page.getByRole('navigation').boundingBox())!.y
+    const bottoms = await page.locator('a.txn').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().bottom))
+    expect(bottoms.filter((bottom) => bottom <= navTop).length).toBeGreaterThanOrEqual(2)
+    const line = page.getByRole('region', { name: 'Money in and out' }).getByRole('button', { name: /possible transfer/ })
+    await expect(line).toContainText('$975 in, $107.50 out')
+    await expect(page.getByText('Difference')).toBeHidden()
+    await line.click()
+    await expect(line).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByText('Difference')).toBeVisible()
   })
 
   test('says so when there is nothing, and is read-only offline', async ({ page, backend, person, network }) => {
@@ -180,6 +237,39 @@ test.describe('adding by hand', () => {
     expect([accountBalance(l, w.accounts.Everyday!), accountBalance(l, w.accounts.Visa!), await w.holds('Pay off Visa')]).toEqual([usd(650), usd(-150), 0])
   })
 
+  test('a card payment moved to a day with no old debt saves none, whatever was typed for it before', async ({ page, backend, person }) => {
+    const w = new World({ backend, person })
+    await w.account('Everyday', 'checking', usd(1000))
+    await w.account('Visa', 'card', 0)
+    await w.account('Amex', 'card', usd(-300), usd(300))
+    await w.job('Dining', 'spending', {}, usd(200))
+    await w.ready()
+    // New charges the payment covers first, so none of it is money put by on the card.
+    await add(w, 'Corner Cafe', -100, { on: 'Visa', job: 'Dining', date: addDays(today, -12) })
+    const over = { amount: usd(300), date: addDays(today, -5), description: 'Moved over', outDebtPortion: usd(-300), inDebtPortion: usd(300) }
+    await saveTransfer(w.db, { ...over, fromAccountId: w.accounts.Visa!, toAccountId: w.accounts.Amex!, key: crypto.randomUUID() })
+    expect(await w.free()).toBe(usd(800))
+    await signIn(page)
+    await activity(page)
+    await button(page, 'Add').click()
+    await page.getByRole('radio', { name: /I moved money between my accounts/ }).check()
+    await page.getByLabel('From', { exact: true }).selectOption({ label: 'Everyday' })
+    await page.getByLabel('To', { exact: true }).selectOption({ label: 'Visa' })
+    await page.getByLabel('Amount', { exact: true }).fill('100')
+    const part = page.getByLabel('How much of it pays off the old balance on Visa?')
+    await part.fill('160')
+    await expect(page.getByText('It can be at most $100.')).toBeVisible()
+    await part.fill('60')
+    await expect(page.getByText('It can be at most $100.')).toHaveCount(0)
+    await page.getByLabel('Date', { exact: true }).fill(addDays(today, -10))
+    await expect(part).toHaveCount(0)
+    await button(page, 'Add it').click()
+    await expect(page.getByText('Added.')).toBeVisible()
+    const payment = (await w.load()).txns.find((t) => t.amount === usd(100))!
+    expect(payment.debtPortion).toBe(0)
+    expect(await w.free()).toBe(usd(800))
+  })
+
   test('is saved once when the reply is lost, and keeps what was typed when it fails', async ({ page, backend, person, network }) => {
     const w = await everyday({ backend, person })
     await signIn(page)
@@ -222,6 +312,26 @@ test.describe('changing', () => {
     await button(page, 'Remove the rule for Corner Cafe').click()
     await expect(page.getByText('You have none.')).toBeVisible()
     expect(await loadRules(w.db)).toEqual([])
+  })
+
+  test('a name and a job together, and the rule still looks for the name the bank uses', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    const file = (date: string) => ({ date, amount: usd(-12.5), description: 'CORNER CAFE', merchant: 'Corner Cafe', fingerprint: date })
+    const map = { date: 'Date', description: 'Description', amount: 'Amount', dateFormat: 'MDY', flipSign: false } as const
+    await importTxns(w.db, w.accounts.Everyday!, [file(addDays(today, -1))], map, crypto.randomUUID())
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Corner Cafe')
+    await button(page, 'Edit').click()
+    await page.getByLabel('Who did you pay?').fill('Breakfast place')
+    await page.getByLabel('Which job is it for?').selectOption({ label: 'Dining ($100)' })
+    await button(page, 'Save').click()
+    await expect(page.getByRole('heading', { name: 'Always put Corner Cafe in Dining?' })).toBeVisible()
+    await expect(page.getByText("Corner Cafe is the bank's name for Breakfast place, so that's the name we'll look for.")).toBeVisible()
+    await button(page, 'Always do this').click()
+    await expect(page.getByText('From now on, their imports start with this job.')).toBeVisible()
+    await importTxns(w.db, w.accounts.Everyday!, [file(today)], map, crypto.randomUUID())
+    expect((await find(w, 'Corner Cafe')).splits).toEqual([{ jobId: w.jobs.Dining!, amount: usd(-12.5) }])
   })
 
   test('an amount, a date and a split', async ({ page, backend, person }) => {
@@ -383,6 +493,39 @@ test.describe('things to check', () => {
     await page.reload()
     await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
   })
+
+  test('a bill made on another device is not made twice', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    for (const months of [2, 1, 0]) await add(w, 'Gym', -20, { job: 'Dining', date: addMonths(addDays(today, -1), -months) })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await button(page, 'Make it a bill').click()
+    await dismiss(w.db, { kind: 'repeat', about: 'monthly gym', amount: usd(20) })
+    await button(page, 'Add this bill').click()
+    await expect(page.getByText("You've already answered that one, here or on another device. Nothing was added.")).toBeVisible()
+    await expect(page.getByText('Is this a bill?')).toHaveCount(0)
+    expect((await w.load()).jobs.filter((j) => j.kind === 'bill')).toEqual([])
+  })
+
+  for (const way of ['together', 'by itself']) {
+    test(`a card refund with a job already chosen pays off the old balance first, confirmed ${way}`, async ({ page, backend, person }) => {
+      const w = new World({ backend, person })
+      await w.account('Everyday', 'checking', usd(1000))
+      await w.account('Visa', 'card', usd(-500), usd(500))
+      await w.job('Dining', 'spending', {}, usd(100))
+      await w.ready()
+      await add(w, 'Corner Cafe', 50, { on: 'Visa', job: 'Dining', confirmed: false })
+      await signIn(page)
+      await activity(page)
+      await page.getByRole('link', { name: /^Things to check/ }).click()
+      await expect(page.getByText('$50 of it comes off the old balance on Visa, so it goes to no job.').first()).toBeVisible()
+      await button(page, way === 'together' ? "That one's right" : "That's right").click()
+      await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+      expect(await find(w, 'Corner Cafe')).toMatchObject({ confirmed: true, debtPortion: usd(50), splits: [{ jobId: null, amount: usd(50) }] })
+      expect([await w.holds('Dining'), await w.free()]).toEqual([usd(100), usd(900)])
+    })
+  }
 
   test('purchases from one merchant get their job together', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
