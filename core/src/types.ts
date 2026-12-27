@@ -34,7 +34,8 @@ export interface Split {
  * A transfer is two rows sharing `transferId`. `debtPortion` sits on card rows:
  * positive lowers carried debt, negative raises it (a balance transfer in).
  * Rows with `counted: false` are history and affect no balance or job. `importBatchId` is the import that
- * added a row, or null. `adjustment` marks the difference added when a balance was corrected.
+ * added a row, or null. `adjustment` marks the difference added when a balance was corrected. `importedAs` is what
+ * the bank called the merchant when the row was imported, whatever `merchant` says since.
  */
 export interface Txn {
   id: string
@@ -51,6 +52,7 @@ export interface Txn {
   createdAt: string
   importBatchId: string | null
   adjustment: boolean
+  importedAs: string | null
 }
 
 /** Money moved between jobs; `null` is "no job yet". */

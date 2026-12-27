@@ -69,6 +69,7 @@ const toTxn = (r: Row): Txn => ({
   createdAt: r.created_at,
   importBatchId: r.import_batch_id,
   adjustment: r.adjustment,
+  importedAs: r.imported_as,
 })
 
 export const toJob = (r: Row): Job => ({
@@ -138,7 +139,7 @@ export async function loadLedger(db: SupabaseClient): Promise<Ledger> {
   const txns = await readAll(
     db,
     'transactions',
-    'id,account_id,date,amount,description,merchant,confirmed,counted,transfer_id,debt_portion,created_at,import_batch_id,adjustment,' +
+    'id,account_id,date,amount,description,merchant,confirmed,counted,transfer_id,debt_portion,created_at,import_batch_id,adjustment,imported_as,' +
       'transaction_splits(job_id,amount)',
   )
   const assignments = await readAll(db, 'assignments', 'id,from_job_id,to_job_id,amount,date,created_at')

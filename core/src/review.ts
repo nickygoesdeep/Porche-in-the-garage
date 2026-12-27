@@ -28,6 +28,15 @@ const plain = (name: string): string => name.trim().toLowerCase()
 /** Within 10% of each other: the same payment, with its price drifting. */
 const isSimilar = (a: Cents, b: Cents): boolean => a * 10 <= b * 11 && b * 10 <= a * 11
 
+/** What to call a merchant in a rule: the name the bank uses, because that is what the next file will say. */
+export const bankNameOf = (t: Txn): string => t.importedAs ?? t.merchant
+
+/** The one name the bank has for all of these, in the first one's spelling, or null when it has several. */
+export function oneBankName(rows: Txn[]): string | null {
+  const [first, ...rest] = rows.map(bankNameOf)
+  return first !== undefined && rest.every((name) => name.toLowerCase() === first.toLowerCase()) ? first : null
+}
+
 export const ruleFor = (rules: Rule[], merchant: string): Rule | undefined =>
   rules.find((r) => r.merchant.toLowerCase() === merchant.toLowerCase())
 

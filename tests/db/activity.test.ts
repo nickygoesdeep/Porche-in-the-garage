@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { CsvMap, DraftTxn } from '../../core/src/csv.js'
 import { fingerprinter } from '../../core/src/dedupe.js'
-import { accountBalance, jobAvailable } from '../../core/src/ledger.js'
+import { accountBalance, jobAvailable, summary } from '../../core/src/ledger.js'
 import type { Txn } from '../../core/src/types.js'
 import { loadForImport, loadImports } from '../../data/imports.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { loadRules, removeRule, setRule } from '../../data/rules.js'
 import { settleWrite } from '../../data/settle.js'
-import { dismiss, loadDismissals } from '../../data/suggestions.js'
+import { acceptBill, dismiss, loadDismissals } from '../../data/suggestions.js'
 import {
   addTxns, correctBalance, deleteTxn, giveJobs, importTxns, removeTransfer, saveTransfer, undoImport, updateTransfer, updateTxn, WriteError,
   type NewTxn, type WriteErrorCode,
@@ -172,6 +172,47 @@ describe('an import', () => {
     expect(await loadImports(me)).toMatchObject([{ id: first.batchId, accountId: w.checking, key: 'k' }])
   })
 
+  it('starts purchases with the job a rule says, and money in with none, to be looked at', async () => {
+    await setRule(me, { merchant: 'Shop', jobId: w.dining })
+    const { batchId } = await importTxns(me, w.visa, rows(-500, 5_000), map, 'k')
+    const l = await load()
+    expect(l.txns.filter((t) => t.importBatchId === batchId).toSorted((a, b) => a.amount - b.amount).map((t) => [t.splits, t.confirmed])).toEqual([
+      [[{ jobId: w.dining, amount: -500 }], false], [[{ jobId: null, amount: 5_000 }], false],
+    ])
+  })
+
+  it('remembers what the bank called each merchant, whatever it is called since', async () => {
+    await importTxns(me, w.checking, rows(-5), map, 'k')
+    const [row] = (await load()).txns
+    await updateTxn(me, row!.id, { merchant: 'My shop' })
+    expect(await find(row!.id)).toMatchObject({ merchant: 'My shop', importedAs: 'Shop' })
+    expect((await add()).importedAs).toBe(null)
+    // Only an import says so: a made-up name would send a rule to the wrong merchant.
+    await expect(mine((sql) => sql('insert into transactions (account_id, date, amount, imported_as) values ($1, $2, -5, $3)', [w.checking, DAY, 'x']))).rejects.toThrow('imported_as_for_imports')
+    await expect(mine((sql) => sql("update transactions set imported_as = 'x'"))).rejects.toThrow('permission denied')
+  })
+
+  it('is undone only while it is as the confirmation showed it', async () => {
+    const { batchId } = await importTxns(me, w.checking, rows(-5, -700), map, 'k')
+    const ofBatch = async () => (await load()).txns.filter((t) => t.importBatchId === batchId)
+    const seen = await ofBatch()
+    const changes: ((t: Txn) => Promise<unknown>)[] = [
+      (t) => giveJobs(me, [{ txn: t, splits: [{ jobId: w.dining, amount: t.amount }] }]),
+      async (t) => saveTransfer(me, { outTxnId: t.id, inTxnId: (await add({ accountId: w.savings, amount: -t.amount })).id }),
+      async () => deleteTxn(me, (await ofBatch()).find((t) => t.transferId === null)!),
+    ]
+    let last = seen
+    for (const change of changes) {
+      await change(last.find((t) => t.amount === -700)!)
+      await fails(undoImport(me, batchId, last), 'figures_changed')
+      last = await ofBatch()
+    }
+    expect(last).toHaveLength(1)
+    await undoImport(me, batchId, last)
+    expect(await ofBatch()).toEqual([])
+    expect(await loadImports(me)).toEqual([])
+  })
+
   it('leaves behind what the next one needs, and undoing it takes that away', async () => {
     expect(await loadForImport(me, w.checking)).toEqual({ taken: new Set(), map: null })
     const eight = rows(-1, -2, -3, -4, -5, -6, -7, -8)
@@ -192,6 +233,36 @@ it('a corrected balance is marked as an adjustment, and nothing else is', async 
   expect(l.txns.map((t) => [t.description, t.adjustment]).toSorted()).toEqual([['Balance adjustment', true], ['SQ *CAFE', false]])
 })
 
+it('a row can only be called an adjustment by correcting a balance, whoever says so', async () => {
+  const row = await add()
+  const says = `insert into transactions (account_id, date, amount, adjustment) values ('${w.checking}', '${DAY}', -5, true)`
+  const ai = await db.connect(w.me, 'edit')
+  for (const who of [w.me, ai]) {
+    await expect(db.as(who, (sql) => sql(says))).rejects.toThrow('not_allowed')
+    await expect(db.as(who, (sql) => sql(`update transactions set adjustment = true where id = '${row.id}'`))).rejects.toThrow('permission denied')
+    // Not in the same request as a real one either.
+    await expect(db.as(who, async (sql) => {
+      await sql(`select correct_balance('${w.checking}', 5, '${DAY}', '${randomUUID()}')`)
+      await sql(says)
+    })).rejects.toThrow('not_allowed')
+  }
+  await correctBalance(db.client(ai), { accountId: w.checking, balance: 7, date: DAY, key: randomUUID() })
+  expect((await load()).txns.map((t) => t.adjustment).toSorted()).toEqual([false, true])
+})
+
+it('joining two rows of history changes no balance and no job', async () => {
+  const past = { date: '2025-12-20', amount: -50_000 }
+  const [out, back] = [await add(past), await add({ ...past, accountId: w.visa, amount: 50_000 })]
+  const figures = async () => {
+    const l = await load()
+    return [w.checking, w.visa].map((id) => accountBalance(l, id)).concat(summary(l).noJobYet)
+  }
+  const before = await figures()
+  await saveTransfer(me, { outTxnId: out.id, inTxnId: back.id, seen: [out, back] })
+  expect((await load()).txns.every((t) => t.transferId !== null && !t.counted)).toBe(true)
+  expect(await figures()).toEqual(before)
+})
+
 describe('merchant rules', () => {
   it('are set, changed and removed by the person', async () => {
     await setRule(me, { merchant: 'Corner Cafe', jobId: w.dining })
@@ -203,6 +274,45 @@ describe('merchant rules', () => {
     await removeRule(me, rules[0]!.id)
     await removeRule(me, rules[0]!.id)
     expect(await loadRules(me)).toEqual([])
+  })
+})
+
+describe('a repeating payment made a bill', () => {
+  const suggestion = { kind: 'repeat', about: 'monthly cedar gym', amount: 5_000 } as const
+  const job = { name: 'Gym', kind: 'bill', target: 5_200, dueDate: '2026-04-15', repeat: 'monthly', accountId: null } as const
+  const bills = async () => (await load()).jobs.filter((j) => j.name === 'Gym')
+  const accept = (key: string, over = {}) => acceptBill(me, { job, suggestion, rule: null, ...over }, key)
+
+  it('is saved with its answer and its rule, together and once', async () => {
+    await setRule(me, { merchant: 'CEDAR GYM', jobId: w.dining })
+    const id = await accept('k', { rule: 'Cedar Gym' })
+    expect(await accept('k', { rule: 'Cedar Gym' })).toBe(id)
+    await fails(accept('k', { job: { ...job, target: 1 } }), 'key_reused')
+    expect(await bills()).toMatchObject([{ id, ...job }])
+    expect(await loadDismissals(me)).toEqual([suggestion])
+    expect(await loadRules(me)).toMatchObject([{ merchant: 'CEDAR GYM', jobId: id }])
+    expect(await settleWrite(me, 'k')).toBe('saved')
+    expect(await settleWrite(me, 'lost')).toBe('cancelled')
+    await fails(accept('lost', { suggestion: { ...suggestion, about: 'x' } }), 'cancelled')
+  })
+
+  it('is refused once that suggestion has an answer, from any device, though its price has drifted', async () => {
+    await accept('k')
+    await fails(accept('j'), 'already_answered')
+    await fails(accept('j', { suggestion: { ...suggestion, amount: 5_400 } }), 'already_answered')
+    expect(await bills()).toHaveLength(1)
+    // Another payment to the same merchant is another suggestion.
+    await accept('j', { suggestion: { ...suggestion, amount: 900 } })
+    await dismiss(me, { ...suggestion, about: 'weekly cedar gym' })
+    await fails(accept('l', { suggestion: { ...suggestion, about: 'weekly cedar gym' } }), 'already_answered')
+    expect(await bills()).toHaveLength(2)
+  })
+
+  it('leaves nothing behind when any of it fails, and is for the person', async () => {
+    await fails(accept('k', { rule: ' ' }), 'invalid')
+    await fails(accept('k', { job: { ...job, name: ' ' } }), 'invalid')
+    expect([await bills(), await loadDismissals(me)]).toEqual([[], []])
+    await fails(acceptBill(await editor(), { job, suggestion, rule: null }, 'k'), 'not_allowed')
   })
 })
 

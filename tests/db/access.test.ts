@@ -11,7 +11,7 @@ const TABLES = [
 const FIXED_FORMATS =
   'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
-  'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'delete_transaction', 'finish_checkin',
+  'accept_bill', 'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'delete_transaction', 'finish_checkin',
   'give_jobs', 'import_transactions', 'link_transfer', 'my_access', 'remove_transfer', 'save_splits', 'settle_write', 'undo_agent_action',
   'undo_import', 'update_transaction', 'update_transfer',
 ]
@@ -357,6 +357,7 @@ describe('functions', () => {
   })
 
   const calls = (w: World, txn: string, transfer: string, batch: string, call: string): Record<string, string> => ({
+    accept_bill: `accept_bill('Gym', 5, null, 'monthly', 'monthly gym', 5, null, 'k-${randomUUID()}')`,
     add_transactions: `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'k-${randomUUID()}')`,
     archive_job: `archive_job('${w.dining}', 0)`,
     assign_money: `assign_money(null, '${w.rent}', 1, '${DAY}', 'k-${randomUUID()}')`,
@@ -402,7 +403,7 @@ describe('functions', () => {
       if (AI_CALLS.includes(fn)) expect(result, fn).toHaveLength(1)
       else expect(result, fn).toMatch('not_allowed')
       // These name nothing of mine, so another user just does their own.
-      if (fn === 'finish_checkin' || fn === 'settle_write') continue
+      if (['accept_bill', 'finish_checkin', 'settle_write'].includes(fn)) continue
       expect(await attempt(theirs.me, `select ${text}`), fn).toMatch(/not_found|invalid/)
     }
   })

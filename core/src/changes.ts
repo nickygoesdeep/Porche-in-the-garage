@@ -51,7 +51,7 @@ export const withNew = (l: Ledger, ...rows: NewRow[]): Ledger => ({
     ...l.txns,
     ...rows.map((r, i): Txn => ({
       id: `new-${i}`, description: '', merchant: '', confirmed: true, transferId: null, debtPortion: 0, createdAt: '9999-01-01T00:00:00Z',
-      importBatchId: null, adjustment: false, splits: [{ jobId: null, amount: r.amount }], ...r, counted: counted(l, r, r.counted ?? false),
+      importBatchId: null, adjustment: false, importedAs: null, splits: [{ jobId: null, amount: r.amount }], ...r, counted: counted(l, r, r.counted ?? false),
     })),
   ],
 })

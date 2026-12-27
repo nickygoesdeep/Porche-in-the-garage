@@ -29,6 +29,7 @@ const MESSAGES = {
   cannot_undo: "That can't be undone automatically, so nothing was done.",
   already_undone: 'That was already undone.',
   duplicate: 'That already exists.',
+  already_answered: "You've already answered that one, here or on another device. Nothing was added.",
   invalid: "Some of those details aren't valid.",
   cancelled: 'Nothing was saved. Check the figures, then save it again.',
   partly_saved: "Only part of that was saved. What's left is still here.",
@@ -82,7 +83,7 @@ export function toWriteError({ code, message }: { code?: string; message?: strin
   return new WriteError(known ?? byCode, code || null)
 }
 
-async function call<T>(db: SupabaseClient, name: string, args: Record<string, unknown>): Promise<T> {
+export async function call<T>(db: SupabaseClient, name: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await db.rpc(name, args)
   if (error) throw toWriteError(error)
   return data as T
@@ -317,9 +318,12 @@ export async function importTxns(
   return { batchId: result.batch_id, added: result.added }
 }
 
-/** Removes everything one import added. */
-export async function undoImport(db: SupabaseClient, batchId: string): Promise<void> {
-  await call(db, 'undo_import', { p_batch_id: batchId })
+/**
+ * Removes everything one import added. `seen` is its rows as they were on screen when the person said so: if any
+ * was changed, added or removed since, it is refused with `figures_changed`.
+ */
+export async function undoImport(db: SupabaseClient, batchId: string, seen?: Txn[]): Promise<void> {
+  await call(db, 'undo_import', { p_batch_id: batchId, ...(seen && { p_seen: seen.map(toSeen) }) })
 }
 
 export interface FinishCheckin {

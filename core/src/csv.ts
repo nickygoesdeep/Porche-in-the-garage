@@ -2,6 +2,7 @@ import Papa from 'papaparse'
 import { parseAmount } from './amounts.js'
 import { addDays } from './dates.js'
 import { fingerprinter, tidyMerchant, tidyText } from './dedupe.js'
+import { FIRST_DATE, LAST_DATE, lengthOf, MOST_CENTS, MOST_MAP, MOST_TEXT } from './limits.js'
 import type { Cents } from './types.js'
 
 /**
@@ -244,6 +245,12 @@ function findHeader(lines: string[], map: CsvMap): Header | string {
 
 const amountColumns = ({ amount, debit, credit }: Columns): number[] => [amount, debit, credit].filter((i) => i >= 0)
 
+/** How long the database finds the columns: it writes a space after each colon and comma. */
+function mapLength(map: CsvMap): number {
+  const fields = Object.values(map).filter((value) => value !== undefined).length
+  return lengthOf(JSON.stringify(map)) + fields * 2 - 1
+}
+
 const NO_AMOUNT = 'no amount, so nothing to import'
 
 const NUMBER_COLUMN = /\b(?:bal|balance|amount|debit|credit|withdrawal|deposit|fee|total|check|ref|reference)s?\b/
@@ -326,6 +333,7 @@ export function parseCsv(
   map: CsvMap,
   accountId: string,
 ): { rows: DraftTxn[]; errors: { line: number; reason: string }[] } {
+  if (mapLength(map) > MOST_MAP) return { rows: [], errors: [{ line: 1, reason: 'the column names are too long' }] }
   const lines = toLines(text)
   const header = findHeader(lines, map)
   if (typeof header === 'string') return { rows: [], errors: [{ line: 1, reason: header }] }
@@ -371,12 +379,17 @@ export function parseCsv(
     if (cells.slice(width).some((c) => c !== '')) return 'more cells than the header'
     const date = readDate(cells)
     if (date === null) return "date can't be read"
+    if (date < FIRST_DATE) return 'date is too long ago'
+    if (date > LAST_DATE) return 'date is too far away'
     if (currency >= 0 && !DOLLARS.includes((cells[currency] ?? '').toUpperCase())) return NOT_DOLLARS
     const amount = readAmount(cells, columns, map.flipSign, habits)
     if (typeof amount === 'string') return amount
+    if (Math.abs(amount) > MOST_CENTS) return 'amount is over a billion dollars'
     const raw = cells[columns.description] ?? ''
     const description = tidyText(raw)
-    rows.push({ date, amount, description, merchant: tidyMerchant(raw), fingerprint: fingerprint(date, amount, description) })
+    const merchant = tidyMerchant(raw)
+    if (Math.max(lengthOf(description), lengthOf(merchant)) > MOST_TEXT) return 'description is over 1,000 characters'
+    rows.push({ date, amount, description, merchant, fingerprint: fingerprint(date, amount, description) })
     return null
   }
 

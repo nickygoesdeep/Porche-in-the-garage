@@ -109,13 +109,13 @@ describe('findTransfers', () => {
     expect(pairs).toEqual(found ? [{ a: 'out', b: 'in' }] : [])
   })
 
-  it('needs opposite amounts in two accounts, counted and not already a transfer', () => {
+  it('needs opposite amounts in two accounts, history included, not already a transfer', () => {
     const o = out('out', 'checking', '2026-01-06')
     const i = into('in', 'savings', '2026-01-06')
     expect(findTransfers([o, { ...i, amount: 20001 }])).toEqual([])
     expect(findTransfers([o, { ...i, amount: -20000 }])).toEqual([])
     expect(findTransfers([o, { ...i, accountId: 'checking' }])).toEqual([])
-    expect(findTransfers([o, { ...i, counted: false }])).toEqual([])
+    expect(findTransfers([o, { ...i, counted: false }])).toHaveLength(1)
     expect(findTransfers([{ ...o, amount: 0 }, { ...i, amount: 0 }])).toEqual([])
     expect(findTransfers(transfer('checking', 'savings', 20000))).toEqual([])
   })

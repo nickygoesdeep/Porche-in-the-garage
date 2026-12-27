@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cashFlow } from '../../core/src/cashflow.js'
+import { transfersToSuggest } from '../../core/src/review.js'
 import { account, jobTxn, ledger, transfer, txn, usd } from './build.js'
 
 const accounts = [account('checking', 'checking', usd(1000)), account('visa', 'card', 0), account('loan', 'loan', usd(-900))]
@@ -25,6 +26,15 @@ describe('cashFlow', () => {
     expect(flow(...transfer('checking', 'visa', usd(300)), ...transfer('checking', 'loan', usd(100)))).toEqual([])
     expect(flow(txn('checking', usd(-12), { adjustment: true }), txn('loan', usd(-9)))).toEqual([])
     expect(flow(...transfer('checking', 'visa', usd(300)), txn('checking', usd(-5))).map((m) => m.moneyOut)).toEqual([usd(5)])
+  })
+
+  it('leaves out a card payment once its two sides are joined, in history too', () => {
+    const past = { date: '2025-11-10', counted: false }
+    const bought = txn('visa', usd(-500), past)
+    const [out, back] = [txn('checking', usd(-500), { ...past, id: 'out' }), txn('visa', usd(500), { ...past, id: 'in' })]
+    const pairs = transfersToSuggest(ledger({ accounts, txns: [bought, out, back] }), [])
+    expect(pairs.map((p) => [p.out.id, p.in.id])).toEqual([['out', 'in']])
+    expect(flow(bought, { ...out, transferId: 't' }, { ...back, transferId: 't' })).toEqual([{ month: '2025-11', moneyIn: 0, moneyOut: usd(500), difference: usd(-500) }])
   })
 
   it('counts history from before an account started, and shows a month with nothing in it', () => {

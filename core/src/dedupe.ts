@@ -62,13 +62,14 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 /**
  * Pairs that look like one move between two accounts; `a` is the money-out row. Closest dates first. A pair
- * that `isDismissed` is left out, and its rows may then match others.
+ * that `isDismissed` is left out, and its rows may then match others. History counts too: it changes no balance, but
+ * both halves of a payment would show as money in and out.
  */
 export function findTransfers(
   txns: Txn[],
   isDismissed: (a: string, b: string) => boolean = () => false,
 ): { a: string; b: string }[] {
-  const free = txns.filter((t) => t.counted && t.transferId === null)
+  const free = txns.filter((t) => t.transferId === null)
   const arrivals = new Map<Cents, Txn[]>()
   for (const t of free) if (t.amount > 0) arrivals.set(t.amount, arrivals.get(t.amount) ?? []).get(t.amount)!.push(t)
   const candidates = free

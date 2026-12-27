@@ -34,7 +34,15 @@ begin
 end
 $$;
 
--- As in 0003, and the same key again returns the first import.
+-- What the bank called a merchant, tidied, as the row arrived. The person can call it something else, but this is
+-- what a rule has to match in the next file.
+alter table public.transactions
+  add column imported_as text check (length(imported_as) <= 1000),
+  add constraint imported_as_for_imports check (imported_as is null or import_batch_id is not null);
+grant insert (imported_as) on public.transactions to authenticated;
+
+-- As in 0003, and the same key again returns the first import. Rules now fill in jobs for purchases only: money
+-- in may be a refund, a payment or something else, so the person says what it is.
 drop function public.import_transactions(uuid, jsonb, jsonb);
 create function public.import_transactions(p_account_id uuid, p_rows jsonb, p_map jsonb, p_key text) returns jsonb
 language plpgsql set search_path = '' as $$
@@ -63,8 +71,8 @@ begin
   end if;
 
   insert into public.import_batches (account_id, key, key_hash) values (p_account_id, p_key, hash) returning id into batch;
-  insert into public.transactions (account_id, date, amount, description, merchant, source, import_batch_id, fingerprint)
-  select p_account_id, r.date, r.amount, r.description, r.merchant, 'csv', batch, r.fingerprint
+  insert into public.transactions (account_id, date, amount, description, merchant, imported_as, source, import_batch_id, fingerprint)
+  select p_account_id, r.date, r.amount, r.description, r.merchant, r.merchant, 'csv', batch, r.fingerprint
   from jsonb_to_recordset(p_rows) r(date date, amount bigint, description text, merchant text, fingerprint text)
   on conflict (user_id, account_id, md5(fingerprint)) where fingerprint is not null do nothing;
   get diagnostics added = row_count;
@@ -73,11 +81,51 @@ begin
   select t.id, j.id, t.amount
   from public.transactions t
   left join public.merchant_rules m
-    on m.user_id = t.user_id and md5(lower(m.merchant)) = md5(lower(t.merchant)) and not tracked
+    on m.user_id = t.user_id and md5(lower(m.merchant)) = md5(lower(t.merchant)) and not tracked and t.amount < 0
   left join public.jobs j on j.user_id = m.user_id and j.id = m.job_id and not j.archived
   where t.user_id = auth.uid() and t.import_batch_id = batch;
   perform private.settle();
   return jsonb_build_object('batch_id', batch, 'added', added);
+end
+$$;
+
+-- As in 0003, and only while the import is as it was seen: the same rows, each unchanged. Left out, it isn't checked.
+drop function public.undo_import(uuid);
+create function public.undo_import(p_batch_id uuid, p_seen jsonb default null) returns void
+language plpgsql set search_path = '' as $$
+begin
+  perform private.begin_write(true);
+  if not exists (select from public.import_batches b where b.user_id = auth.uid() and b.id = p_batch_id) then
+    raise exception 'not_found';
+  end if;
+  if p_seen is not null and exists (
+    with now_there as (
+      select t.id, t.date, t.amount, t.merchant, t.confirmed, t.counted, t.debt_portion, t.transfer_id, (
+        select coalesce(jsonb_agg(jsonb_build_array(p.job_id, p.amount) order by p.job_id, p.amount), '[]')
+        from public.transaction_splits p where p.user_id = t.user_id and p.transaction_id = t.id
+      ) as splits
+      from public.transactions t where t.user_id = auth.uid() and t.import_batch_id = p_batch_id
+    ), seen as (
+      select s.id, s.date, s.amount, s.merchant, s.confirmed, s.counted, s.debt_portion, s.transfer_id, (
+        select coalesce(jsonb_agg(jsonb_build_array(p.job_id, p.amount) order by p.job_id, p.amount), '[]')
+        from jsonb_to_recordset(s.splits) p(job_id uuid, amount bigint)
+      ) as splits
+      from jsonb_to_recordset(p_seen) s(id uuid, date date, amount bigint, merchant text, confirmed boolean, counted boolean,
+        debt_portion bigint, transfer_id uuid, splits jsonb)
+    )
+    (select * from now_there except select * from seen) union all (select * from seen except select * from now_there)
+  ) then
+    raise exception 'figures_changed';
+  end if;
+  -- The other half of a transfer stays, as an ordinary transaction.
+  perform private.unlink(other.id)
+  from public.transactions t
+  join public.transactions other on other.user_id = t.user_id and other.transfer_id = t.transfer_id and other.id <> t.id
+  where t.user_id = auth.uid() and t.import_batch_id = p_batch_id
+    and other.import_batch_id is distinct from p_batch_id;
+  delete from public.transactions t where t.user_id = auth.uid() and t.import_batch_id = p_batch_id;
+  delete from public.import_batches b where b.user_id = auth.uid() and b.id = p_batch_id;
+  perform private.settle();
 end
 $$;
 
@@ -87,6 +135,21 @@ $$;
 
 alter table public.transactions add column adjustment boolean not null default false;
 grant insert (adjustment) on public.transactions to authenticated;
+
+-- The mark takes a row out of money in and out, and out of what needs a job, so only correct_balance may set it.
+-- It names the one row it is about to add in a setting that lasts no longer than that. Nothing in Supabase's API
+-- can set one. Someone able to send SQL could, and all it would get them is a mark on a row of their own.
+create function private.check_adjustment() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.key is null or new.key is distinct from current_setting('ledger.correcting', true) then
+    raise exception 'not_allowed';
+  end if;
+  return new;
+end
+$$;
+create trigger a_adjustment before insert on public.transactions
+  for each row when (new.adjustment) execute function private.check_adjustment();
 
 -- As in 0004, and it now marks the row.
 create or replace function public.correct_balance(p_account_id uuid, p_balance bigint, p_date date, p_key text) returns bigint
@@ -133,11 +196,13 @@ begin
       debt := least(carried, greatest(0, -current));
       debt_part := least(difference - least(difference, greatest(0, -current - debt)), debt);
     end if;
+    perform set_config('ledger.correcting', p_key || '#1', true);
     insert into public.transactions
       (account_id, date, amount, description, merchant, confirmed, counted, debt_portion, source, key, key_hash, adjustment)
     values (p_account_id, p_date, difference, words, words, true, true, debt_part,
       case when private.is_ai() then 'ai' else 'manual' end, p_key || '#1', hash, true)
     returning id into new_id;
+    perform set_config('ledger.correcting', '', true);
     perform private.put_splits(new_id, private.no_job_split(difference));
   end if;
   perform private.settle();
@@ -394,6 +459,48 @@ create policy person_writes on public.dismissed_suggestions for all to authentic
 create trigger a_lock before insert or update or delete on public.dismissed_suggestions
   for each statement execute function private.lock_before_write();
 
+-- Makes a repeating payment a bill and answers the suggestion, together, so that one suggestion can't become two
+-- bills. `p_about` and `p_suggested` are the suggestion's own, whatever the person made of it. `p_rule` is the
+-- merchant whose imports start with the bill from now on, if they asked for that. The same key again returns the
+-- first bill.
+create function public.accept_bill(
+  p_name text, p_target bigint, p_due_date date, p_repeat text, p_about text, p_suggested bigint, p_rule text, p_key text
+) returns uuid
+language plpgsql volatile set search_path = '' as $$
+declare
+  bill public.jobs;
+begin
+  perform private.begin_write(true);
+  perform private.check_key(p_key);
+  select j.* into bill from public.jobs j where j.user_id = auth.uid() and j.key = p_key;
+  if found then
+    if (bill.name, bill.kind, bill.target, bill.due_date, bill.repeat)
+      is distinct from (p_name, 'bill', p_target, p_due_date, p_repeat) then
+      raise exception 'key_reused';
+    end if;
+    return bill.id;
+  end if;
+  -- As core/src/review.ts has it: within 10% it is the same payment, with its price drifting.
+  if exists (
+    select from public.dismissed_suggestions d
+    where d.user_id = auth.uid() and d.kind = 'repeat' and d.about = p_about
+      and d.amount * 10 <= p_suggested * 11 and p_suggested * 10 <= d.amount * 11
+  ) then
+    raise exception 'already_answered';
+  end if;
+  insert into public.jobs (name, kind, target, due_date, repeat, key)
+  values (p_name, 'bill', p_target, p_due_date, p_repeat, p_key) returning * into bill;
+  insert into public.dismissed_suggestions (kind, about, amount) values ('repeat', p_about, p_suggested);
+  if p_rule is not null then
+    update public.merchant_rules r set job_id = bill.id
+    where r.user_id = auth.uid() and md5(lower(r.merchant)) = md5(lower(p_rule));
+    if not found then insert into public.merchant_rules (merchant, job_id) values (p_rule, bill.id); end if;
+  end if;
+  perform private.settle();
+  return bill.id;
+end
+$$;
+
 ------------------------------------------------------------------------------------------------------
 -- Supabase grants every new public function to every API role, and Postgres grants every function to all.
 ------------------------------------------------------------------------------------------------------
@@ -406,7 +513,8 @@ begin
     'import_transactions(uuid, jsonb, jsonb, text)', 'update_transaction(uuid, jsonb, jsonb)',
     'link_transfer(uuid, uuid, bigint, bigint, jsonb, jsonb)', 'remove_transfer(uuid, boolean, jsonb)',
     'create_transfer(uuid, uuid, bigint, date, text, bigint, bigint, jsonb, text, boolean)',
-    'delete_transaction(jsonb)', 'update_transfer(uuid, jsonb, jsonb)', 'give_jobs(jsonb, jsonb)'
+    'delete_transaction(jsonb)', 'update_transfer(uuid, jsonb, jsonb)', 'give_jobs(jsonb, jsonb)',
+    'undo_import(uuid, jsonb)', 'accept_bill(text, bigint, date, text, text, bigint, text, text)'
   ] loop
     execute 'revoke all on function public.' || f || ' from public, anon, authenticated, service_role';
     execute 'grant execute on function public.' || f || ' to authenticated';
@@ -415,3 +523,5 @@ end
 $$;
 revoke all on function private.check_seen(jsonb) from public;
 grant execute on function private.check_seen(jsonb) to authenticated;
+revoke all on function private.check_adjustment() from public;
+grant execute on function private.check_adjustment() to authenticated;

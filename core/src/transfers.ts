@@ -17,6 +17,8 @@ interface Options {
   without?: string[]
   /** On an account's first day, whether it counts rather than being in the starting balance already. */
   countsOnStart?: boolean
+  /** Whether the money-out row counts, where that is known. Otherwise its date says. */
+  outCounts?: boolean
 }
 
 /**
@@ -65,14 +67,16 @@ export function planTransfer(l: Ledger, t: PlannedTransfer, options: Options = {
   const [from, to] = [kindOf(fromAccountId), kindOf(toAccountId)]
   const nothing: TransferPlan = { outDebtPortion: 0, inDebtPortion: 0, spending: 0, jobs: 'none' }
 
-  if (isTracked(to)) return isTracked(from) ? nothing : { ...nothing, spending: amount, jobs: 'any' }
+  // Money that left before its account started was never in anyone's jobs.
+  const canSpend = !isTracked(from) && (options.outCounts ?? counts(l, fromAccountId, date, options.countsOnStart))
+  if (isTracked(to)) return canSpend ? { ...nothing, spending: amount, jobs: 'any' } : nothing
   if (to !== 'card' || !counts(l, toAccountId, date, options.countsOnStart)) return nothing
   if (from === 'card') {
     const moved = options.debtPart ?? balanceTransferPortion(amount, cardOn(l, toAccountId, date, options.without).carried)
     return moved === 0 ? nothing : { ...nothing, outDebtPortion: -moved, inDebtPortion: moved }
   }
   const debtPart = options.debtPart ?? cardCreditPart(l, { accountId: toAccountId, amount, date }, options)
-  if (debtPart === 0 || isTracked(from)) return { ...nothing, inDebtPortion: debtPart }
+  if (debtPart === 0 || !canSpend) return { ...nothing, inDebtPortion: debtPart }
   return { ...nothing, inDebtPortion: debtPart, spending: debtPart, jobs: { debtOf: toAccountId } }
 }
 
