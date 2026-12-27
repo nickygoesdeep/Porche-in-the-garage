@@ -22,10 +22,12 @@ interface Props {
   nav: Nav
   matched: Record<string, Cents>
   onMatched: (matched: Record<string, Cents>) => void
+  /** They are going elsewhere to add what's new, and will want to come back to here. */
+  onLeave: () => void
 }
 
 /** Adding what's new, then comparing each everyday balance with the bank's. */
-export function CatchUpStep({ nav, matched, onMatched }: Props) {
+export function CatchUpStep({ nav, matched, onMatched, onLeave }: Props) {
   const { data, today, readOnly } = useApp()
   const { ledger, checkins } = data
   const panel = usePanel<string>()
@@ -38,6 +40,7 @@ export function CatchUpStep({ nav, matched, onMatched }: Props) {
     const { onClick, ...props } = panel.opener(name)
     return { ...props, disabled: readOnly, onClick: () => (clear(), onClick()) }
   }
+  const importLink = linkTo('/activity/import')
   const done = (words: string) => () => {
     say(words)
     panel.show(null)
@@ -49,7 +52,7 @@ export function CatchUpStep({ nav, matched, onMatched }: Props) {
       {isLongAway && <p>Good to see you. This one check-in covers everything since {formatDay(last, today)}.</p>}
       <p className="lead">Add anything new first. Then see whether each balance matches what your bank says.</p>
       <div className="job-actions">
-        <a {...linkTo('/activity/import')} className="button outline">
+        <a {...importLink} onClick={(event) => (onLeave(), importLink.onClick(event))} className="button outline">
           Import a bank file
         </a>
         <button {...opener('add')} className="button outline">

@@ -7,9 +7,11 @@ export function NoJobs() {
   return (
     <section className="card">
       <p>{jobs.length > 0 ? "All your jobs are archived, so there's none to give money to." : "You don't have any jobs yet."} Add one, then come back.</p>
-      <a {...linkTo('/jobs')} className="button outline start-line">
-        Add a job
-      </a>
+      <div className="actions">
+        <a {...linkTo('/jobs')} className="button outline">
+          Add a job
+        </a>
+      </div>
     </section>
   )
 }

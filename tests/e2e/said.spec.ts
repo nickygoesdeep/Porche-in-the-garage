@@ -143,3 +143,15 @@ test('several notices are told apart, and closing them one by one keeps focus', 
   await button(page, /^Dismiss: /).click()
   await expect(heading(page, 'Jobs')).toBeFocused()
 })
+
+test('money owed is said as "You owe" wherever a balance is', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  await w.account('Visa', 'card', usd(-500), usd(500))
+  const debt = await w.job('Visa debt', 'debt', { accountId: w.accounts.Visa! })
+  await signIn(page)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  await page.goto(`/jobs/${debt}`)
+  await expect(page.getByText('Card balance')).toBeVisible()
+  await expect(page.getByText('You owe $500', { exact: true })).toBeVisible()
+  await expect(page.getByText('-$500')).toHaveCount(0)
+})

@@ -63,7 +63,7 @@ test('an expired session with no connection still opens the saved copy', async (
   await finishSetup(page)
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
   await page.evaluate(() => {
-    const key = Object.keys(localStorage).find((k) => k.startsWith('sb-'))!
+    const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!
     localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), expires_at: 1 }))
   })
   await network.setOffline(true)

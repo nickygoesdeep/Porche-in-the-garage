@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { lazy, Suspense, useState, type ComponentProps, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import type { AccountTools } from './lib/accountTools.js'
 import { startOfActivity } from './lib/activityView.js'
 import { AppContext, type App as AppValue } from './lib/app.js'
 import { afterTry, type Tried } from './lib/deleteAccount.js'
 import { supabase } from './lib/supabase.js'
 import { useDeviceTimezone } from './lib/timezones.js'
+import type { SetupDraft } from './lib/setupPlace.js'
+import { useKeptHere } from './lib/useKeptHere.js'
 import { useLedger } from './lib/useLedger.js'
 import { usePlaceKeeper } from './lib/usePlaceKeeper.js'
 import { useOnline } from './lib/useOnline.js'
@@ -18,7 +20,7 @@ import { Accounts } from './screens/Accounts.js'
 import { Activity } from './screens/Activity.js'
 import { AiLog } from './screens/AiLog.js'
 import { Check } from './screens/Check.js'
-import { CheckIn } from './screens/CheckIn.js'
+import { CheckIn, type Ticks } from './screens/CheckIn.js'
 import { DeleteAccount } from './screens/DeleteAccount.js'
 import { Give } from './screens/Give.js'
 import { Home } from './screens/Home.js'
@@ -97,6 +99,14 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   const writer = useWriter(db, userId, refresh)
   const loaded = state.kind === 'ready' ? state.data.checkins : null
   const place = usePlaceKeeper(db, loaded, state.kind === 'ready' && state.stale === null && !writer.saving, refresh, writer)
+  const isSetUp = state.kind === 'ready' && state.data.checkins.some((c) => c.finishedAt !== null)
+  const setupKept = useKeptHere<SetupDraft>(userId, 'setup')
+  const ticks = useKeptHere<Ticks>(userId, 'ticks')
+  const [, keepSetup] = setupKept
+  // Finished here or on another device.
+  useEffect(() => {
+    if (isSetUp) keepSetup(() => null)
+  }, [isSetUp, keepSetup])
   const route = useRoute()
   const isOnline = useOnline()
   useTitleFocus(route)
@@ -141,7 +151,6 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   }
 
   const { data, stale } = state
-  const isSetUp = data.checkins.some((c) => c.finishedAt !== null)
   const readOnly = stale !== null || writer.saving
   const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, refresh, isSetUp }
   const notices = (more: ReactNode) => (
@@ -170,9 +179,9 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
           {settings}
         </main>
       ) : !isSetUp ? (
-        <Setup notice={notice} />
+        <Setup notice={notice} kept={setupKept} />
       ) : route === '/check-in' ? (
-        <CheckIn notice={notice} />
+        <CheckIn notice={notice} ticks={ticks} />
       ) : (
         <Shell
           route={route}

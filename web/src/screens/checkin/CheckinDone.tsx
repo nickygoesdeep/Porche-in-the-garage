@@ -15,8 +15,16 @@ import { Title } from '../../ui/Title.js'
 import { Words } from '../../ui/Words.js'
 import { CheckinTop } from './CheckinTop.js'
 
+interface Props {
+  checkin: Checkin
+  isMine: boolean
+  notice: ReactNode
+  /** Starts the next one, or null while that isn't due. */
+  onNext: (() => void) | null
+}
+
 /** How the check-in ended, from what was saved, whichever device finished it. */
-export function CheckinDone({ checkin, isMine, notice }: { checkin: Checkin; isMine: boolean; notice: ReactNode }) {
+export function CheckinDone({ checkin, isMine, notice, onNext }: Props) {
   const { data, today } = useApp()
   const { ledger, promises, checkins } = data
   const { dueDate } = useCheckinDue()
@@ -29,7 +37,15 @@ export function CheckinDone({ checkin, isMine, notice }: { checkin: Checkin; isM
     <>
       <CheckinTop notice={notice} />
       <Title>Your check-in is done</Title>
-      {!isMine && <p className="lead">It was finished on another device.</p>}
+      {onNext && (
+        <section className="card" aria-label="A new check-in">
+          <h2>Your next check-in is ready</h2>
+          <button type="button" className="button" onClick={onNext}>
+            Start it
+          </button>
+        </section>
+      )}
+      {!isMine && !onNext && <p className="lead">It was finished on another device.</p>}
       <div className="done-cards">
         {ended && line && (
           <section className="card promise-end" aria-label="Last week's promise">
@@ -50,7 +66,7 @@ export function CheckinDone({ checkin, isMine, notice }: { checkin: Checkin; isM
         <section className="card" aria-label="Next check-in">
           <div className="row">
             <span>Next check-in</span>
-            <strong>{longDay(dueDate, today)}</strong>
+            <strong>{onNext ? 'Ready now' : longDay(dueDate, today)}</strong>
           </div>
           <CheckinReminder />
           <div className="actions">
@@ -66,7 +82,7 @@ export function CheckinDone({ checkin, isMine, notice }: { checkin: Checkin; isM
         </section>
       </div>
       <div className="actions step-actions">
-        <a {...linkTo('/')} className="button">
+        <a {...linkTo('/')} className={onNext ? 'button outline' : 'button'}>
           Back to Home
         </a>
       </div>

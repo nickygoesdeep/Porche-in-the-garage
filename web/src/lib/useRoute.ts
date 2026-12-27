@@ -10,8 +10,8 @@ export type Route = (typeof ROUTES)[number] | `/jobs/${string}` | `/activity/${s
 const JOB = /^\/jobs\/([0-9a-f-]{36})$/
 const TXN = /^\/activity\/([0-9a-f-]{36})$/
 
-/** An address that isn't a screen shows Home. */
-const current = (): Route => {
+/** The screen the address is for. One that isn't a screen shows Home, so this is never anything but our own. */
+export const routeNow = (): Route => {
   const { pathname } = window.location
   return (ROUTES as readonly string[]).includes(pathname) || JOB.test(pathname) || TXN.test(pathname) ? (pathname as Route) : '/'
 }
@@ -30,9 +30,9 @@ export function goTo(route: Route): void {
 }
 
 export function useRoute(): Route {
-  const [route, setRoute] = useState(current)
+  const [route, setRoute] = useState(routeNow)
   useEffect(() => {
-    const update = () => setRoute(current())
+    const update = () => setRoute(routeNow())
     window.addEventListener('popstate', update)
     window.addEventListener(MOVED, update)
     return () => {

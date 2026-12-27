@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react'
 import { APP_NAME } from '../../../core/src/config.js'
 import type { BlockItem } from '../lib/blockLayout.js'
 import { continueWithGoogle } from '../lib/signIn.js'
+import { routeNow } from '../lib/useRoute.js'
 import { usePageReturn } from '../lib/usePageReturn.js'
 import { Icon } from '../ui/Icon.js'
 import { LegalLinks } from '../ui/LegalLinks.js'
@@ -36,7 +37,8 @@ export function Landing({ db, error, deleted = null, isUnsure = false }: { db: S
     if (!db) return
     setLeaving(true)
     setFailure(null)
-    const problem = await continueWithGoogle(db.auth, `${window.location.origin}/`)
+    // Back to the screen they opened, such as from a reminder.
+    const problem = await continueWithGoogle(db.auth, `${window.location.origin}${routeNow()}`)
     if (problem === null) return
     setFailure(problem)
     setLeaving(false)

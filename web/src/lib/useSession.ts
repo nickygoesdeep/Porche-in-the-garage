@@ -1,9 +1,10 @@
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { clearKeptTimezone } from './keptTimezone.js'
 import { clearCopy, signedInUserId } from './savedCopy.js'
 import { signInProblem } from './signIn.js'
 import { signInReturn } from './signInReturn.js'
+import { clearKept } from './useKeptHere.js'
 import { clearUnsettled } from './unsettled.js'
 
 export type Session =
@@ -16,7 +17,13 @@ function clearDevice() {
   clearCopy()
   clearUnsettled()
   clearKeptTimezone()
+  clearKept()
 }
+
+/** They are signing out themselves, or deleting their account, so there is nothing to explain. */
+let isLeaving = false
+
+const ENDED = "You were signed out. Sign in to carry on. Nothing is shown until you do, so that nobody else can see your money here."
 
 const signedOut = (error: string | null = null): Session => ({ kind: 'signed-out', error })
 
@@ -38,19 +45,30 @@ export function useSession(auth: SupabaseClient['auth']): Session {
   // Someone offline isn't kept waiting while Supabase tries to renew it.
   const [session, setSession] = useState<Session>(() => (navigator.onLine ? null : storedSession()) ?? { kind: 'loading' })
 
+  /** Someone was signed in here when the app opened. */
+  const wasSignedIn = useRef(signedInUserId() !== null)
+
   useEffect(() => {
     let live = true
+    const ended = () => (wasSignedIn.current && !isLeaving ? ENDED : null)
     // Signing out in another tab arrives here too.
     const { data } = auth.onAuthStateChange((event, current) => {
       if (event === 'INITIAL_SESSION') return
       if (event === 'SIGNED_OUT') clearDevice()
-      setSession(current ? { kind: 'signed-in', userId: current.user.id } : signedOut())
+      setSession(current ? { kind: 'signed-in', userId: current.user.id } : signedOut(ended()))
+      wasSignedIn.current = current !== null
     })
     const check = async () => {
       const found = await findSession(auth)
       if (!live) return
       if (found.kind === 'signed-out') clearDevice()
-      setSession(found)
+      const why = ended()
+      setSession((now) => {
+        if (found.kind !== 'signed-out' || found.error) return found
+        // It may have been said already, when Supabase ended the session while it was being looked for.
+        return signedOut(now.kind === 'signed-out' ? now.error : why)
+      })
+      wasSignedIn.current = found.kind === 'signed-in'
     }
     void check()
     const recheck = () => void check()
@@ -67,9 +85,14 @@ export function useSession(auth: SupabaseClient['auth']): Session {
 
 /** Signs out this device, with or without a connection. The `SIGNED_OUT` event does the rest. */
 export async function signOut(auth: SupabaseClient['auth']): Promise<void> {
-  clearDevice()
-  const { error } = await auth.signOut({ scope: 'local' })
-  if (error) console.warn('sign-out was not confirmed by the server', error.name)
+  isLeaving = true
+  try {
+    clearDevice()
+    const { error } = await auth.signOut({ scope: 'local' })
+    if (error) console.warn('sign-out was not confirmed by the server', error.name)
+  } finally {
+    isLeaving = false
+  }
 }
 
 /**

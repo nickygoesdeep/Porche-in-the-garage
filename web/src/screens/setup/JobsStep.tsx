@@ -21,14 +21,12 @@ import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
 
-export function JobsStep({ onNext, onBack }: StepProps) {
+export function JobsStep({ onNext, onBack, draft: { picked, own }, onDraft }: StepProps) {
   const { db, data, readOnly } = useApp()
   const jobs = jobsInOrder(data.ledger.jobs)
   const save = useSave()
   const { said, say } = useSaid()
-  const [picked, setPicked] = useState<Record<string, JobFields>>({})
   const [errors, setErrors] = useState<Record<string, JobErrors>>({})
-  const [addingOwn, setAddingOwn] = useState(false)
   /** Their own job has something typed that isn't added yet, and whether they were told. */
   const [ownTyped, setOwnTyped] = useState(false)
   const [asked, setAsked] = useState(false)
@@ -36,9 +34,11 @@ export function JobsStep({ onNext, onBack }: StepProps) {
   const starters = starterJobs(data.ledger)
 
   const change = (slug: string, part: Partial<JobFields>) =>
-    setPicked((now) => ({ ...now, [slug]: { ...now[slug]!, ...part } }))
+    onDraft({ picked: { ...picked, [slug]: { ...picked[slug]!, ...part } } })
   function toggle({ slug, name, kind, accountId }: StarterJob, on: boolean) {
-    setPicked(({ [slug]: _, ...rest }) => (on ? { ...rest, [slug]: emptyJobFields({ name, kind, accountId, rate: rateText(aprOf(data.ledger, accountId)) }) } : rest))
+    const { [slug]: _, ...rest } = picked
+    const fresh = () => emptyJobFields({ name, kind, accountId, rate: rateText(aprOf(data.ledger, accountId)) })
+    onDraft({ picked: on ? { ...rest, [slug]: fresh() } : rest })
   }
 
   function submit(): boolean {
@@ -63,7 +63,9 @@ export function JobsStep({ onNext, onBack }: StepProps) {
     }
     // Any that were saved are no longer offered, so carrying on after a failure adds only the rest.
     void save.run(...wanted).then((saved) => {
-      if (saved) onNext()
+      if (!saved) return
+      onDraft({ picked: {} })
+      onNext()
     })
     return true
   }
@@ -80,10 +82,12 @@ export function JobsStep({ onNext, onBack }: StepProps) {
           ))}
         </ul>
       )}
-      {addingOwn ? (
+      {own ? (
         <section className="card" aria-label="Your own job">
           <JobForm
-            onClose={() => setAddingOwn(false)}
+            start={own}
+            onFields={(fields) => onDraft({ own: fields })}
+            onClose={() => onDraft({ own: null })}
             onAdded={(name) => say(`${name} is added.`)}
             onTyped={(isTyped) => {
               setAsked(false)
@@ -92,7 +96,7 @@ export function JobsStep({ onNext, onBack }: StepProps) {
           />
         </section>
       ) : (
-        <button className="button outline" onClick={() => setAddingOwn(true)}>
+        <button className="button outline" onClick={() => onDraft({ own: emptyJobFields() })}>
           Add your own
         </button>
       )}

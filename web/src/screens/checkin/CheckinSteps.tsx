@@ -23,16 +23,23 @@ import type { Nav } from './StepActions.js'
 /** These depend on the open promise, not on work to do, so one that has gone is never kept on screen. */
 const OF_PROMISES: readonly StepName[] = ['review_promise', 'make_promise']
 
+interface Props {
+  dueDate: string
+  notice: ReactNode
+  /** The balances the person said match their bank, by account. Kept by the app, since adding what's new can take them elsewhere. */
+  matched: Record<string, Cents>
+  onMatched: (matched: Record<string, Cents>) => void
+  onFinished: () => void
+}
+
 /** One screen for each step that has something to do. Finishing saves the promises and the check-in together. */
-export function CheckinSteps({ dueDate, notice, onFinished }: { dueDate: string; notice: ReactNode; onFinished: () => void }) {
+export function CheckinSteps({ dueDate, notice, matched, onMatched, onFinished }: Props) {
   const { db, data, today } = useApp()
   const { ledger, promises, checkins } = data
   const open = promises.find((p) => p.result === 'open') ?? null
   const place = useCheckinPlace(dueDate, checkins.find((c) => c.dueDate === dueDate))
   const save = useSave()
   const [draft, setDraft] = useState(noDraft)
-  /** The balances the person said match their bank, by account. */
-  const [matched, setMatched] = useState<Record<string, Cents>>({})
   // A step visited here stays, even with nothing left to do in it, so that nothing goes from under the person.
   const [visited, setVisited] = useState<StepName[]>([])
 
@@ -77,7 +84,7 @@ export function CheckinSteps({ dueDate, notice, onFinished }: { dueDate: string;
       {place.step === 'make_promise' && at !== 'make_promise' && at !== 'review_promise' && (
         <p className="lead">There is already a promise for this week, so there is none to make.</p>
       )}
-      {at === 'catch_up' && <CatchUpStep nav={nav} matched={matched} onMatched={setMatched} />}
+      {at === 'catch_up' && <CatchUpStep nav={nav} matched={matched} onMatched={onMatched} onLeave={() => place.setStep('catch_up')} />}
       {at === 'confirm' && <ConfirmStep nav={nav} />}
       {at === 'cover' && <CoverStep nav={nav} />}
       {at === 'assign' && <AssignStep nav={nav} />}

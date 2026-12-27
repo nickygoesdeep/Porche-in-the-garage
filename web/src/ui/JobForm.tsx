@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Job } from '../../../core/src/types.js'
 import { useApp } from '../lib/app.js'
 import { addJobSteps } from '../lib/addJobSteps.js'
@@ -13,6 +13,9 @@ import { JobFormFields } from './JobFormFields.js'
 
 interface Props {
   onClose: () => void
+  /** What the form holds to begin with, for a screen that keeps what is typed, and is told of each change. */
+  start?: JobFields
+  onFields?: (fields: JobFields) => void
   /** Runs before that once a job is saved, with its name. */
   onAdded?: (name: string) => void
   /** Told whether the form holds anything not saved yet. */
@@ -20,13 +23,19 @@ interface Props {
 }
 
 /** Adds one job of any kind. A debt job is for a card or loan that doesn't have one. */
-export function JobForm({ onClose, onAdded, onTyped }: Props) {
+export function JobForm({ onClose, start: kept, onFields, onAdded, onTyped }: Props) {
   const { db, data } = useApp()
   const { ledger } = data
   const save = useSave()
-  const [fields, setFields] = useState(emptyJobFields)
+  const [fields, setFields] = useState(() => kept ?? emptyJobFields())
+  const latest = useRef(fields)
   const [errors, setErrors] = useState<JobErrors>({})
-  const change = (part: Partial<JobFields>) => setFields((now) => ({ ...now, ...part }))
+  const change = (part: Partial<JobFields>) => {
+    // Two parts can change at once, so each starts from the last.
+    latest.current = { ...latest.current, ...part }
+    setFields(latest.current)
+    onFields?.(latest.current)
+  }
   const debts = starterJobs(ledger).filter((s) => s.kind === 'debt')
   // Choosing a kind alone loses nothing worth asking about.
   const start = emptyJobFields()
