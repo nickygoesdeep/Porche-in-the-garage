@@ -71,7 +71,7 @@ function placeOf(cursor: string): Place {
 const listTransactions = readTool({
   name: 'list_transactions',
   title: 'Transactions',
-  description: `Transactions, newest first, with any filters you give all applied together. "total" is how many match. When "more" is true, call again with the same filters and next_cursor. Money out is negative. "counted": false is history from before the account was set up, which changes no figure. "confirmed": false means the person hasn't looked it over yet. ${UNTRUSTED}`,
+  description: `Transactions, newest first, with any filters you give all applied together. "total" is how many match. When "more" is true, call again with the same filters and next_cursor. Money out is negative. "off_old_balance" is the part of money in on a card that paid off its old balance: it added no free money. "counted": false is history from before the account was set up, which changes no figure. "confirmed": false means the person hasn't looked it over yet. ${UNTRUSTED}`,
   input: z.strictObject({
     from_date: date.optional().describe('On or after this day, YYYY-MM-DD.'),
     to_date: date.optional().describe('On or before this day, YYYY-MM-DD.'),
@@ -107,7 +107,7 @@ const listTransactions = readTool({
 const listJobs = readTool({
   name: 'list_jobs',
   title: 'Jobs',
-  description: `Every job (what money is set aside for) with what it holds. "available" is what is in it now, and below zero is overspent. "amount" is what it is meant to hold, "needed" is what "available" is measured against now, and "short" is how much more it needs now. A bill's due_date is its next unpaid one. ${EQUATION} ${UNTRUSTED}`,
+  description: `Every job (what money is set aside for) with what it holds. "available" is what is in it now, and below zero is overspent. "amount" is what it is meant to hold, "needed" is what "available" is measured against now, and "short" is how much more it needs now. A bill's due_date is its next unpaid one. An archived job has no state, needed, short or due_date. ${EQUATION} ${UNTRUSTED}`,
   input: NOTHING,
   async run(caller) {
     const books = await loadBooks(caller)

@@ -1,6 +1,7 @@
+import { hasJobs } from './activity.js'
 import { balanceTransferPortion, splitCardCredit } from './cards.js'
 import { accountBalance, carriedDebt, isTracked } from './ledger.js'
-import type { Cents, Ledger, Split } from './types.js'
+import type { Cents, Ledger, Split, Txn } from './types.js'
 
 export interface PlannedTransfer {
   fromAccountId: string
@@ -60,6 +61,23 @@ export function cardCreditPart(
   const { owed, carried } = cardOn(l, accountId, date, without)
   return splitCardCredit(amount, owed, carried).debtPart
 }
+
+/** The part of a row that came off a card's old balance, or null for one that isn't money in on a card. */
+export function offOldBalance(l: Ledger, t: Txn): Cents | null {
+  if (t.amount <= 0 || !l.accounts.some((a) => a.id === t.accountId && a.kind === 'card')) return null
+  if (t.confirmed || t.transferId !== null) return t.debtPortion
+  // Of several on one day, each finds the new charges that the ones before it left.
+  const later = l.txns.filter((o) => o.accountId === t.accountId && o.date === t.date && o.amount > 0 && isAfter(o, t))
+  return cardCreditPart(l, t, { without: [t.id, ...later.map((o) => o.id)], countsOnStart: t.counted })
+}
+const isAfter = (a: Txn, b: Txn): boolean => (a.createdAt === b.createdAt ? a.id > b.id : a.createdAt > b.createdAt)
+
+/** How much of the money in among these rows became free money and has no job yet. */
+export const freeFrom = (l: Ledger, rows: Txn[]): Cents =>
+  rows
+    .filter((t) => t.amount > 0 && hasJobs(l, t))
+    .map((t) => t.splits.filter((s) => s.jobId === null).reduce((sum, s) => sum + s.amount, 0) - (offOldBalance(l, t) ?? 0))
+    .reduce((sum, free) => sum + Math.max(0, free), 0)
 
 export function planTransfer(l: Ledger, t: PlannedTransfer, options: Options = {}): TransferPlan {
   const { fromAccountId, toAccountId, amount, date } = t

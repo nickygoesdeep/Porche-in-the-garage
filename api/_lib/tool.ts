@@ -41,6 +41,9 @@ export class ToolError extends Error {
   }
 }
 
+/** For whatever is refused because it isn't as the AI last saw it. */
+export const CHANGED_SINCE = 'Something has changed since you last read it, so nothing was done. Read it again, then decide.'
+
 /** Refuses the whole list if anything is wrong with any of it. `index` counts from 0. */
 export function refuseProblems(message: string, problems: (string | null)[]): void {
   const found = problems.flatMap((problem, index) => (problem === null ? [] : [{ index, problem }]))

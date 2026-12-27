@@ -5,26 +5,35 @@ import { availableIn, summary } from '../../core/src/ledger.js'
 import { promiseTitle } from '../../core/src/promises.js'
 import { debtsWithoutJob, nextDue } from '../../core/src/shortfall.js'
 import { mostToPromise, promiseTargets } from '../../core/src/suggestPromise.js'
+import { freeFrom } from '../../core/src/transfers.js'
 import type { Job, Ledger, Split, Txn } from '../../core/src/types.js'
 import { loadAsAdded } from '../../data/agentLog.js'
-import { rowByKey } from '../../data/insertOnce.js'
+import { hasRowsOf, rowByKey } from '../../data/insertOnce.js'
 import { addJob } from '../../data/jobs.js'
 import { toJob, type Row } from '../../data/loadLedger.js'
 import { addPromise, loadPromises, toPromise } from '../../data/promises.js'
 import { addTxns, assignMoney, proposeJobs, updateJob, WriteError, type JobPatch } from '../../data/writes.js'
 import { loadAfter, loadBooks } from './books.js'
-import { addTool, anyCents, changeTool, date, EQUATION, id, key, positiveCents, refuseProblems, signedCents, ToolError, UNTRUSTED, type Caller } from './tool.js'
+import { addTool, anyCents, CHANGED_SINCE, changeTool, date, EQUATION, id, key, positiveCents, refuseProblems, signedCents, ToolError, UNTRUSTED, type Caller } from './tool.js'
 import { jobName, jobView, money, moneyOrNull, promiseView, txnView } from './toolResults.js'
 import { digest, jobVersions, txnVersions } from './versions.js'
 
 const MOST_ROWS = 100
 const NO_FIGURES = "It is saved, but the figures after it couldn't be loaded. Read them again."
-const LOOK_AGAIN = 'Something has changed since you last read it, so nothing was done. Read it again, then decide.'
 
-/** Where the database keeps an AI's key. Two apps, or two tools, can pick the same one without meeting. "ai-" marks it as one to keep used. */
+/** Where the database keeps an AI's key. Two apps, or two tools, can pick the same one without meeting. 0011 goes by this exact shape to keep a key used. */
 const storedKey = ({ clientId }: Caller, tool: string, theirs: string): string => `ai-${digest([clientId, tool, theirs])}`
 
 const jobEnd = (l: Ledger, jobId: string | null) => ({ job_id: jobId, job_name: jobName(l, jobId), available: money(availableIn(l, jobId)) })
+
+/** What the money in among these rows did, so that nobody goes looking for free money that never came. */
+function moneyInNote(l: Ledger, rows: Txn[]) {
+  const free = freeFrom(l, rows)
+  const note = free > 0
+    ? 'This much of the money in is free money with no job yet. Use assign_money to give it one.'
+    : 'None of the money in is waiting for a job. It paid off an old card balance, is from before the account was set up, is on an account that counts toward net worth only, or has a job already.'
+  return { became_free_money: money(free), note }
+}
 
 /** Rows as they are now, with free money, or null when that can't be loaded. */
 const rowsAfter = (caller: Caller, ids: string[]) =>
@@ -32,13 +41,17 @@ const rowsAfter = (caller: Caller, ids: string[]) =>
     const { ledger } = await loadBooks(caller)
     const rows = ids.flatMap((one) => ledger.txns.filter((t) => t.id === one))
     const versions = await txnVersions(caller.db, rows)
-    return { no_job_yet: money(summary(ledger).noJobYet), transactions: rows.map((t) => txnView(t, ledger, versions.get(t.id))) }
+    return {
+      no_job_yet: money(summary(ledger).noJobYet),
+      ...(rows.some((t) => t.amount > 0) && { money_in: moneyInNote(ledger, rows) }),
+      transactions: rows.map((t) => txnView(t, ledger, versions.get(t.id))),
+    }
   })
 
 const addTransactions = addTool({
   name: 'add_transactions',
   title: 'Add transactions',
-  description: `Records up to ${MOST_ROWS} purchases or money received that aren't in the app yet, all or none. It moves no real money. Look with list_transactions first, so nothing is added twice. Each arrives not confirmed, for the person to look over. A purchase can be given a job. Money in always arrives with no job: use assign_money to give it one. Not for moves between the person's own accounts, which they record in the app. ${UNTRUSTED}`,
+  description: `Records up to ${MOST_ROWS} purchases or money received that aren't in the app yet, all or none. It moves no real money. Look with list_transactions first, so nothing is added twice. Each arrives not confirmed, for the person to look over. A purchase can be given a job. Money in always arrives with no job. The answer's money_in says how much of it became free money, which assign_money can give a job. Not for moves between the person's own accounts, which they record in the app. ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     transactions: z
@@ -58,10 +71,10 @@ const addTransactions = addTool({
   async run(caller, input) {
     const rows = input.transactions
     const refuse = (problemOf: (r: (typeof rows)[number]) => string | null) => refuseProblems("Some of these can't be added, so none were.", rows.map(problemOf))
-    refuse((r) => (r.amount_cents > 0 && r.job_id !== undefined ? 'Money in arrives with no job. Leave job_id out, then use assign_money.' : null))
+    refuse((r) => (r.amount_cents > 0 && r.job_id !== undefined ? 'Money in arrives with no job. Leave job_id out. What becomes free money can get one from assign_money.' : null))
     const stored = storedKey(caller, 'add_transactions', input.key)
     // What was added already was right when it was added, so a call sent again isn't judged by how things are now.
-    const isAgain = (await rowByKey(caller.db, 'transactions', `${stored}#1`)) !== null
+    const isAgain = await hasRowsOf(caller.db, stored)
     if (!isAgain) {
       const { ledger, today } = await loadBooks(caller)
       refuse((r) => {
@@ -89,11 +102,13 @@ const addTransactions = addTool({
       })),
       stored,
     )
+    // The rows that are still there, when the call was made before.
+    const removed = rows.length - ids.length
     const after = await rowsAfter(caller, ids)
     return {
       result: isAgain ? 'already_added' : 'added',
       transaction_ids: ids,
-      ...(rows.some((r) => r.amount_cents > 0) && { money_in: 'Money in arrived with no job. Use assign_money to give it one.' }),
+      ...(removed > 0 && { removed_since: { count: removed, note: 'The rest of what this call added has since been removed, and was not added again.' } }),
       ...(after ?? { note: NO_FIGURES }),
     }
   },
@@ -113,7 +128,7 @@ const isSplitAs = (t: Txn, splits: Split[]): boolean => {
 const categorizeTransactions = changeTool({
   name: 'categorize_transactions',
   title: 'Give purchases their jobs',
-  description: `Says which job each of up to ${MOST_ROWS} purchases was for, all or none, in place of what it said before. Only for money out: money in gets a job through assign_money. Give each one's version from list_transactions: if it has changed since, nothing is done. Each goes back to not confirmed, for the person to look over. One already as you want it is left alone. ${UNTRUSTED}`,
+  description: `Says which job each of up to ${MOST_ROWS} purchases was for, all or none, in place of what it said before. Only for money out: what money in added to the free money gets a job through assign_money. Give each one's version from list_transactions: if it has changed since, nothing is done. Each goes back to not confirmed, for the person to look over. One already as you want it is left alone. ${UNTRUSTED}`,
   input: z.strictObject({
     transactions: z
       .array(
@@ -142,7 +157,7 @@ const categorizeTransactions = changeTool({
       const t = found[i]
       if (!t) return 'There is no transaction with that transaction_id.'
       if (rows.findIndex((o) => o.transaction_id === r.transaction_id) < i) return 'That transaction is in the list twice.'
-      if (t.amount >= 0) return 'That is money in. Use assign_money to give it a job.'
+      if (t.amount >= 0) return 'That is money in, and this tool is only for money out. What it added to the free money can get a job from assign_money.'
       if (!hasJobs(ledger, t)) return "That one has no job: it is a transfer, a balance adjustment, history, or on an account that counts toward net worth only."
       if (r.jobs.length > 1 && r.jobs.some((p) => p.amount_cents === undefined)) return 'Give every part an amount_cents.'
       return r.jobs.map((p) => (p.job_id === null || t.splits.some((s) => s.jobId === p.job_id) ? null : jobProblem(ledger, p.job_id))).find((problem) => problem !== null) ?? null
@@ -156,7 +171,7 @@ const categorizeTransactions = changeTool({
     if (toDo.length > 0) {
       const versions = await txnVersions(caller.db, toDo.map(({ txn }) => txn))
       const changed = toDo.filter(({ txn, version }) => versions.get(txn.id) !== version)
-      if (changed.length > 0) throw new ToolError(LOOK_AGAIN, { changed_transaction_ids: changed.map(({ txn }) => txn.id) })
+      if (changed.length > 0) throw new ToolError(CHANGED_SINCE, { changed_transaction_ids: changed.map(({ txn }) => txn.id) })
       await proposeJobs(caller.db, toDo)
     }
     const after = await rowsAfter(caller, rows.map((r) => r.transaction_id))
@@ -171,7 +186,7 @@ const categorizeTransactions = changeTool({
 const assignMoneyTool = addTool({
   name: 'assign_money',
   title: 'Move money between jobs',
-  description: `Gives free money a job, takes it back, or moves it from one job to another. Null is "no job yet", the free money. No real money moves. Only money that is there can be moved. Give what each end held when you decided: if either is different by now, nothing is done. ${EQUATION}`,
+  description: `Gives free money a job, takes it back, or moves it from one job to another. Null is "no job yet", the free money. No real money moves. Only money that is there can be moved. Give what each end held when you decided: if either is different by now, nothing is done. ${EQUATION} ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     from_job_id: id.nullable().describe('Null takes it from the free money.'),
@@ -229,7 +244,7 @@ const createJob = addTool({
   name: 'create_job',
   title: 'Add a job',
   description:
-    'Adds a job: something to set money aside for. It starts empty, so use assign_money to put money in it. Look at list_jobs first, so there aren’t two for one thing. A bill has an amount, a due date and how often it repeats. Spending has an amount for each month. A goal has an amount and can have a date. A debt job pays off one card or loan, and each has at most one.',
+    `Adds a job: something to set money aside for. It starts empty, so use assign_money to put money in it. Look at list_jobs first, so there aren’t two for one thing. A bill has an amount, a due date and how often it repeats. Spending has an amount for each month. A goal has an amount and can have a date. A debt job pays off one card or loan, and each has at most one. ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     name,
@@ -295,7 +310,7 @@ const updateJobTool = changeTool({
     }
     const isSo = Object.keys(patch).length === 0
     if (!isSo) {
-      if ((await jobVersions(caller.db, [job], books)).get(job.id) !== input.version) throw new ToolError(LOOK_AGAIN)
+      if ((await jobVersions(caller.db, [job], books)).get(job.id) !== input.version) throw new ToolError(CHANGED_SINCE)
       await updateJob(caller.db, job.id, patch, { today, seen: job, ...(job.kind === 'bill' && { nextDue: due }) })
     }
     return { result: isSo ? 'already_so' : 'changed', job_id: job.id, ...((await jobAfter(caller, job.id)) ?? { note: NO_FIGURES }) }

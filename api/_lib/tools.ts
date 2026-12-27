@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { LoadError, loadAccess } from '../../data/loadLedger.js'
 import { WriteError, type WriteErrorCode } from '../../data/writes.js'
 import { READ_TOOLS } from './readTools.js'
-import { EQUATION, ToolError, UNTRUSTED, type Caller, type Tool } from './tool.js'
+import { CHANGED_SINCE, EQUATION, ToolError, UNTRUSTED, type Caller, type Tool } from './tool.js'
 import { WRITE_TOOLS } from './writeTools.js'
 
 const TOOLS: Tool[] = [...READ_TOOLS, ...WRITE_TOOLS]
@@ -21,7 +21,7 @@ const WORDS: Partial<Record<WriteErrorCode, string>> = {
   key_reused: KEY_USED,
   cancelled: KEY_USED,
   figures_changed: 'The figures have changed since you last read them, so nothing was done. Read them again, then decide.',
-  changed_since: 'Something has changed since you last read it, so nothing was done. Read it again, then decide.',
+  changed_since: CHANGED_SINCE,
   failed: "We couldn't confirm that it was saved. Send exactly the same call again: it can't be done twice.",
 }
 

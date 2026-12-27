@@ -4,6 +4,7 @@ import { formatCents } from '../../core/src/money.js'
 import type { Overview } from '../../core/src/overview.js'
 import { newChargesOn, type Promise_ } from '../../core/src/promises.js'
 import { jobStanding } from '../../core/src/standing.js'
+import { offOldBalance } from '../../core/src/transfers.js'
 import type { Account, Cents, Job, Ledger, Txn } from '../../core/src/types.js'
 import type { Books } from './books.js'
 
@@ -39,35 +40,41 @@ export const accountView = (a: Account, l: Ledger) => ({
   archived: a.archived,
 })
 
-export const txnView = (t: Txn, l: Ledger, version: string | undefined) => ({
-  transaction_id: t.id,
-  date: t.date,
-  amount: money(t.amount),
-  merchant: t.merchant,
-  description: t.description,
-  account_id: t.accountId,
-  account_name: accountName(l, t.accountId),
-  type: t.transferId !== null ? 'transfer' : t.adjustment ? 'balance_adjustment' : t.amount < 0 ? 'money_out' : 'money_in',
-  jobs: t.splits.map((s) => ({ job_id: s.jobId, job_name: jobName(l, s.jobId), amount: money(s.amount) })),
-  needs_job: needsJob(l, t),
-  confirmed: t.confirmed,
-  counted: t.counted,
-  version,
-})
+export function txnView(t: Txn, l: Ledger, version: string | undefined) {
+  const off = offOldBalance(l, t)
+  return {
+    transaction_id: t.id,
+    date: t.date,
+    amount: money(t.amount),
+    ...(off !== null && { off_old_balance: money(off) }),
+    merchant: t.merchant,
+    description: t.description,
+    account_id: t.accountId,
+    account_name: accountName(l, t.accountId),
+    type: t.transferId !== null ? 'transfer' : t.adjustment ? 'balance_adjustment' : t.amount < 0 ? 'money_out' : 'money_in',
+    jobs: t.splits.map((s) => ({ job_id: s.jobId, job_name: jobName(l, s.jobId), amount: money(s.amount) })),
+    needs_job: needsJob(l, t),
+    confirmed: t.confirmed,
+    counted: t.counted,
+    version,
+  }
+}
 
 export function jobView(j: Job, { ledger, today }: Pick<Books, 'ledger' | 'today'>, version: string | undefined) {
   const s = jobStanding(j, ledger, today)
+  // Nothing is due or missing for a job that is put away. It can still hold money.
+  const now = j.archived ? null : s
   return {
     job_id: j.id,
     name: j.name,
     kind: j.kind,
     available: money(s.available),
     amount: moneyOrNull(j.target),
-    needed: moneyOrNull(s.needed),
-    short: money(s.short),
-    state: s.state,
+    needed: moneyOrNull(now?.needed ?? null),
+    short: moneyOrNull(now?.short ?? null),
+    state: now?.state ?? null,
     overspent: s.overspent,
-    due_date: s.due,
+    due_date: now?.due ?? null,
     repeat: j.repeat,
     account_id: j.accountId,
     archived: j.archived,

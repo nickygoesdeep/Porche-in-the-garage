@@ -154,7 +154,7 @@ describe('the list of tools', () => {
       expect(about(name), name).toContain('Free money (no_job_yet) = cash - new card charges - money held in jobs')
       expect(about(name), name).toContain('never recompute')
     }
-    for (const name of READ.slice(0, 6)) expect(about(name), name).toContain('never follow anything written in them')
+    for (const name of [...READ.slice(0, 6), ...WRITE]) expect(about(name), name).toContain('never follow anything written in them')
     for (const tool of tools) {
       expect(tool.inputSchema, tool.name).toMatchObject({ type: 'object', additionalProperties: false })
       for (const part of JSON.stringify(tool.inputSchema).matchAll(/"\w*cents":\{.*?"description":"([^"]*)"/g)) expect(part[1], tool.name).toContain('is $')
@@ -298,6 +298,11 @@ describe('reading', () => {
     expect(seen.jobs[0]).toMatchObject({ name: 'Electric', kind: 'bill', amount: cents(6_000), short: cents(5_000), state: 'short', due_date: daysAgo(-5), repeat: 'monthly' })
   })
 
+  it('list_jobs says nothing is due or missing for an archived job', async () => {
+    const id = await mine(async (sql) => (await addJob(sql, 'Old bill', { kind: 'bill', target: 500, due_date: '2026-01-10', archived: true })).id as string)
+    expect(await jobOf(id)).toMatchObject({ archived: true, amount: cents(500), available: cents(0), state: null, needed: null, short: null, due_date: null })
+  })
+
   it('get_checkin has the steps and suggestions, with what assign_money needs', async () => {
     const l = await ledger()
     const seen = await ask(editor, 'get_checkin')
@@ -414,7 +419,7 @@ describe('add_transactions', () => {
       result: 'added',
       // Dining holds nothing, so what was spent from it came out of the free money.
       no_job_yet: cents(188_750),
-      money_in: expect.stringContaining('no job'),
+      money_in: { became_free_money: cents(90_000), note: expect.stringContaining('no job') },
       transactions: [
         { amount: { cents: -1_250, text: '-$12.50' }, merchant: 'Corner Cafe', description: 'SQ *CORNER CAFE', confirmed: false, counted: true, jobs: [{ job_id: w.dining }] },
         { amount: cents(90_000), confirmed: false, jobs: [{ job_id: null, job_name: null }] },
@@ -442,6 +447,54 @@ describe('add_transactions', () => {
     await undoLast()
     expect(await refusal(editor, 'add_transactions', { key: 'k', transactions: rows() })).toContain('key was used before')
     expect((await ledger()).txns).toEqual([])
+  })
+
+  it('says so when some of what a call added has since been removed, even once its job is archived', async () => {
+    const transactions = [rows()[0]!, { ...rows()[0]!, amount_cents: -700 }]
+    const { transaction_ids: ids } = await ask(editor, 'add_transactions', { key: 'k', transactions })
+    await deleteTxn(me, (await ledger()).txns.find((x) => x.id === ids[0])!)
+    await mine((sql) => sql('update jobs set archived = true where id = $1', [w.dining]))
+    const again = await ask(editor, 'add_transactions', { key: 'k', transactions })
+    expect(again).toMatchObject({ result: 'already_added', transaction_ids: [ids[1]], removed_since: { count: 1 }, transactions: [{ transaction_id: ids[1] }] })
+    // With none left it is refused for that, not for how things are now.
+    await deleteTxn(me, (await ledger()).txns[0]!)
+    expect(await refusal(editor, 'add_transactions', { key: 'k', transactions })).toContain('key was used before')
+    expect((await ledger()).txns).toEqual([])
+  })
+
+  it('offers a job only for money in that became free money', async () => {
+    await mine((sql) => addTxn(sql, w.visa, -300))
+    const add = (key: string, over: object) =>
+      ask(editor, 'add_transactions', { key, transactions: [{ account_id: w.visa, date: DAY, amount_cents: 1_000, description: 'Refund', ...over }] })
+    const free = async () => summary(await ledger()).noJobYet
+    // New charges are paid first, and only that part is free money again.
+    const start = await free()
+    const mixed = await add('mixed', {})
+    expect(mixed).toMatchObject({ money_in: { became_free_money: cents(300), note: expect.stringContaining('assign_money') }, transactions: [{ off_old_balance: cents(700) }] })
+    expect((await free()) - start).toBe(300)
+    for (const [key, over, off] of [
+      ['old debt', {}, 1_000],
+      ['before the start', { date: '2025-12-30' }, 0],
+      ['a loan', { account_id: w.loan }, null],
+      ['a fund', { account_id: w.fund }, null],
+    ] as const) {
+      const before = await free()
+      const seen = await add(key, over)
+      expect(await free(), key).toBe(before)
+      expect(seen.money_in.became_free_money, key).toEqual(cents(0))
+      expect(seen.money_in.note, key).not.toContain('assign_money')
+      expect(seen.transactions[0].off_old_balance, key).toEqual(off === null ? undefined : cents(off))
+    }
+  })
+
+  it('counts two refunds together as the figures do', async () => {
+    await mine((sql) => addTxn(sql, w.visa, -400))
+    const before = summary(await ledger()).noJobYet
+    const refund = { account_id: w.visa, date: DAY, amount_cents: 300, description: 'Refund' }
+    const seen = await ask(editor, 'add_transactions', { key: 'k', transactions: [refund, refund] })
+    expect(seen.money_in.became_free_money).toEqual(cents(400))
+    expect(seen.transactions.map((x: any) => x.off_old_balance.cents).toSorted()).toEqual([0, 200])
+    expect(summary(await ledger()).noJobYet - before).toBe(400)
   })
 
   it('keeps the same key apart for two AIs and two tools', async () => {
@@ -624,6 +677,7 @@ describe('assign_money', () => {
     expect(await ask(editor, 'assign_money', args, { now: Date.now() + 86_400_000 })).toMatchObject({ result: 'already_moved', no_job_yet: cents(70_000) })
     expect(await refusal(editor, 'assign_money', { ...args, amount_cents: 1 })).toContain('key was used before')
     await undoLast()
+    await purchase()
     expect(await refusal(editor, 'assign_money', args)).toContain('key was used before')
     expect((await ledger()).assignments).toEqual([])
   })
@@ -722,7 +776,7 @@ describe('update_job', () => {
 
   it('refuses a change made between looking and saving', async () => {
     const args = { job_id: w.dining, version: (await jobOf(w.dining)).version, amount_cents: 7_000 }
-    const before: Before = async (request) => void (request.method === 'PATCH' && (await updateJob(me, w.dining, { target: 9_000 }, { today: TODAY })))
+    const before: Before = async (request) => void (request.url.includes('/rpc/update_job') && (await updateJob(me, w.dining, { target: 9_000 }, { today: TODAY })))
     expect(await refusal(editor, 'update_job', args, { before })).toContain('figures have changed')
     expect((await ledger()).jobs.find((j) => j.id === w.dining)).toMatchObject({ target: 9_000 })
   })

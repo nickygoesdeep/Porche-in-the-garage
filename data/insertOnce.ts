@@ -23,9 +23,27 @@ export function firstRow(rows: Row[] | null): Row {
   return row
 }
 
-/** What was added under this key, as it is now, or null. */
-export async function rowByKey(db: SupabaseClient, table: 'jobs' | 'assignments' | 'transactions' | 'promises', key: string): Promise<Row | null> {
+/**
+ * What an AI's call added under this key, as it is now, or null if the key is new. Refused with `cancelled` when what it
+ * added has since been undone or deleted, before anything else about the call is judged.
+ */
+export async function rowByKey(db: SupabaseClient, table: 'jobs' | 'assignments' | 'promises', key: string): Promise<Row | null> {
   const { data, error } = await db.from(table).select('*').eq('key', key)
   if (error) throw new LoadError(error.code || 'network')
+  if (data.length === 0) await refuseUsed(db, key)
   return data[0] ?? null
+}
+
+/** The same for a call that adds many rows, each under the key and its number: whether any is still there. */
+export async function hasRowsOf(db: SupabaseClient, key: string): Promise<boolean> {
+  const { data, error } = await db.from('transactions').select('id').like('key', `${key}#%`).limit(1)
+  if (error) throw new LoadError(error.code || 'network')
+  if (data.length === 0) await refuseUsed(db, key)
+  return data.length > 0
+}
+
+async function refuseUsed(db: SupabaseClient, key: string): Promise<void> {
+  const { data, error } = await db.from('settled_keys').select('key').eq('key', key)
+  if (error) throw new LoadError(error.code || 'network')
+  if (data.length > 0) throw new WriteError('cancelled')
 }
