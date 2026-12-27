@@ -899,6 +899,8 @@ describe('the server around the tools', () => {
   it.each([
     ['', 'SUPABASE_PUBLISHABLE_KEY is not set'],
     ['some-other-key', 'SUPABASE_PUBLISHABLE_KEY must be a publishable key'],
+    ['sb_publishable_', 'SUPABASE_PUBLISHABLE_KEY must be a publishable key'],
+    ['sb_publishable_x sb_secret_y', 'SUPABASE_PUBLISHABLE_KEY must be a publishable key'],
   ])('answers 500 in fixed words when the database key is %j', async (value, reason) => {
     vi.stubEnv('SUPABASE_PUBLISHABLE_KEY', value)
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})

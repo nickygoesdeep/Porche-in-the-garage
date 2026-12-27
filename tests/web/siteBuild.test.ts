@@ -30,10 +30,12 @@ it('the page allows its own files and this database, and nothing else', { timeou
   expect(page.indexOf('charset')).toBeLessThan(1024)
 })
 
-it.each(['sb_secret_invented', 'eyJ.an-old-kind-of-key.invented', ' sb_publishable_invented', ''])('is not built with the key %j, and its value is not printed', async (key) => {
+it.each([
+  'sb_secret_invented', 'eyJ.an-old-kind-of-key.invented', ' sb_publishable_invented', '', 'sb_publishable_x sb_secret_y', 'sb_publishable_x\nsb_secret_y',
+])('is not built with the key %j, and its value is not printed', async (key) => {
   vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', key)
   const failure = await buildPage().then(() => null, (error: Error) => error)
-  expect(failure?.message).toContain('VITE_SUPABASE_PUBLISHABLE_KEY must start with sb_publishable_')
+  expect(failure?.message).toContain('VITE_SUPABASE_PUBLISHABLE_KEY must be one key that starts with sb_publishable_')
   if (key) expect(`${failure}${failure?.stack}`).not.toContain(key.trim())
 })
 

@@ -11,8 +11,9 @@ function databaseOrigin(value: string | undefined): string {
 
 /** Everyone who opens the site can read this key, and a secret one passes every access rule. The value is never printed. */
 function checkKey(value: string | undefined): void {
-  if (!value?.startsWith('sb_publishable_')) {
-    throw new Error('VITE_SUPABASE_PUBLISHABLE_KEY must start with sb_publishable_. Never put a secret key there: it would be public.')
+  // The whole of it, so that nothing pasted after a good key goes out with it.
+  if (!value || !/^sb_publishable_[\w-]+$/.test(value)) {
+    throw new Error('VITE_SUPABASE_PUBLISHABLE_KEY must be one key that starts with sb_publishable_. Never put a secret key there: it would be public.')
   }
 }
 
