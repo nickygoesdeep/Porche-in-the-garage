@@ -59,7 +59,8 @@ export class WriteError extends Error {
     /** Set when earlier parts of the same save went through: why the rest did not. */
     readonly rest: string | null = null,
   ) {
-    super(rest === null ? MESSAGES[code] : `Only part of that was saved. ${rest}`)
+    // When nothing came back about the rest, it may have been saved too.
+    super(rest === null ? MESSAGES[code] : `${code === 'unconfirmed' ? 'The first part was saved.' : 'Only part of that was saved.'} ${rest}`)
   }
 
   /** The same failure, when something before it in the same save was saved. */
@@ -300,24 +301,36 @@ export async function undoAgentAction(db: SupabaseClient, callId: string): Promi
 
 export type JobPatch = Partial<Pick<Job, 'name' | 'target' | 'dueDate' | 'repeat' | 'archived'>>
 
-async function writeJob(db: SupabaseClient, id: string, patch: Partial<Job>): Promise<Job> {
-  const { dueDate, paidThrough, paymentsAfter, ...rest } = patch
-  const { data, error } = await db
-    .from('jobs')
-    .update({
-      ...rest,
-      ...(dueDate !== undefined && { due_date: dueDate }),
-      ...(paidThrough !== undefined && { paid_through: paidThrough }),
-      ...(paymentsAfter !== undefined && { payments_after: paymentsAfter }),
-    })
-    .eq('id', id)
-    .select('*')
+const toJobRow = ({ dueDate, paidThrough, paymentsAfter, ...rest }: Partial<Job>) => ({
+  ...rest,
+  ...(dueDate !== undefined && { due_date: dueDate }),
+  ...(paidThrough !== undefined && { paid_through: paidThrough }),
+  ...(paymentsAfter !== undefined && { payments_after: paymentsAfter }),
+})
+
+/**
+ * Changes a job. `from` is the bill that the change was worked out from: if its amount or dates are different
+ * by the time this arrives, it is refused with `figures_changed`.
+ */
+async function writeJob(db: SupabaseClient, id: string, patch: Partial<Job>, from?: Job): Promise<Job> {
+  let update = db.from('jobs').update(toJobRow(patch)).eq('id', id)
+  if (from) {
+    const { target, dueDate, repeat, paidThrough, paymentsAfter } = from
+    for (const [column, value] of Object.entries(toJobRow({ target, dueDate, repeat, paidThrough, paymentsAfter }))) {
+      update = value === null ? update.is(column, null) : update.eq(column, value)
+    }
+  }
+  const { data, error } = await update.select('*')
   if (error) throw toWriteError(error)
   const row = (data as Record<string, unknown>[])[0]
+  if (row) return toJob(row)
   // Row security hides what a caller may not change, so a refusal looks like no row at all.
-  if (!row) throw new WriteError('not_allowed')
-  return toJob(row)
+  const { job } = await findJob(db, id)
+  throw new WriteError(from && !isSameBill(from, job) ? 'figures_changed' : 'not_allowed')
 }
+
+const isSameBill = (a: Job, b: Job): boolean =>
+  (['target', 'dueDate', 'repeat', 'paidThrough', 'paymentsAfter'] as const).every((field) => a[field] === b[field])
 
 async function findJob(db: SupabaseClient, jobId: string) {
   const ledger = await loadLedger(db)
@@ -328,24 +341,25 @@ async function findJob(db: SupabaseClient, jobId: string) {
 
 /**
  * Changes a job. For a bill, `dueDate` is its next due date; `editBill` says what else has to change with it.
- * `seen` is the next due date on screen: a new schedule decided from one that is no longer true is refused
- * with `figures_changed`.
+ * `nextDue` is the next due date on screen: a new schedule decided from one that is no longer true is refused
+ * with `figures_changed`. So is any change to a bill that another one overtakes.
  */
 export async function updateJob(
   db: SupabaseClient,
   jobId: string,
   patch: JobPatch,
-  seen?: { nextDue: string | null },
+  { today, nextDue }: { today: string; nextDue?: string | null },
 ): Promise<Job> {
   const { job, ledger } = await findJob(db, jobId)
   if (job.kind !== 'bill') return writeJob(db, jobId, patch)
   const { target, dueDate, repeat, ...rest } = patch
-  const bill = editBill(job, ledger, { target, dueDate, repeat })
-  if (seen && bill.dueDate !== undefined && billStatus(job, ledger).nextDue !== seen.nextDue) {
+  const bill = editBill(job, ledger, { target, dueDate, repeat }, today)
+  if (nextDue !== undefined && bill.dueDate !== undefined && billStatus(job, ledger).nextDue !== nextDue) {
     throw new WriteError('figures_changed')
   }
   const changes = { ...rest, ...bill }
-  return Object.keys(changes).length > 0 ? writeJob(db, jobId, changes) : job
+  if (Object.keys(changes).length === 0) return job
+  return writeJob(db, jobId, changes, Object.keys(bill).length > 0 ? job : undefined)
 }
 
 /** Archives a job, only while it holds `available`, the amount on screen. Otherwise refused with `figures_changed`. */
@@ -358,7 +372,7 @@ export async function markBillPaid(db: SupabaseClient, jobId: string, dueDate: s
   const { job } = await findJob(db, jobId)
   if (job.kind !== 'bill') throw new WriteError('invalid')
   if (job.paidThrough !== null && job.paidThrough >= dueDate) return job
-  return writeJob(db, jobId, { paidThrough: dueDate })
+  return writeJob(db, jobId, { paidThrough: dueDate }, job)
 }
 
 /** Takes that back for `dueDate` and later ones. A date that payments cover still counts as paid. */
@@ -370,5 +384,5 @@ export async function markBillUnpaid(db: SupabaseClient, jobId: string, dueDate:
   if (job.dueDate !== null && job.repeat !== null) {
     for (let cycle = 0, due = job.dueDate; due < dueDate; due = dueDateAfter(job.dueDate, job.repeat, ++cycle)) before = due
   }
-  return writeJob(db, jobId, { paidThrough: before })
+  return writeJob(db, jobId, { paidThrough: before }, job)
 }

@@ -117,8 +117,14 @@ it('news of a part-saved change says why the rest was not', () => {
   const changed = new WriteError('figures_changed').afterOthers()
   expect(changed.message).toContain('Only part of that was saved')
   expect(changed.message).not.toContain('no money was moved')
-  for (const code of ['unconfirmed', 'cancelled', 'failed'] as const) {
+  for (const code of ['cancelled', 'failed'] as const) {
     expect(new WriteError(code).afterOthers().message).toContain('Only part of that was saved')
     expect(new WriteError(code).afterOthers().message).not.toContain('Nothing was saved')
+  }
+  // The rest may have been saved too, so "only part" would be a guess.
+  const unsure = new WriteError('unconfirmed').afterOthers()
+  for (const text of [unsure.message, failedNews(unsure).text]) {
+    expect(text).toMatch(/^The first part .*was saved\. We couldn't confirm the rest\./)
+    expect(text).not.toMatch(/only part/i)
   }
 })

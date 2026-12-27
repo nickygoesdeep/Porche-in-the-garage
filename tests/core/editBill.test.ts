@@ -11,7 +11,9 @@ const pay = (date: string, dollars: number) => jobTxn('checking', 'b', usd(-doll
 const back = (date: string, dollars: number) => jobTxn('checking', 'b', usd(dollars), { date })
 const having = (j: Job, ...txns: Ledger['txns']) => ledger({ jobs: [j], txns })
 const status = (j: Job, ...txns: Ledger['txns']) => billStatus(j, having(j, ...txns))
-const edited = (j: Job, edit: BillEdit, ...txns: Ledger['txns']): Job => ({ ...j, ...editBill(j, having(j, ...txns), edit) })
+/** After every date used here, unless a test says otherwise. */
+const LATER = '2030-01-01'
+const edited = (j: Job, edit: BillEdit, ...txns: Ledger['txns']): Job => ({ ...j, ...editBill(j, having(j, ...txns), edit, LATER) })
 
 describe('editing when a bill is due', () => {
   it('leaves the date on screen unpaid when only the repeat changes after a late payment', () => {
@@ -111,8 +113,20 @@ describe('editing only the amount', () => {
     expect(status(edited(bill(), { target: usd(20) }, part), part).nextDue).toBe('2026-02-05')
   })
 
+  it('never uses up payments past today, so one dated years ahead by mistake does not block later ones', () => {
+    const [ahead, today] = [pay('2028-01-05', 50), '2026-01-10']
+    for (const edit of [{ target: usd(60) }, { dueDate: '2026-01-20' }, { repeat: 'weekly' as const, target: usd(20) }]) {
+      const saved = { ...bill(), ...editBill(bill(), having(bill(), ahead), edit, today) }
+      expect(saved.paymentsAfter).toBe(today)
+      // Once the mistake is put right, the next real payment counts.
+      const due = status(saved).nextDue!
+      expect(status(saved, pay(due, 60)).lastSettled).toBe(due)
+    }
+    expect(edited(bill(), { target: usd(60) }, pay('2026-01-05', 50)).paymentsAfter).toBe('2026-01-05')
+  })
+
   it('writes nothing for what is already so', () => {
-    expect(editBill(bill(), having(bill()), { target: usd(50), dueDate: '2026-01-05', repeat: 'monthly' })).toEqual({})
+    expect(editBill(bill(), having(bill()), { target: usd(50), dueDate: '2026-01-05', repeat: 'monthly' }, LATER)).toEqual({})
   })
 })
 

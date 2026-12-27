@@ -12,6 +12,7 @@ import {
   undoAgentAction, undoImport, updateJob, updateTxn, WriteError, type FinishCheckin, type NewTxn, type WriteErrorCode,
 } from '../../data/writes.js'
 import { addJob, addTxn, assign, DAY, daysAgo, insert, refused, seed, TODAY, type World } from './fixtures.js'
+import { removeJob } from '../../data/jobs.js'
 import { createDb, type Caller, type Row, type Sql, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -535,6 +536,7 @@ describe('the AI log and undo', () => {
 })
 
 describe('jobs', () => {
+  const AT = { today: TODAY }
   const bill = (over: Row = {}) => mine((sql) => addJob(sql, 'Internet', { kind: 'bill', target: 5_000, due_date: '2026-01-10', repeat: 'monthly', ...over }))
   const pay = (jobId: string, date: string) => addOne({ date, amount: -5_000, splits: [{ jobId, amount: -5_000 }] })
 
@@ -542,10 +544,10 @@ describe('jobs', () => {
     const { id } = await bill()
     await pay(id, '2026-01-10')
     await pay(id, '2026-02-10')
-    expect(await updateJob(me, id, { name: 'Fiber' })).toMatchObject({ paidThrough: null, paymentsAfter: null })
+    expect(await updateJob(me, id, { name: 'Fiber' }, AT)).toMatchObject({ paidThrough: null, paymentsAfter: null })
     const after = { target: 9_000, name: 'Fiber', dueDate: '2026-01-10', paidThrough: '2026-02-10', paymentsAfter: '2026-02-10' }
-    expect(await updateJob(me, id, { target: 9_000 })).toMatchObject(after)
-    expect(await updateJob(me, id, { target: 9_000 })).toMatchObject(after)
+    expect(await updateJob(me, id, { target: 9_000 }, AT)).toMatchObject(after)
+    expect(await updateJob(me, id, { target: 9_000 }, AT)).toMatchObject(after)
   })
 
   const nextDue = async (id: string) => {
@@ -559,7 +561,7 @@ describe('jobs', () => {
       await pay(id, '2026-01-10')
       await pay(id, '2026-02-24')
       const due = 'dueDate' in patch ? patch.dueDate! : '2026-03-10'
-      expect(await updateJob(me, id, patch, { nextDue: '2026-03-10' })).toMatchObject({ dueDate: due, paymentsAfter: '2026-02-24' })
+      expect(await updateJob(me, id, patch, { ...AT, nextDue: '2026-03-10' })).toMatchObject({ dueDate: due, paymentsAfter: '2026-02-24' })
       expect(await nextDue(id)).toBe(due)
     }
   })
@@ -567,19 +569,55 @@ describe('jobs', () => {
   it('refuses a new schedule decided from a next due date that has changed', async () => {
     const { id } = await bill()
     await pay(id, '2026-01-10')
-    await fails(updateJob(me, id, { repeat: 'weekly', dueDate: '2026-01-10' }, { nextDue: '2026-01-10' }), 'figures_changed')
+    await fails(updateJob(me, id, { repeat: 'weekly', dueDate: '2026-01-10' }, { ...AT, nextDue: '2026-01-10' }), 'figures_changed')
     expect(await nextDue(id)).toBe('2026-02-10')
     // Nothing else depends on that date.
-    expect(await updateJob(me, id, { name: 'Fiber', target: 6_000 }, { nextDue: '2026-01-10' })).toMatchObject({ name: 'Fiber', target: 6_000 })
-    await updateJob(me, id, { repeat: 'weekly', dueDate: '2026-02-10' }, { nextDue: '2026-02-10' })
+    expect(await updateJob(me, id, { name: 'Fiber', target: 6_000 }, { ...AT, nextDue: '2026-01-10' })).toMatchObject({ name: 'Fiber', target: 6_000 })
+    await updateJob(me, id, { repeat: 'weekly', dueDate: '2026-02-10' }, { ...AT, nextDue: '2026-02-10' })
     expect(await nextDue(id)).toBe('2026-02-10')
+  })
+
+  /** Someone whose changes to jobs wait until `first` is done. Everything they read is from before it. */
+  const heldBack = (first: () => Promise<unknown>) =>
+    db.client(w.me, async (request) => {
+      if (request.method === 'PATCH') await first()
+    })
+
+  it('refuses a bill change worked out from figures another one has since changed', async () => {
+    const paid = async () => {
+      const { id } = await bill({ target: null, repeat: null, due_date: null })
+      await updateJob(me, id, { target: 5_000, dueDate: '2026-01-10', repeat: 'monthly' }, AT)
+      await pay(id, '2026-01-10')
+      return id
+    }
+    // Each is worked out from the bill as it was, and both arrive. Alone, either leaves February unpaid.
+    const other = await paid()
+    const slow = heldBack(() => updateJob(me, other, { dueDate: '2026-02-20' }, AT))
+    await fails(updateJob(slow, other, { repeat: 'weekly' }, AT), 'figures_changed')
+    expect(await nextDue(other)).toBe('2026-02-20')
+
+    const marked = await paid()
+    await fails(markBillPaid(heldBack(() => updateJob(me, marked, { dueDate: '2026-02-20' }, AT)), marked, '2026-02-10'), 'figures_changed')
+    expect(await nextDue(marked)).toBe('2026-02-20')
+
+    const unmarked = await paid()
+    await markBillPaid(me, unmarked, '2026-02-10')
+    await fails(markBillUnpaid(heldBack(() => markBillPaid(me, unmarked, '2026-03-10')), unmarked, '2026-02-10'), 'figures_changed')
+    expect(await nextDue(unmarked)).toBe('2026-04-10')
+  })
+
+  it('goes on changing a name, whatever else has changed, and says when the job has gone', async () => {
+    const { id } = await bill()
+    const slow = heldBack(() => updateJob(me, id, { target: 7_000 }, AT))
+    expect(await updateJob(slow, id, { name: 'Fiber' }, AT)).toMatchObject({ name: 'Fiber', target: 7_000 })
+    await fails(updateJob(heldBack(() => removeJob(me, id)), id, { target: 1 }, AT), 'not_found')
   })
 
   it('undoes an AI’s change of schedule whole', async () => {
     const { id } = await bill()
     await pay(id, '2026-01-10')
     const before = await loadLedger(me)
-    expect(await updateJob(ai, id, { repeat: 'weekly' })).toMatchObject({ repeat: 'weekly', paymentsAfter: '2026-01-10' })
+    expect(await updateJob(ai, id, { repeat: 'weekly' }, AT)).toMatchObject({ repeat: 'weekly', paymentsAfter: '2026-01-10' })
     await undoAgentAction(me, await lastCall())
     expect(await loadLedger(me)).toEqual(before)
   })
@@ -591,7 +629,7 @@ describe('jobs', () => {
 
   it('never moves paid through backwards', async () => {
     const { id } = await bill({ paid_through: '2026-05-10' })
-    expect((await updateJob(me, id, { target: 1 })).paidThrough).toBe('2026-05-10')
+    expect((await updateJob(me, id, { target: 1 }, AT)).paidThrough).toBe('2026-05-10')
   })
 
   it('marks a bill paid and unpaid by due date, so a retry changes nothing more', async () => {
@@ -607,10 +645,10 @@ describe('jobs', () => {
 
   it('lets an edit AI change a job, not a reader, and says so', async () => {
     const { id } = await bill()
-    expect(await updateJob(ai, id, { target: 100 })).toMatchObject({ target: 100 })
-    await fails(updateJob(db.client(await db.connect(w.me, 'read')), id, { target: 200 }), 'not_allowed')
-    await fails(updateJob(me, randomUUID(), { target: 1 }), 'not_found')
-    await fails(updateJob(me, id, { target: -1 }), 'invalid')
+    expect(await updateJob(ai, id, { target: 100 }, AT)).toMatchObject({ target: 100 })
+    await fails(updateJob(db.client(await db.connect(w.me, 'read')), id, { target: 200 }, AT), 'not_allowed')
+    await fails(updateJob(me, randomUUID(), { target: 1 }, AT), 'not_found')
+    await fails(updateJob(me, id, { target: -1 }, AT), 'invalid')
   })
 })
 

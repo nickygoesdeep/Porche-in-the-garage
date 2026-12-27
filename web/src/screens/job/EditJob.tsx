@@ -13,7 +13,7 @@ import { JobFormFields } from '../../ui/JobFormFields.js'
 
 /** Changes a job's name, amount and dates, and a debt's interest rate. What it is for stays as it was. */
 export function EditJob({ job, onDone, onCancel }: { job: Job; onDone: () => void; onCancel: () => void }) {
-  const { db, data } = useApp()
+  const { db, data, today } = useApp()
   const save = useSave()
   // What they left alone shows the job as it is now, also after a save is refused because it had changed.
   const now = fieldsOfJob(job, data.ledger)
@@ -30,7 +30,7 @@ export function EditJob({ job, onDone, onCancel }: { job: Job; onDone: () => voi
     const { accountId } = job
     const { nextDue } = billStatus(job, data.ledger)
     const steps: Step[] = []
-    if (Object.keys(patch).length > 0) steps.push({ set: () => updateJob(db, job.id, patch, { nextDue }) })
+    if (Object.keys(patch).length > 0) steps.push({ set: () => updateJob(db, job.id, patch, { today, nextDue }) })
     if (apr !== undefined && accountId !== null) steps.push({ set: () => updateAccount(db, accountId, { apr }) })
     if (steps.length === 0) onCancel()
     else void save.run(...steps).then((saved) => saved && onDone())

@@ -75,7 +75,7 @@ export interface TestDb {
   /** Deletes a user with no token, as the role Supabase Auth uses unless another is given. */
   deleteUser(id: string, role?: 'supabase_auth_admin' | 'app_owner'): Promise<void>
   /** The real client library, talking to this database. `before` runs ahead of each request. */
-  client(caller: Caller, before?: () => Promise<void>): SupabaseClient
+  client(caller: Caller, before?: (request: Request) => Promise<void>): SupabaseClient
   /** One HTTP request to the database's API, answered as this caller, or as signed out when null. */
   api(caller: Caller | null, request: Request): Promise<Response>
   person(): Promise<Caller>
@@ -121,8 +121,9 @@ export async function createDb(): Promise<TestDb> {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           fetch: async (input, init) => {
-            await before?.()
-            return respond((run) => as(caller, run), new Request(input, init))
+            const request = new Request(input, init)
+            await before?.(request)
+            return respond((run) => as(caller, run), request)
           },
         },
       }),
@@ -194,6 +195,10 @@ async function queryTable(sql: Sql, req: Request, table: string, url: URL, body:
   const where: string[] = []
   for (const [key, value] of url.searchParams) {
     if (['select', 'order', 'limit', 'columns'].includes(key)) continue
+    if (value === 'is.null') {
+      where.push(`t.${name(key)} is null`)
+      continue
+    }
     const [, op, operand] = /^(eq|gt)\.(.*)$/.exec(value) ?? []
     if (!op) throw new Error(`Unexpected filter: ${key}=${value}`)
     params.push(operand)

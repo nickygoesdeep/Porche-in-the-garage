@@ -53,7 +53,7 @@ export function BringBack({ job, onDone }: { job: Job; onDone: () => void }) {
   const save = useSave()
   const available = jobAvailable(data.ledger, job.id)
   const free = () => save.run(...moveSteps(db, data.ledger, [{ fromJobId: job.id, toJobId: null, amount: available }], today))
-  const bringBack = () => save.run({ set: () => updateJob(db, job.id, { archived: false }) }).then((saved) => saved && onDone())
+  const bringBack = () => save.run({ set: () => updateJob(db, job.id, { archived: false }, { today }) }).then((saved) => saved && onDone())
   return (
     <section className="card">
       <p>
