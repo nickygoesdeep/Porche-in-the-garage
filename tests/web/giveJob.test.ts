@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
 import type { Txn } from '../../core/src/types.js'
-import { confirmJobs, giveJob, withJobs } from '../../web/src/lib/giveJob.js'
+import { confirmJobs, giveJob, inSteps, withJobs } from '../../web/src/lib/giveJob.js'
 import { account, assign, job, jobTxn, ledger, txn, usd, withTxns } from '../core/build.js'
 
 /** $1,000 in checking, $100 of it for Dining. The Visa owes $500, all of it old. */
@@ -15,6 +15,14 @@ const holds = (rows: Txn[], given: ReturnType<typeof giveJob>) => {
   const after = withJobs(withTxns(l, ...rows), given)
   return { dining: jobAvailable(after, 'dining'), free: summary(after).noJobYet, old: carriedDebt(after, 'visa') }
 }
+
+it('sends thousands of rows in steps of at most 500, in the order they were worked out', () => {
+  const given = (n: number) => giveJob(l, Array.from({ length: n }, (_, i) => txn('checking', -100, { id: `t${i}` })), 'dining')
+  expect(inSteps(given(1)).map((s) => s.length)).toEqual([1])
+  expect(inSteps(given(1000)).map((s) => s.length)).toEqual([500, 500])
+  expect(inSteps(given(1001)).map((s) => s.length)).toEqual([500, 500, 1])
+  expect(inSteps(given(1001)).flat()).toEqual(given(1001))
+})
 
 describe('saying that jobs already chosen are right', () => {
   it('saves a card refund as choosing the same job by hand does: what comes off the old balance is for no job', () => {

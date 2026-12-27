@@ -40,6 +40,13 @@ function isSplitUp(t: Txn): boolean {
   return parts.length > 1
 }
 
+/** The database stops anything that takes 8 seconds, so many rows are saved a step at a time. */
+const MOST_AT_ONCE = 500
+
+/** What to save, in steps, in the same order: each row was worked out with the ones before it in place. */
+export const inSteps = (given: GivenJobs[]): GivenJobs[][] =>
+  Array.from({ length: Math.ceil(given.length / MOST_AT_ONCE) }, (_, i) => given.slice(i * MOST_AT_ONCE, (i + 1) * MOST_AT_ONCE))
+
 /** How much of what is being saved comes off old card balances, by account. */
 export function oldBalanceParts(given: GivenJobs[]): { accountId: string; amount: Cents }[] {
   const sums = new Map<string, Cents>()

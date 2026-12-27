@@ -8,7 +8,7 @@ import { setRule } from '../../../../data/rules.js'
 import { giveJobs } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import type { CheckGroup } from '../../lib/checkGroups.js'
-import { confirmJobs, giveJob, withJobs } from '../../lib/giveJob.js'
+import { confirmJobs, giveJob, inSteps, withJobs } from '../../lib/giveJob.js'
 import { CHOOSE_JOB } from '../../lib/txnFields.js'
 import { count, signed } from '../../lib/signed.js'
 import { nameOf } from '../../lib/txnWords.js'
@@ -53,7 +53,7 @@ export function CheckMerchant({ group, onDone }: Props) {
   function submit() {
     setTried(true)
     if (!isSplit && choice === '') return
-    const steps: Step[] = [{ set: () => giveJobs(db, given) }]
+    const steps: Step[] = inSteps(given).map((part) => ({ set: () => giveJobs(db, part) }))
     if (canRule && always) steps.push({ set: () => setRule(db, { merchant: bankName, jobId: choice }) })
     void save.run(...steps).then((saved) => saved && onDone(`${nameOf(newest)}: saved.`, ledger))
   }

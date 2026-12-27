@@ -562,6 +562,21 @@ test.describe('things to check', () => {
     await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
   })
 
+  test('a repeating payment with a very long name is offered with one short enough to save', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    const name = `Nimbus \u{1F600}${' Mobile And Broadband'.repeat(10)}`
+    for (const months of [2, 1, 0]) await add(w, name, -45, { job: 'Dining', date: addMonths(addDays(today, -1), -months) })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await button(page, 'Make it a bill').click()
+    const short = [...name].slice(0, 100).join('').trim()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(short)
+    await button(page, 'Add this bill').click()
+    await expect(page.getByText(`${short} is a bill now.`)).toBeVisible()
+    expect((await w.load()).jobs.map((j) => j.name)).toContain(short)
+  })
+
   test('a bill made on another device is not made twice', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     for (const months of [2, 1, 0]) await add(w, 'Gym', -20, { job: 'Dining', date: addMonths(addDays(today, -1), -months) })
@@ -610,6 +625,34 @@ test.describe('things to check', () => {
     expect(await w.holds('Dining')).toBe(usd(80))
     expect(await loadRules(w.db)).toHaveLength(1)
   })
+
+  for (const way of ['together', 'by merchant']) {
+    test(`hundreds of rows confirmed ${way} are saved in steps, and it says so when a later one is refused`, async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      const rows = Array.from({ length: 620 }, (_, i): NewTxn => ({
+        accountId: w.accounts.Everyday!, date: addDays(today, i < 610 ? -2 : -1), amount: -1, description: 'Corner Cafe', merchant: 'Corner Cafe', confirmed: false, counted: true,
+        splits: [{ jobId: w.jobs.Dining!, amount: -1 }],
+      }))
+      await addTxns(w.db, rows, crypto.randomUUID())
+      const sent: number[] = []
+      page.on('request', (r) => void (r.method() === 'POST' && r.url().endsWith('/rpc/give_jobs') && sent.push(r.postDataJSON().p_rows.length)))
+      const left = async () => (await w.load()).txns.filter((t) => !t.confirmed).length
+      await signIn(page)
+      await activity(page)
+      await page.getByRole('link', { name: /^Things to check/ }).click()
+      const confirm = (n: number) => button(page, way === 'together' ? `All ${n} are right` : "That's right")
+      await expect(confirm(620)).toBeVisible()
+      // One of the last rows is changed on another device.
+      const last = (await w.load()).txns.find((t) => t.date === addDays(today, -1))!
+      await updateTxn(w.db, last.id, { description: 'Corner Cafe 2' }, last)
+      await confirm(620).click()
+      await expect(page.getByRole('alert')).toContainText('Only part of that was saved. Something in the rest has changed.')
+      expect([sent, await left()]).toEqual([[500, 120], 120])
+      await confirm(120).click()
+      await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+      expect([sent, await left()]).toEqual([[500, 120, 120], 0])
+    })
+  }
 })
 
 test('everything fits, with long names and large amounts', async ({ page, backend, person }) => {

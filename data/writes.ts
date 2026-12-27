@@ -43,6 +43,7 @@ export type WriteErrorCode = keyof typeof MESSAGES
 const REST: Partial<Record<WriteErrorCode, string>> = {
   not_found: "Something in the rest couldn't be found. It may have been deleted.",
   figures_changed: 'Then the figures changed. Check them, then try again.',
+  changed_since: "Something in the rest has changed. What's left is still here, so check it before trying again.",
   unconfirmed: "We couldn't confirm the rest. What you see now is up to date, so check it before trying again.",
   cancelled: "What's left is still here.",
   failed: "What's left is still here.",

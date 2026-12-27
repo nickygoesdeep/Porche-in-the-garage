@@ -4,7 +4,7 @@ import { giveJobs } from '../../../../data/writes.js'
 import type { Done } from '../../lib/activityView.js'
 import { useApp } from '../../lib/app.js'
 import { isPicked } from '../../lib/checkGroups.js'
-import { confirmJobs, withJobs } from '../../lib/giveJob.js'
+import { confirmJobs, inSteps, withJobs } from '../../lib/giveJob.js'
 import { count } from '../../lib/signed.js'
 import { useSave } from '../../lib/useSave.js'
 import { useToCheck } from '../../lib/useToCheck.js'
@@ -44,7 +44,7 @@ export function ToCheck() {
     setDone({ text, before })
   }
   const confirmPicked = () =>
-    void save.run({ set: () => giveJobs(db, picked) }).then((saved) => saved && answered(0, `${count(picked.length, 'transaction')} confirmed.`)(ledger))
+    void save.run(...inSteps(picked).map((rows) => ({ set: () => giveJobs(db, rows) }))).then((saved) => saved && answered(0, `${count(picked.length, 'transaction')} confirmed.`)(ledger))
 
   return (
     <>
