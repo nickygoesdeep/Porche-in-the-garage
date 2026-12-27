@@ -3,20 +3,21 @@ import type { Checkin } from '../core/src/checkin.js'
 import { LoadError, readAll, requireAccess, toCheckin } from './loadLedger.js'
 import { toWriteError } from './writes.js'
 
-/** `checkinDay` 0 is Sunday. */
+/** `checkinDay` 0 is Sunday. `calendarId` is random, and only names the person's reminder in a calendar. */
 export interface Profile {
   timezone: string
   checkinDay: 0 | 1 | 2 | 3 | 4 | 5 | 6
+  calendarId: string
 }
 
 /** Null until the person has saved one. Access is checked last, because without it there also seems to be none. */
 export async function loadProfile(db: SupabaseClient): Promise<Profile | null> {
-  const { data, error } = await db.from('profiles').select('timezone,checkin_day').limit(1)
+  const { data, error } = await db.from('profiles').select('timezone,checkin_day,calendar_id').limit(1)
   if (error) throw new LoadError(error.code || 'network')
   if (!Array.isArray(data)) throw new LoadError('no_data')
   await requireAccess(db)
   const row = data[0]
-  return row ? { timezone: row.timezone, checkinDay: row.checkin_day } : null
+  return row ? { timezone: row.timezone, checkinDay: row.checkin_day, calendarId: row.calendar_id } : null
 }
 
 export async function loadCheckins(db: SupabaseClient): Promise<Checkin[]> {
@@ -26,7 +27,7 @@ export async function loadCheckins(db: SupabaseClient): Promise<Checkin[]> {
 }
 
 /** Saves the timezone and check-in day, whether or not there was a profile. */
-export async function saveProfile(db: SupabaseClient, userId: string, p: Profile): Promise<void> {
+export async function saveProfile(db: SupabaseClient, userId: string, p: Omit<Profile, 'calendarId'>): Promise<void> {
   const row = { timezone: p.timezone, checkin_day: p.checkinDay }
   const change = () => db.from('profiles').update(row).eq('user_id', userId).select('user_id')
   const changed = await change()

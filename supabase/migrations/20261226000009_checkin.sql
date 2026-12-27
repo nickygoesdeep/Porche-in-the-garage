@@ -72,6 +72,10 @@ begin
 end
 $$;
 
+-- Tells one person's calendar reminder from another's, for people who share a calendar. It is random and used for nothing
+-- else, so it says nothing about whose it is, and no one can set it.
+alter table public.profiles add column calendar_id uuid not null default gen_random_uuid();
+
 -- What the person's ledger is like at this moment, in one word: a different one after any change to it. A screen that
 -- reads this first, then the ledger, can say later which ledger its figures came from.
 create function public.ledger_mark() returns text

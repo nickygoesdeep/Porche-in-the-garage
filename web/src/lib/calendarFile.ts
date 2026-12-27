@@ -22,18 +22,18 @@ function fold(line: string): string {
 /**
  * A weekly reminder as an iCalendar file. `firstDay` is the next check-in, and it repeats on that day of the week.
  * It is an all-day event, which has a date but no time, so it is on the same day in every timezone and through every
- * clock change. The id is always the same and `SEQUENCE` always grows, so that adding it again after changing the day
- * moves the reminder instead of making another. Calendars are often shared, so there is nothing about money in it.
+ * clock change. `id` is always the same for one person and `SEQUENCE` always grows, so that adding it again after changing
+ * the day moves the reminder instead of making another. Calendars are often shared, so nobody else has the same `id`, and
+ * there is nothing about money in it.
  */
-export function calendarFile({ firstDay, address, now }: { firstDay: string; address: string; now: Date }): string {
+export function calendarFile({ firstDay, address, id, now }: { firstDay: string; address: string; id: string; now: Date }): string {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     `PRODID:-//${APP_NAME}//Check-in//EN`,
     'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    `UID:weekly-check-in@${new URL(address).hostname}`,
+    `UID:${id}@${new URL(address).hostname}`,
     `SEQUENCE:${Math.floor(now.getTime() / 60_000)}`,
     `DTSTAMP:${now.toISOString().replace(/[-:]|\.\d+/g, '')}`,
     `DTSTART;VALUE=DATE:${compact(firstDay)}`,

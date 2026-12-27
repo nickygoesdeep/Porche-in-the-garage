@@ -6,7 +6,7 @@ import { addJob, removeJob, type NewJob } from '../../data/jobs.js'
 import { loadLedger, LoadError } from '../../data/loadLedger.js'
 import { loadCheckins, loadProfile, saveProfile } from '../../data/profile.js'
 import { assignMoney, finishCheckin, WriteError, type WriteErrorCode } from '../../data/writes.js'
-import { START, TODAY } from './fixtures.js'
+import { refused, START, TODAY } from './fixtures.js'
 import { createDb, type Caller, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -88,7 +88,17 @@ describe('profile and check-ins', () => {
     expect(await loadProfile(me)).toBeNull()
     await saveProfile(me, person.sub, { timezone: 'America/Chicago', checkinDay: 0 })
     await saveProfile(me, person.sub, { timezone: 'America/Denver', checkinDay: 3 })
-    expect(await loadProfile(me)).toEqual({ timezone: 'America/Denver', checkinDay: 3 })
+    const saved = await loadProfile(me)
+    expect(saved).toEqual({ timezone: 'America/Denver', checkinDay: 3, calendarId: expect.stringMatching(/^[0-9a-f-]{36}$/) })
+    // It stays the same whatever is changed, is not the person's own id, and can't be set.
+    expect(saved!.calendarId).not.toBe(person.sub)
+    await saveProfile(me, person.sub, { timezone: 'America/Denver', checkinDay: 4 })
+    expect((await loadProfile(me))!.calendarId).toBe(saved!.calendarId)
+    const other = await db.person()
+    await saveProfile(db.client(other), other.sub, { timezone: 'America/Denver', checkinDay: 4 })
+    expect((await loadProfile(db.client(other)))!.calendarId).not.toBe(saved!.calendarId)
+    await refused(db.as(person, (sql) => sql('update profiles set calendar_id = gen_random_uuid()')), 'permission denied')
+    await saveProfile(me, person.sub, { timezone: 'America/Denver', checkinDay: 3 })
     expect(await loadProfile(db.client(await db.person()))).toBeNull()
   })
 

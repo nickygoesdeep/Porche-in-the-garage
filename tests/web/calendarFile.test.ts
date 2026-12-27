@@ -3,7 +3,7 @@ import { APP_NAME } from '../../core/src/config.js'
 import { calendarFile } from '../../web/src/lib/calendarFile.js'
 
 const now = new Date('2027-01-04T03:30:15.250Z')
-const file = (over: Partial<Parameters<typeof calendarFile>[0]> = {}) => calendarFile({ firstDay: '2027-01-10', address: 'https://garage.test/check-in', now, ...over })
+const file = (over: Partial<Parameters<typeof calendarFile>[0]> = {}) => calendarFile({ firstDay: '2027-01-10', address: 'https://garage.test/check-in', id: 'aaaa-1111', now, ...over })
 /** Undoes the folding of long lines. */
 const lines = (text: string) => text.replace(/\r\n[ \t]/g, '').split('\r\n')
 
@@ -37,6 +37,8 @@ it('replaces the last one when the day changes, instead of adding a second', () 
   const later = file({ firstDay: '2027-01-14', now: new Date('2027-01-05T00:00:00Z') })
   expect(of(later, 'UID')).toBe(of(file(), 'UID'))
   expect(of(file(), 'UID')).toMatch(/^\S+@garage\.test$/)
+  // Two people can share a calendar, and each keeps their own.
+  expect(of(file({ id: 'bbbb-2222' }), 'UID')).not.toBe(of(file(), 'UID'))
   expect(Number(of(later, 'SEQUENCE'))).toBeGreaterThan(Number(of(file(), 'SEQUENCE')))
   expect(Number(of(later, 'SEQUENCE'))).toBeLessThan(2 ** 31)
 })
@@ -48,6 +50,10 @@ it('ends every line the right way, folds long ones by bytes, and escapes text', 
   expect(text).not.toContain('\uFFFD')
   const description = lines(text).find((l) => l.startsWith('DESCRIPTION:'))!
   expect(description).toContain(`${'é'.repeat(90)}\\,\\;\\\\`)
+})
+
+it('is a plain event to add, not a message from one calendar to another', () => {
+  expect(file()).not.toContain('METHOD')
 })
 
 it('says nothing about money', () => {
