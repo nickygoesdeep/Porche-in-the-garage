@@ -1,27 +1,46 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { startOfActivity } from './lib/activityView.js'
 import { AppContext, type App as AppValue } from './lib/app.js'
 import { supabase } from './lib/supabase.js'
 import { useLedger } from './lib/useLedger.js'
-import { jobIdIn, useRoute } from './lib/useRoute.js'
+import { jobIdIn, txnIdIn, useRoute } from './lib/useRoute.js'
 import { useSession } from './lib/useSession.js'
+import { FocusTitle } from './lib/useTitleFocus.js'
 import { useToday } from './lib/useToday.js'
 import { useWriter } from './lib/useWriter.js'
 import { Accounts } from './screens/Accounts.js'
+import { Activity } from './screens/Activity.js'
+import { Check } from './screens/Check.js'
 import { Give } from './screens/Give.js'
 import { Home } from './screens/Home.js'
 import { JobPage } from './screens/JobPage.js'
+import { Imports } from './screens/Imports.js'
 import { Jobs } from './screens/Jobs.js'
 import { Landing } from './screens/Landing.js'
 import { NotBuilt } from './screens/NotBuilt.js'
+import { Rules } from './screens/Rules.js'
 import { Settings } from './screens/Settings.js'
 import { Setup } from './screens/Setup.js'
+import { TxnPage } from './screens/TxnPage.js'
+import { PartMissing } from './ui/PartMissing.js'
 import { DataNotice } from './ui/DataNotice.js'
 import { Icon } from './ui/Icon.js'
 import { SaveNotice } from './ui/SaveNotice.js'
 import { Shell } from './ui/Shell.js'
 
 export const App = () => (supabase ? <WithDatabase db={supabase} /> : <Landing db={null} error={null} />)
+
+/** Reading bank files needs a good deal of code that nothing else does, so it is fetched when first wanted. */
+const ImportFile = lazy(() =>
+  import('./screens/ImportFile.js').then(
+    (screen) => ({ default: screen.ImportFile }),
+    (error: unknown) => {
+      console.warn('could not fetch part of the app', error instanceof Error ? error.name : 'unknown')
+      return { default: PartMissing }
+    },
+  ),
+)
 
 const Loading = () => (
   <main className="page">
@@ -45,6 +64,9 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   const writer = useWriter(db, userId, refresh)
   const route = useRoute()
   const jobId = jobIdIn(route)
+  const txnId = txnIdIn(route)
+  // Kept here, so that coming back to the list finds it as it was left.
+  const [activity, setActivity] = useState(startOfActivity)
 
   if (state.kind === 'loading') return <Loading />
   if (state.kind === 'failed') return <LoadFailed onRetry={() => void refresh()} />
@@ -68,7 +90,17 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
           {route === '/check-in' && <NotBuilt name="Check-in" />}
           {route === '/jobs' && <Jobs />}
           {jobId && <JobPage jobId={jobId} />}
-          {route === '/activity' && <NotBuilt name="Activity" />}
+          {route === '/activity' && <Activity view={activity} onView={setActivity} />}
+          {txnId && <TxnPage txnId={txnId} onView={setActivity} />}
+          {route === '/activity/check' && <Check />}
+          {route === '/activity/import' && (
+            <Suspense fallback={<p role="status">Loading...</p>}>
+              <ImportFile />
+              <FocusTitle />
+            </Suspense>
+          )}
+          {route === '/activity/imports' && <Imports />}
+          {route === '/activity/rules' && <Rules />}
           {route === '/accounts' && <Accounts />}
           {route === '/settings' && <Settings />}
         </Shell>

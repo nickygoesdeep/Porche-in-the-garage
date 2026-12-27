@@ -16,6 +16,7 @@ const TABS: { route: Route; name: string; icon: IconName }[] = [
 /** The tab a screen belongs to. */
 const tabOf = (route: Route): Route => {
   if (route.startsWith('/jobs/')) return '/jobs'
+  if (route.startsWith('/activity/')) return '/activity'
   return route === '/give' || route === '/check-in' ? '/' : route
 }
 

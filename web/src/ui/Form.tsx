@@ -18,13 +18,15 @@ interface FormProps {
   /** Returns false when something typed needs correcting. Focus then moves to it. */
   onSubmit: () => boolean | void
   quiet?: boolean | undefined
+  /** There is nothing to save, or it can't be saved yet. The page says why. */
+  disabled?: boolean
   children: ReactNode
   /** More buttons, beside the main one. */
   actions?: ReactNode
 }
 
 /** A form that keeps what was typed when a save fails. */
-export function Form({ save, submit, onSubmit, quiet, children, actions }: FormProps) {
+export function Form({ save, submit, onSubmit, quiet, disabled, children, actions }: FormProps) {
   const { readOnly } = useApp()
   const form = useRef<HTMLFormElement>(null)
   const [refusals, setRefusals] = useState(0)
@@ -44,7 +46,7 @@ export function Form({ save, submit, onSubmit, quiet, children, actions }: FormP
       {children}
       <SaveError save={save} />
       <div className="actions">
-        <button className={quiet ? 'button outline' : 'button'} disabled={save.busy || readOnly}>
+        <button className={quiet ? 'button outline' : 'button'} disabled={save.busy || readOnly || disabled}>
           {save.busy && !save.error ? 'Saving...' : submit}
         </button>
         {actions}

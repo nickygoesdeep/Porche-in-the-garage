@@ -6,7 +6,7 @@ import type { Job } from '../../../core/src/types.js'
 import { useApp } from '../lib/app.js'
 import { moneyText } from '../lib/typedMoney.js'
 import { usePanel } from '../lib/usePanel.js'
-import { linkTo } from '../lib/useRoute.js'
+import { BackLink } from '../ui/BackLink.js'
 import { Icon } from '../ui/Icon.js'
 import { JobTile } from '../ui/JobTile.js'
 import { MoveMoney } from '../ui/MoveMoney.js'
@@ -22,10 +22,7 @@ export function JobPage({ jobId }: { jobId: string }) {
   const job = useApp().data.ledger.jobs.find((j) => j.id === jobId)
   return (
     <>
-      <a {...linkTo('/jobs')} className="back">
-        <Icon name="back" />
-        Jobs
-      </a>
+      <BackLink to="/jobs">Jobs</BackLink>
       {job ? (
         <JobDetails key={job.id} job={job} />
       ) : (
