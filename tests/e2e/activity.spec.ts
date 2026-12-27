@@ -141,7 +141,7 @@ test.describe('adding by hand', () => {
     await button(page, 'Add it').click()
     await expect(page.getByText("It can't be saved until the parts add up.")).toBeVisible()
     expect((await w.load()).txns).toEqual([])
-    await button(page, 'Make amount 2 fit').click()
+    await button(page, 'Add the $5 left, job 2').click()
     await expect(page.getByLabel('Amount 2', { exact: true })).toHaveValue('20')
     await expect(page.getByText('It adds up.')).toBeVisible()
     await button(page, 'Add it').click()

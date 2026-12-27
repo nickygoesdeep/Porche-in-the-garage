@@ -9,7 +9,7 @@ import { Icon } from './Icon.js'
 
 const Line = ({ line, children }: { line: EffectLine; children?: ReactNode }) => (
   <li className={line.tone === 'warning' ? 'warning' : 'effect'}>
-    <Icon name={line.tone === 'warning' ? 'warning' : 'next'} />
+    <Icon name={line.tone === 'warning' ? 'warning' : 'jobs'} />
     <span>
       {line.text} {children}
     </span>

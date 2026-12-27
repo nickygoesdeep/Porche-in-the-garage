@@ -60,7 +60,7 @@ const Bar = ({ name, cents, most, kind }: { name: string; cents: Cents; most: Ce
     <dt>{name}</dt>
     <dd>
       <span className="track">
-        <span className={`bar ${kind}`} style={{ width: `${most === 0 ? 0 : (cents / most) * 100}%` }} />
+        {cents > 0 && <span className={`bar ${kind}`} style={{ width: `${(cents / most) * 100}%` }} />}
       </span>
       <span className="amount">{formatCents(cents)}</span>
     </dd>

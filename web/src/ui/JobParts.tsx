@@ -21,6 +21,8 @@ const centsIn = (part: Part): Cents => {
   return 'cents' in read ? read.cents : 0
 }
 
+const fit = (left: Cents): string => (left > 0 ? `Add the ${formatCents(left)} left` : `Take off ${formatCents(-left)}`)
+
 /** The job it is for, or several with a part each. The parts always show what they still leave over. */
 export function JobParts({ label, parts, onChange, errors, left }: Props) {
   const change = (at: number, part: Partial<Part>) => onChange(parts.map((p, i) => (i === at ? { ...p, ...part } : p)))
@@ -44,8 +46,8 @@ export function JobParts({ label, parts, onChange, errors, left }: Props) {
           <TextField label={`Amount ${i + 1}`} type="money" value={part.amount} onChange={(amount) => change(i, { amount })} error={errors.partAmounts?.[i]} />
           <div className="actions">
             {left !== null && left !== 0 && centsIn(part) + left > 0 && (
-              <button type="button" className="button text" aria-label={`Make amount ${i + 1} fit`} onClick={() => change(i, { amount: moneyText(centsIn(part) + left) })}>
-                {left > 0 ? `Add the ${formatCents(left)} left` : `Take off ${formatCents(-left)}`}
+              <button type="button" className="button text" aria-label={`${fit(left)}, job ${i + 1}`} onClick={() => change(i, { amount: moneyText(centsIn(part) + left) })}>
+                {fit(left)}
               </button>
             )}
             <button type="button" className="button text" aria-label={`Remove job ${i + 1}`} onClick={() => onChange(parts.filter((_, at) => at !== i))}>

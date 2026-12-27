@@ -916,8 +916,28 @@ p > a {
 .links {
   margin: 0 -12px;
 }
-.filters {
+.filters:not(.wide-only) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+}
+.cash-flow > .button.text,
+.field > .button.text,
+.card > .actions > .button.text:first-child,
+.part > .actions > .button.text:first-child {
+  justify-self: start;
+  margin-left: -12px;
+}
+input[type='file']::file-selector-button {
+  min-height: 32px;
+  margin-right: 12px;
+  padding: 4px 12px;
+  border: 1.5px solid var(--action-text);
+  border-radius: 10px;
+  background: none;
+  color: var(--action-text);
+  font: inherit;
+  font-weight: 700;
 }
 .filter-bar > .button.text {
   margin: -8px 0 -8px -12px;
@@ -1003,8 +1023,14 @@ p > a {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
 }
-.panel .card {
+.panel .card,
+.card .panel {
   padding: 0;
+}
+.card .panel {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
 }
 .refused {
   display: grid;
@@ -1021,7 +1047,7 @@ p > a {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.refused .button {
+.refused > .button {
   margin-left: -12px;
 }
 .facts .words {
@@ -1255,6 +1281,16 @@ nav .rail-only {
   .home {
     grid-template-columns: minmax(0, 612fr) minmax(0, 367fr);
     gap: 24px;
+  }
+  .activity {
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 24px;
+  }
+  .filters,
+  .filters:not(.wide-only) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 14px;
   }
   .job {
     grid-template-columns: 320px minmax(0, 1fr);

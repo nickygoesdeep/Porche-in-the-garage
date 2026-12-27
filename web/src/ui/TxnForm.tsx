@@ -40,7 +40,7 @@ export function TxnForm({ txn, direction = 'out', accountId, onSaved, onCancel }
   // Money in arrives with no job, and that is fine as it is. A purchase has to be given one, or told it has none.
   const isBlank = !txn && !typed.parts
   const fields = isBlank && start.direction === 'in' ? { ...start, parts: [{ choice: NO_JOB, amount: '' }] } : start
-  const [errors, setErrors] = useState<TxnErrors>({})
+  const [tried, setTried] = useState(false)
   const change = (part: Partial<TxnFields>) => setTyped((before) => ({ ...before, ...part }))
 
   const { account, isFirstDay, isHistory, hasJobs } = placeOf(ledger, fields)
@@ -49,8 +49,11 @@ export function TxnForm({ txn, direction = 'out', accountId, onSaved, onCancel }
   const read = readTxnFields(ledger, fields, today, txn)
   const after = 'value' in read ? (txn ? withEdit(ledger, txn.id, read.value) : withNew(ledger, read.value)) : null
 
+  // Shown once they have tried to save, and gone as soon as each is put right.
+  const errors: TxnErrors = tried && 'errors' in read ? read.errors : {}
+
   function submit(): boolean {
-    setErrors('errors' in read ? read.errors : {})
+    setTried(true)
     if ('errors' in read) return false
     const { accountId: _, ...patch } = read.value
     const step = txn ? { set: () => updateTxn(db, txn.id, patch, txn) } : (key: string) => addTxns(db, [read.value], key)

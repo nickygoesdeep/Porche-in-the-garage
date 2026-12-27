@@ -172,6 +172,28 @@ test('columns with unusual names are chosen by hand', async ({ page, backend, pe
   await expect(page.getByRole('heading', { name: '0 new' })).toBeVisible()
 })
 
+test('a file chosen straight after an import waits until what is there is read again', async ({ page, backend, person }) => {
+  await start(page, { backend, person })
+  await choose(page, 'Everyday', bankFile('odd-names'))
+  await page.getByLabel('Date', { exact: true }).selectOption('When')
+  await page.getByLabel('Description', { exact: true }).selectOption('What')
+  await page.getByLabel('Amount', { exact: true }).selectOption('How much')
+  await page.getByLabel('How are the dates written?').selectOption('MDY')
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/transactions\?.*fingerprint/, async (route) => {
+    await released
+    await route.fallback()
+  })
+  await button(page, 'Import 2 transactions').click()
+  await expect(page.getByRole('heading', { name: 'Imported 2 transactions' })).toBeVisible()
+  await chooseFile(page, bankFile('odd-names'))
+  await expect(page.getByText("Checking what's there already...")).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Which column is which?' })).toHaveCount(0)
+  release()
+  await expect(page.getByRole('heading', { name: '0 new' })).toBeVisible()
+})
+
 test('what cannot be read is refused in words, and nothing is kept', async ({ page, backend, person }) => {
   const w = await start(page, { backend, person })
   const cases: [string | Buffer, string][] = [
@@ -287,7 +309,7 @@ test('rules fill in jobs, a bill moves on, and undoing after giving jobs says wh
   await page.getByRole('link', { name: 'Activity', exact: true }).first().click()
   await page.getByRole('link', { name: 'Past imports' }).click()
   await button(page, /^Undo the Everyday import/).click()
-  await expect(page.getByText('2 have jobs. Those jobs get the money back')).toBeVisible()
+  await expect(page.getByText('2 have jobs. The money goes back to those jobs')).toBeVisible()
   await expect(page.getByText(/^Food will next be due/)).toBeVisible()
   await button(page, 'Undo this import').click()
   await expect(page.getByText(/^Food is now next due/)).toBeVisible()

@@ -82,7 +82,7 @@ export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (b
         <p>
           {move.partner
             ? `${other.name} has the other side already, from ${formatDay(move.partner.date, today)}. They'll be joined into one.`
-            : `The other side isn't in ${other.name} yet, so ${formatCents(Math.abs(txn.amount))} ${isOut ? 'in' : 'out'} will be added there. If you import ${other.name} later, choose not to add it again.`}
+            : `The other side isn't in ${other.name} yet, so ${formatCents(Math.abs(txn.amount))} ${isOut ? 'in' : 'out'} will be added there. If it's in a bank file you import later, we'll point it out so it isn't added twice.`}
         </p>
       )}
       {move && move.inDebtPortion > 0 && <p className="hint">{formatCents(move.inDebtPortion)} of it comes off the old balance.</p>}

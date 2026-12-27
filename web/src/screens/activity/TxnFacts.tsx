@@ -20,17 +20,21 @@ export function TxnFacts({ txn }: { txn: Txn }) {
   const { ledger } = data
   const isTransfer = txn.transferId !== null
   const withJobs = txn.splits.filter((s) => s.jobId !== null)
+  // The jobs are listed with their amounts, so naming them here too would say it twice.
+  const status = txnWords(ledger, txn).filter((said, i) => isTransfer || withJobs.length === 0 || i > 0 || said.tone === 'warning')
   const account = ledger.accounts.find((a) => a.id === txn.accountId)
   const nameOf = (id: string | null) => ledger.jobs.find((j) => j.id === id)?.name ?? 'No job yet'
   return (
     <dl className="facts">
       <Fact name="Date">{formatDay(txn.date, today)}</Fact>
       <Fact name="Account">{account?.name}</Fact>
-      <Fact name="Status">
-        {txnWords(ledger, txn).map((said) => (
-          <Words key={said.text} said={said} />
-        ))}
-      </Fact>
+      {status.length > 0 && (
+        <Fact name="Status">
+          {status.map((said) => (
+            <Words key={said.text} said={said} />
+          ))}
+        </Fact>
+      )}
       {withJobs.length > 0 && (
         <Fact name={isTransfer ? 'Comes out of' : 'Jobs'}>
           <ul>

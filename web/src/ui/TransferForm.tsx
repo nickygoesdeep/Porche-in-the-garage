@@ -41,14 +41,17 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
   const nameOf = (id: string) => ledger.accounts.find((a) => a.id === id)?.name ?? 'an account'
   const [typed, setTyped] = useState<Partial<TransferFields>>({})
   const fields = { ...(seen ? fieldsOfTransfer(ledger, seen) : emptyTransferFields(today)), ...typed }
-  const [errors, setErrors] = useState<TransferErrors>({})
+  const [tried, setTried] = useState(false)
   const change = (part: Partial<TransferFields>) => setTyped((before) => ({ ...before, ...part }))
   const { plan, asksIfInStart, mostDebt, choice } = outlineOf(ledger, fields, seen)
   const read = readTransferFields(ledger, fields, today, seen)
   const isDebt = ['card', 'loan'].includes(ledger.accounts.find((a) => a.id === fields.to)?.kind ?? '')
 
+  // Shown once they have tried to save, and gone as soon as each is put right.
+  const errors: TransferErrors = tried && 'errors' in read ? read.errors : {}
+
   function submit(): boolean {
-    setErrors('errors' in read ? read.errors : {})
+    setTried(true)
     if ('errors' in read) return false
     const { value } = read
     const step = seen

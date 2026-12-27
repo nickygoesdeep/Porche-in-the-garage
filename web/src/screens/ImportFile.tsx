@@ -23,7 +23,8 @@ export function ImportFile() {
   const accounts = accountsInOrder(ledger.accounts).filter((a) => !a.archived && !isTracked(a.kind))
   const [accountId, setAccount] = useState(accounts.length === 1 ? accounts[0]!.id : '')
   const [file, setFile] = useState<Chosen | null>(null)
-  const { ready, failed, retry } = useImportData(accountId)
+  const [started, setStarted] = useState<string | null>(null)
+  const { ready, isFresh, failed, retry } = useImportData(accountId)
   const account = accounts.find((a) => a.id === accountId)
 
   async function choose(event: ChangeEvent<HTMLInputElement>) {
@@ -51,6 +52,10 @@ export function ImportFile() {
     )
   }
   const read = file?.read
+  // A preview starts only from what is there now. Once started it stays, whatever loads again behind it.
+  const wanted = read && 'text' in read && account ? `${account.id} ${file.id}` : null
+  if (wanted && isFresh && started !== wanted) setStarted(wanted)
+  const isStarted = wanted !== null && started === wanted
   return (
     <Page>
       <p className="lead">Download a CSV file from your bank's site, then choose it here. It's read on this device, and you see everything before it's saved.</p>
@@ -87,7 +92,7 @@ export function ImportFile() {
         )}
         {read && 'text' in read && !account && <p role="status">Now choose the account it's from.</p>}
         {file && !read && <p role="status">Reading...</p>}
-        {read && 'text' in read && account && !ready && !failed && <p role="status">Checking what's there already...</p>}
+        {read && 'text' in read && account && !isStarted && !failed && <p role="status">Checking what's there already...</p>}
         {account && failed && (
           <div role="alert" className="notice">
             <p>We couldn't check what's already in {account.name}, so nothing can be imported yet.</p>
@@ -97,8 +102,8 @@ export function ImportFile() {
           </div>
         )}
       </section>
-      {read && 'text' in read && account && ready && (
-        <Preview key={`${account.id} ${file.id}`} account={account} text={read.text} guessedEncoding={read.guessedEncoding} ready={ready} blocked={failed} />
+      {read && 'text' in read && account && ready && isStarted && (
+        <Preview key={started} account={account} text={read.text} guessedEncoding={read.guessedEncoding} ready={ready} blocked={failed} />
       )}
     </Page>
   )

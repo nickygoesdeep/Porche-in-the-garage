@@ -32,7 +32,7 @@ export function UndoImport({ batch, onUndone, onCancel }: { batch: ImportBatch; 
       </p>
       {withJobs > 0 && (
         <p>
-          {count(withJobs, 'has a job', 'have jobs')}. Those jobs get the money back, and the choices you made are lost.
+          {count(withJobs, 'has a job', 'have jobs')}. The money goes back to {withJobs === 1 ? 'that job' : 'those jobs'}, and what you chose for {withJobs === 1 ? 'it' : 'them'} is lost.
         </p>
       )}
       {transfers > 0 && (
