@@ -1,0 +1,166 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { Split } from '../../core/src/types.js'
+import { loadLedger } from '../../data/loadLedger.js'
+import { addJob } from '../../data/jobs.js'
+import { addPromise } from '../../data/promises.js'
+import { settleWrite } from '../../data/settle.js'
+import { addTxns, assignMoney, deleteTxn, proposeJobs, saveSplits, undoAgentAction, updateJob, updateTxn, WriteError, type WriteErrorCode } from '../../data/writes.js'
+import { addTxn, DAY, insert, seed, TODAY, type World } from './fixtures.js'
+import { createDb, type Caller, type Sql, type TestDb } from './harness.js'
+
+// What a connected AI's tools need from the database beyond what the app itself uses.
+
+let db: TestDb
+let w: World
+let me: SupabaseClient
+let editor: Caller
+let ai: SupabaseClient
+const mine = <T>(run: (sql: Sql) => Promise<T>) => db.as(w.me, run)
+const fails = (call: Promise<unknown>, code: WriteErrorCode) =>
+  expect(call).rejects.toSatisfy((e) => e instanceof WriteError && e.code === code)
+const find = async (id: string) => (await loadLedger(me)).txns.find((t) => t.id === id)!
+const lastCall = async (): Promise<string> => (await mine((sql) => sql('select call_id from agent_actions order by id desc limit 1')))[0]!.call_id
+
+beforeAll(async () => {
+  db = await createDb()
+}, 60_000)
+beforeEach(async () => {
+  w = await seed(db)
+  me = db.client(w.me)
+  editor = await db.connect(w.me, 'edit')
+  ai = db.client(editor)
+})
+
+/** Two purchases with no job yet, already checked by the person. */
+const twoRows = () =>
+  mine(async (sql) => [
+    (await addTxn(sql, w.checking, -1_000, { confirmed: true })).id as string,
+    (await addTxn(sql, w.checking, -2_000, { confirmed: true })).id as string,
+  ])
+const all = (jobId: string | null, amount: number): Split[] => [{ jobId, amount }]
+
+describe('proposing jobs', () => {
+  it('gives every row its job and puts it back to not checked, as one call the person can undo', async () => {
+    const [a, b] = await twoRows()
+    const before = [await find(a!), await find(b!)]
+    await proposeJobs(ai, [
+      { txn: before[0]!, splits: all(w.dining, -1_000) },
+      { txn: before[1]!, splits: [...all(w.dining, -500), ...all(w.rent, -1_500)] },
+    ])
+    expect(await find(a!)).toMatchObject({ confirmed: false, splits: all(w.dining, -1_000) })
+    expect(await find(b!)).toMatchObject({ confirmed: false })
+    expect((await find(b!)).splits).toHaveLength(2)
+    await undoAgentAction(me, await lastCall())
+    expect([await find(a!), await find(b!)]).toEqual(before)
+  })
+
+  it('does all or none, and nothing when a row is no longer as it was seen', async () => {
+    const [a, b] = await twoRows()
+    const seen = [await find(a!), await find(b!)]
+    await updateTxn(me, b!, { merchant: 'Renamed' })
+    await fails(proposeJobs(ai, seen.map((txn) => ({ txn, splits: all(w.dining, txn.amount) }))), 'changed_since')
+    await fails(proposeJobs(ai, [{ txn: seen[0]!, splits: all(w.dining, -999) }]), 'splits_do_not_match')
+    expect(await find(a!)).toEqual(seen[0])
+  })
+
+  it('refuses rows it was not told the state of, an empty list and a list that is too long', async () => {
+    const [a] = await twoRows()
+    const row = `[{"id": "${a}", "splits": [{"job_id": "${w.dining}", "amount": -1000}]}]`
+    const run = (rows: string, seen: string | null) => db.as(editor, (sql) => sql('select propose_jobs($1, $2)', [rows, seen]))
+    for (const [rows, seen] of [[row, '[]'], [row, null], ['[]', '[]'], ['{}', '[]'], [`[${Array(101).fill('{}').join()}]`, '[]']] as const) {
+      await expect(run(rows, seen), `${rows.slice(0, 20)} ${seen}`).rejects.toThrow('invalid')
+    }
+  })
+
+  it('leaves another person’s rows alone', async () => {
+    const [a] = await twoRows()
+    const txn = await find(a!)
+    const other = await seed(db)
+    await fails(proposeJobs(db.client(await db.connect(other.me, 'edit')), [{ txn, splits: all(other.dining, -1_000) }]), 'not_found')
+  })
+})
+
+describe('when an AI is cut down to looking in the middle of a call', () => {
+  afterEach(() => db.owner('drop trigger if exists z_cut on transaction_splits'))
+
+  it.each(['save_splits', 'propose_jobs'])('%s never reports success', async (fn) => {
+    const [a] = await twoRows()
+    const txn = await find(a!)
+    await db.owner(`create or replace function private.test_cut() returns trigger language plpgsql security definer as $$
+      begin update public.agent_grants set access = 'read' where client_id = tg_argv[0]; return null; end $$`)
+    await db.owner(`create trigger z_cut after insert on transaction_splits for each statement execute function private.test_cut('${editor.client_id}')`)
+    const splits = all(w.dining, -1_000)
+    await fails(fn === 'save_splits' ? saveSplits(ai, { txnId: a!, splits, confirmed: false }) : proposeJobs(ai, [{ txn, splits }]), 'not_allowed')
+    expect(await find(a!)).toEqual(txn)
+  })
+})
+
+describe('a key an AI used', () => {
+  const row = (amount = -500) => ({ accountId: w.checking, date: DAY, amount, description: 'Sample', merchant: 'Sample' })
+  const writes: [string, (key: string) => Promise<unknown>][] = [
+    ['transactions', (key) => addTxns(ai, [row(), row(-600)], key)],
+    ['a job', (key) => addJob(ai, { name: 'New', kind: 'goal', target: null, dueDate: null, repeat: null, accountId: null }, key)],
+    ['money', (key) => assignMoney(ai, { fromJobId: null, toJobId: w.rent, amount: 5, date: DAY, key })],
+    ['a promise', (key) => addPromise(ai, { kind: 'own_words', targetId: null, amount: null, text: 'Cook at home', madeOn: TODAY }, key)],
+  ]
+  it.each(writes)('adds nothing again once the person has undone %s', async (_what, write) => {
+    await write('ai-1')
+    await undoAgentAction(me, await lastCall())
+    const before = await loadLedger(me)
+    await fails(write('ai-1'), 'cancelled')
+    expect(await loadLedger(me)).toEqual(before)
+    expect(await mine((sql) => sql('select 1 from promises'))).toEqual([])
+    await write('ai-2')
+  })
+
+  it('adds nothing again once the person has deleted some or all of the rows', async () => {
+    const ids = await addTxns(ai, [row(), row(-600)], 'ai-1')
+    await deleteTxn(me, await find(ids[0]!))
+    expect(await addTxns(ai, [row(), row(-600)], 'ai-1')).toEqual([ids[1]])
+    await deleteTxn(me, await find(ids[1]!))
+    await fails(addTxns(ai, [row(), row(-600)], 'ai-1'), 'key_reused')
+    expect((await loadLedger(me)).txns).toEqual([])
+  })
+
+  it('leaves the keys of the app itself as they were', async () => {
+    const [id] = await addTxns(me, [row()], 'mine')
+    await deleteTxn(me, await find(id!))
+    expect(await mine((sql) => sql('select key from settled_keys'))).toEqual([])
+    expect(await settleWrite(me, 'mine')).toBe('cancelled')
+  })
+
+  it('goes with the person when their account is deleted', async () => {
+    await addTxns(ai, [row()], 'ai-1')
+    await assignMoney(ai, { fromJobId: null, toJobId: w.rent, amount: 5, date: DAY, key: 'ai-2' })
+    await db.deleteUser(w.me.sub)
+    expect(await db.owner('select 1 from settled_keys where user_id = $1', [w.me.sub])).toEqual([])
+  })
+})
+
+describe('changing a job that was seen', () => {
+  it('is refused if anything about it differs by then, whatever its kind', async () => {
+    const job = async (id: string) => (await loadLedger(me)).jobs.find((j) => j.id === id)!
+    const seen = await job(w.dining)
+    await updateJob(me, w.dining, { name: 'Eating out' }, { today: TODAY })
+    await fails(updateJob(ai, w.dining, { target: 5_000 }, { today: TODAY, seen }), 'figures_changed')
+    await updateJob(ai, w.dining, { target: 5_000 }, { today: TODAY, seen: await job(w.dining) })
+    expect(await job(w.dining)).toMatchObject({ name: 'Eating out', target: 5_000 })
+  })
+
+  it('is refused even when the change arrives between looking and saving', async () => {
+    const seen = (await loadLedger(me)).jobs.find((j) => j.id === w.dining)!
+    const late = db.client(editor, async (request) => {
+      if (request.method === 'PATCH') await mine((sql) => sql("update jobs set name = 'Eating out' where id = $1", [w.dining]))
+    })
+    await fails(updateJob(late, w.dining, { target: 5_000 }, { today: TODAY, seen }), 'figures_changed')
+  })
+})
+
+it('a promise is added once for a key, with what must be paid worked out by the database', async () => {
+  const promise = { kind: 'pay_debt', targetId: w.visa, amount: 5_000, text: '$50 to card', madeOn: TODAY } as const
+  await mine((sql) => insert(sql, 'transactions', { account_id: w.visa, date: DAY, amount: -700 }).then((t) => insert(sql, 'transaction_splits', { transaction_id: t.id, amount: -700 })))
+  const made = await addPromise(ai, promise, 'ai-1')
+  expect(made).toMatchObject({ ...promise, payTold: 5_700, result: 'open' })
+  await fails(addPromise(ai, promise, 'ai-2'), 'duplicate')
+})

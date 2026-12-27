@@ -740,6 +740,9 @@ describe('checks at commit', () => {
       `select tgrelid::regclass::text as on, tgfoid::regproc::text as runs from pg_trigger
        where tgdeferrable and not tgisinternal order by 1`,
     )
-    expect(queued.map((t) => t.on)).toEqual(['accounts', 'balance_snapshots', 'transaction_splits', 'transactions', 'transactions'])
+    // Not a check: it keeps the key of a row an AI added from being used again. aiWrites.test.ts covers it.
+    const [keepers, checks] = [true, false].map((keeps) => queued.filter((t) => (t.runs === 'private.keep_key_used') === keeps).map((t) => t.on))
+    expect(keepers).toEqual(['assignments', 'jobs', 'promises', 'transactions'])
+    expect(checks).toEqual(['accounts', 'balance_snapshots', 'transaction_splits', 'transactions', 'transactions'])
   })
 })

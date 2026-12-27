@@ -12,8 +12,8 @@ const FIXED_FORMATS =
   'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
   'accept_bill', 'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'delete_transaction', 'finish_checkin',
-  'give_jobs', 'import_transactions', 'ledger_mark', 'link_transfer', 'my_access', 'remove_transfer', 'save_splits', 'settle_write', 'undo_agent_action',
-  'undo_import', 'update_transaction', 'update_transfer',
+  'give_jobs', 'import_transactions', 'ledger_mark', 'link_transfer', 'my_access', 'propose_jobs', 'remove_transfer', 'save_splits', 'settle_write',
+  'undo_agent_action', 'undo_import', 'update_transaction', 'update_transfer',
 ]
 /** What an edit AI may do by writing straight to a table. Everything not listed is refused. */
 const AI_MAY = {
@@ -356,6 +356,9 @@ describe('functions', () => {
     expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(['before_user_created', 'log_ai_write', 'tidy_signup_address'])
   })
 
+  /** How `addTxn` leaves a row of -100. */
+  const seen = (id: string) =>
+    JSON.stringify({ id, date: DAY, amount: -100, description: 'Sample', merchant: '', confirmed: false, counted: true, debt_portion: 0, transfer_id: null, splits: [{ job_id: null, amount: -100 }] })
   const calls = (w: World, txn: string, transfer: string, batch: string, call: string): Record<string, string> => ({
     accept_bill: `accept_bill('Gym', 5, null, 'monthly', 'monthly gym', 5, null, 'k-${randomUUID()}')`,
     add_transactions: `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'k-${randomUUID()}')`,
@@ -364,6 +367,8 @@ describe('functions', () => {
     correct_balance: `correct_balance('${w.checking}', 200000, '${DAY}', 'k-${randomUUID()}')`,
     settle_write: `settle_write('k-${randomUUID()}')`,
     create_transfer: `create_transfer('${w.checking}', '${w.savings}', 5, '${DAY}', 'x', 0, 0, null, 'k-${randomUUID()}')`,
+    // Before anything that changes the row, since it says what it was seen as.
+    propose_jobs: `propose_jobs('[{"id": "${txn}", "splits": [{"job_id": "${w.rent}", "amount": -100}]}]', '[${seen(txn)}]')`,
     save_splits: `save_splits('${txn}', '[{"job_id": "${w.rent}", "amount": -100}]', true)`,
     finish_checkin: `finish_checkin('${TODAY}', '${TODAY}', null, null, 'k-${randomUUID()}')`,
     import_transactions: `import_transactions('${w.checking}', '[]', '{}', 'k-${randomUUID()}')`,
@@ -387,9 +392,9 @@ describe('functions', () => {
     }
   })
 
-  const AI_CALLS = ['add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'save_splits', 'settle_write']
+  const AI_CALLS = ['add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'propose_jobs', 'save_splits', 'settle_write']
 
-  it('refuse other users, readers and revoked apps, and give an edit AI only its seven', async () => {
+  it('refuse other users, readers and revoked apps, and give an edit AI only its eight', async () => {
     const txn = await db.as(mine.me, (sql) => addTxn(sql, mine.checking, -100))
     const { id: transfer } = await db.as(mine.me, (sql) => addTransfer(sql, mine.checking, mine.savings, 100))
     const [batch] = await db.as(mine.me, (sql) => sql('select id from import_batches'))
