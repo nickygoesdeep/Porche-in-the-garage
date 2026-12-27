@@ -1,0 +1,16 @@
+{
+  "name": "Garage",
+  "short_name": "Garage",
+  "description": "Give every dollar a job.",
+  "id": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#edf0f8",
+  "theme_color": "#edf0f8",
+  "icons": [
+    { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "/icon-maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}
