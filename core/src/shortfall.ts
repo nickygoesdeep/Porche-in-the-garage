@@ -44,6 +44,14 @@ function paymentsFrom(l: Ledger, jobId: string): Payment[] {
   return payments
 }
 
+export const lastPaymentDate = (l: Ledger, jobId: string): string | null => paymentsFrom(l, jobId).at(-1)?.date ?? null
+
+interface BillStatus {
+  nextDue: string | null
+  paidToward: Cents
+  lastSettled: string | null
+}
+
 /**
  * Where a bill stands. `nextDue` is its first unpaid due date, which may have passed, or null once
  * a one-off is paid; `paidToward` is what that date has received; `lastSettled` is the one before it.
@@ -52,30 +60,39 @@ function paymentsFrom(l: Ledger, jobId: string): Payment[] {
  * later one. If those are all paid it changes nothing: it is the last part of a bill, or the bank
  * row for one already marked paid. A date is paid once it has received 90% of the amount, or 75%
  * when the next payment is clearly for the following date. A payment is never divided between dates.
+ * Payments used up by an edit (`paymentsAfter`) are left out, after returned ones, so the return of one
+ * that is used up changes nothing.
  */
-export function billStatus(
-  job: Job,
-  l: Ledger,
-): { nextDue: string | null; paidToward: Cents; lastSettled: string | null } {
-  const { target, dueDate, repeat, paidThrough } = job
-  if (job.kind !== 'bill' || dueDate === null) return { nextDue: null, paidToward: 0, lastSettled: null }
+export function billStatus(job: Job, l: Ledger): BillStatus {
+  const { nextDue, paidToward, lastSettled } = billHistory(job, l)
+  return { nextDue, paidToward, lastSettled }
+}
+
+/** `billStatus`, and in `usedUp` the date of the last payment that doesn't count toward `nextDue`. */
+export function billHistory(job: Job, l: Ledger): BillStatus & { usedUp: string | null } {
+  const { target, dueDate, repeat, paidThrough, paymentsAfter } = job
+  if (job.kind !== 'bill') return { nextDue: null, paidToward: 0, lastSettled: null, usedUp: null }
+  const payments = paymentsFrom(l, job.id).filter((p) => paymentsAfter === null || p.date > paymentsAfter)
+  const lastPaid = payments.at(-1)?.date ?? null
+  if (dueDate === null) return { nextDue: null, paidToward: 0, lastSettled: null, usedUp: lastPaid }
 
   const settles = (paid: Cents): boolean => target !== null && paid * 10 >= target * 9
   const saysPaid = (due: string): boolean => paidThrough !== null && due <= paidThrough
-  const payments = paymentsFrom(l, job.id)
 
   if (repeat === null) {
     const paidToward = payments.reduce((sum, p) => sum + p.amount, 0)
     if (saysPaid(dueDate) || (paidToward > 0 && settles(paidToward))) {
-      return { nextDue: null, paidToward: 0, lastSettled: dueDate }
+      return { nextDue: null, paidToward: 0, lastSettled: dueDate, usedUp: lastPaid }
     }
-    return { nextDue: dueDate, paidToward, lastSettled: null }
+    return { nextDue: dueDate, paidToward, lastSettled: null, usedUp: null }
   }
 
   const dueAt = (cycle: number): string => dueDateAfter(dueDate, repeat, cycle)
   let cycle = 0 // the first unpaid due date; every one before it is settled
   while (saysPaid(dueAt(cycle))) cycle++
   let paidToward = 0
+  let usedUp: string | null = null
+  let previous: string | null = null // the last payment counted
   // Whether the due date nearest to `date` is this one or later. Exactly between two, the earlier is nearest.
   const reaches = (date: string, due: number): boolean =>
     daysBetween(dueAt(due - 1), date) > daysBetween(date, dueAt(due))
@@ -83,18 +100,24 @@ export function billStatus(
   const wasLow = (amount: Cents): boolean =>
     target !== null && paidToward * 4 >= target * 3 && amount * 2 > (target - paidToward) * 3
   for (const { date, amount } of payments) {
-    if (!reaches(date, cycle)) continue
+    if (!reaches(date, cycle)) {
+      usedUp = date
+      continue
+    }
     // One step is enough: the next date has received nothing yet, so it can't be a low bill too.
     if (reaches(date, cycle + 1) && wasLow(amount)) {
       cycle++
       paidToward = 0
+      usedUp = previous
     }
     paidToward += amount
+    previous = date
     if (!settles(paidToward)) continue
     cycle++
+    usedUp = date
     paidToward = 0
   }
-  return { nextDue: dueAt(cycle), paidToward, lastSettled: cycle > 0 ? dueAt(cycle - 1) : null }
+  return { nextDue: dueAt(cycle), paidToward, lastSettled: cycle > 0 ? dueAt(cycle - 1) : null, usedUp }
 }
 
 /** The due date after a repeating bill's next one, once that is paid. Null when there isn't one. */

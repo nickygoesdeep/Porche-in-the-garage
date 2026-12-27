@@ -27,6 +27,7 @@ export const job = (id: string, over: Partial<Job> = {}): Job => ({
   accountId: null,
   archived: false,
   paidThrough: null,
+  paymentsAfter: null,
   ...over,
 })
 

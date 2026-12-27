@@ -42,6 +42,7 @@ const ledgerArb: fc.Arbitrary<Ledger> = fc
             repeat: fc.constantFrom('weekly', 'biweekly', 'monthly', 'quarterly', 'yearly', null),
             accountId: fc.constantFrom('visa', 'loan', null),
             paidThrough: fc.option(dateArb, { freq: 1 }),
+            paymentsAfter: fc.option(dateArb, { freq: 1 }),
             archived: fc.integer({ min: 0, max: 5 }).map((n) => n === 0),
           })
           .map((over) => job(id, over)),

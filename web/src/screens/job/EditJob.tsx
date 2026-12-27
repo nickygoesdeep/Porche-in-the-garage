@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { billStatus } from '../../../../core/src/shortfall.js'
 import type { Job } from '../../../../core/src/types.js'
 import { updateAccount } from '../../../../data/accounts.js'
 import { updateJob } from '../../../../data/writes.js'
@@ -14,20 +15,22 @@ import { JobFormFields } from '../../ui/JobFormFields.js'
 export function EditJob({ job, onDone, onCancel }: { job: Job; onDone: () => void; onCancel: () => void }) {
   const { db, data } = useApp()
   const save = useSave()
-  // As it was when the form opened, to tell what they changed.
-  const [start] = useState(() => fieldsOfJob(job, data.ledger))
-  const [fields, setFields] = useState(start)
+  // What they left alone shows the job as it is now, also after a save is refused because it had changed.
+  const now = fieldsOfJob(job, data.ledger)
+  const [typed, setTyped] = useState<Partial<JobFields>>({})
+  const fields = { ...now, ...typed }
   const [errors, setErrors] = useState<JobErrors>({})
-  const change = (part: Partial<JobFields>) => setFields((now) => ({ ...now, ...part }))
+  const change = (part: Partial<JobFields>) => setTyped((before) => ({ ...before, ...part }))
 
   function submit(): boolean {
-    const found = changesTo(start, fields)
+    const found = changesTo(now, fields)
     setErrors('errors' in found ? found.errors : {})
     if ('errors' in found) return false
     const { patch, apr } = found
     const { accountId } = job
+    const { nextDue } = billStatus(job, data.ledger)
     const steps: Step[] = []
-    if (Object.keys(patch).length > 0) steps.push({ set: () => updateJob(db, job.id, patch) })
+    if (Object.keys(patch).length > 0) steps.push({ set: () => updateJob(db, job.id, patch, { nextDue }) })
     if (apr !== undefined && accountId !== null) steps.push({ set: () => updateAccount(db, accountId, { apr }) })
     if (steps.length === 0) onCancel()
     else void save.run(...steps).then((saved) => saved && onDone())

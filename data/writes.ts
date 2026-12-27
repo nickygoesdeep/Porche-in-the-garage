@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Checkin } from '../core/src/checkin.js'
 import type { CsvMap, DraftTxn } from '../core/src/csv.js'
 import type { Promise_ } from '../core/src/promises.js'
+import { editBill } from '../core/src/editBill.js'
 import { billStatus, dueDateAfter } from '../core/src/shortfall.js'
 import type { Assignment, Cents, Job, Split } from '../core/src/types.js'
 import { loadLedger, toAssignment, toCheckin, toJob } from './loadLedger.js'
@@ -299,14 +300,15 @@ export async function undoAgentAction(db: SupabaseClient, callId: string): Promi
 
 export type JobPatch = Partial<Pick<Job, 'name' | 'target' | 'dueDate' | 'repeat' | 'archived'>>
 
-async function writeJob(db: SupabaseClient, id: string, patch: JobPatch & Pick<Partial<Job>, 'paidThrough'>): Promise<Job> {
-  const { dueDate, paidThrough, ...rest } = patch
+async function writeJob(db: SupabaseClient, id: string, patch: Partial<Job>): Promise<Job> {
+  const { dueDate, paidThrough, paymentsAfter, ...rest } = patch
   const { data, error } = await db
     .from('jobs')
     .update({
       ...rest,
       ...(dueDate !== undefined && { due_date: dueDate }),
       ...(paidThrough !== undefined && { paid_through: paidThrough }),
+      ...(paymentsAfter !== undefined && { payments_after: paymentsAfter }),
     })
     .eq('id', id)
     .select('*')
@@ -324,19 +326,26 @@ async function findJob(db: SupabaseClient, jobId: string) {
   return { job, ledger }
 }
 
-const later = (a: string | null, b: string | null): string | null => ((a ?? '') > (b ?? '') ? a : b)
-
 /**
- * Changes a job. A bill's past due dates are judged by its amount and schedule, so before those change,
- * the ones already paid are saved as paid. Otherwise a price rise would make old months look unpaid.
+ * Changes a job. For a bill, `dueDate` is its next due date; `editBill` says what else has to change with it.
+ * `seen` is the next due date on screen: a new schedule decided from one that is no longer true is refused
+ * with `figures_changed`.
  */
-export async function updateJob(db: SupabaseClient, jobId: string, patch: JobPatch): Promise<Job> {
+export async function updateJob(
+  db: SupabaseClient,
+  jobId: string,
+  patch: JobPatch,
+  seen?: { nextDue: string | null },
+): Promise<Job> {
   const { job, ledger } = await findJob(db, jobId)
-  const reschedules = (['target', 'dueDate', 'repeat'] as const).some(
-    (field) => patch[field] !== undefined && patch[field] !== job[field],
-  )
-  if (job.kind !== 'bill' || !reschedules) return writeJob(db, jobId, patch)
-  return writeJob(db, jobId, { ...patch, paidThrough: later(job.paidThrough, billStatus(job, ledger).lastSettled) })
+  if (job.kind !== 'bill') return writeJob(db, jobId, patch)
+  const { target, dueDate, repeat, ...rest } = patch
+  const bill = editBill(job, ledger, { target, dueDate, repeat })
+  if (seen && bill.dueDate !== undefined && billStatus(job, ledger).nextDue !== seen.nextDue) {
+    throw new WriteError('figures_changed')
+  }
+  const changes = { ...rest, ...bill }
+  return Object.keys(changes).length > 0 ? writeJob(db, jobId, changes) : job
 }
 
 /** Archives a job, only while it holds `available`, the amount on screen. Otherwise refused with `figures_changed`. */

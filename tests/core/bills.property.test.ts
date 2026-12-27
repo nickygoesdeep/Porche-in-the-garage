@@ -71,14 +71,15 @@ it('bills follow the written rule, in whatever order payments are listed', async
       dateArb,
       fc.constantFrom(...(Object.keys(STEP) as (keyof typeof STEP)[])),
       fc.option(dateArb),
+      fc.option(dateArb),
       fc.array(fc.record({ date: dateArb, amount: amountArb }), { maxLength: 4 }),
       paymentsArb.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length }))),
-      (dueDate, repeat, paidThrough, returns, [payments, shuffled]) => {
-        const bill: Job = job('bill', { kind: 'bill', target: TARGET, dueDate, repeat, paidThrough })
+      (dueDate, repeat, paidThrough, paymentsAfter, returns, [payments, shuffled]) => {
+        const bill: Job = job('bill', { kind: 'bill', target: TARGET, dueDate, repeat, paidThrough, paymentsAfter })
         const back = returns.map((r) => jobTxn('checking', 'bill', r.amount, { date: r.date }))
         const paid = (list: Payment[]) => list.map((p) => jobTxn('checking', 'bill', -p.amount, { date: p.date }))
         const answer = billStatus(bill, ledger({ jobs: [bill], txns: [...paid(payments), ...back] }))
-        expect(answer).toEqual(expected(dueDate, repeat, paidThrough, withoutReturned(payments, returns)))
+        expect(answer).toEqual(expected(dueDate, repeat, paidThrough, withoutReturned(payments, returns).filter((p) => p.date > (paymentsAfter ?? ''))))
         expect(billStatus(bill, ledger({ jobs: [bill], txns: [...back.toReversed(), ...paid(shuffled)] }))).toEqual(answer)
       },
     ),

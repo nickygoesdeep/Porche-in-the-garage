@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { CsvMap, DraftTxn } from '../../core/src/csv.js'
 import { parseCsv } from '../../core/src/csv.js'
 import { accountBalance, canAssign, jobAvailable, summary } from '../../core/src/ledger.js'
+import { billStatus } from '../../core/src/shortfall.js'
 import type { Cents, Ledger, Txn } from '../../core/src/types.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import {
@@ -537,15 +538,55 @@ describe('jobs', () => {
   const bill = (over: Row = {}) => mine((sql) => addJob(sql, 'Internet', { kind: 'bill', target: 5_000, due_date: '2026-01-10', repeat: 'monthly', ...over }))
   const pay = (jobId: string, date: string) => addOne({ date, amount: -5_000, splits: [{ jobId, amount: -5_000 }] })
 
-  it('keeps paid due dates paid when a bill’s amount or schedule changes', async () => {
-    for (const patch of [{ target: 9_000 }, { dueDate: '2026-01-20' }, { repeat: 'quarterly' as const }]) {
+  it('keeps paid due dates paid when a bill’s amount changes', async () => {
+    const { id } = await bill()
+    await pay(id, '2026-01-10')
+    await pay(id, '2026-02-10')
+    expect(await updateJob(me, id, { name: 'Fiber' })).toMatchObject({ paidThrough: null, paymentsAfter: null })
+    const after = { target: 9_000, name: 'Fiber', dueDate: '2026-01-10', paidThrough: '2026-02-10', paymentsAfter: '2026-02-10' }
+    expect(await updateJob(me, id, { target: 9_000 })).toMatchObject(after)
+    expect(await updateJob(me, id, { target: 9_000 })).toMatchObject(after)
+  })
+
+  const nextDue = async (id: string) => {
+    const l = await loadLedger(me)
+    return billStatus(l.jobs.find((j) => j.id === id)!, l).nextDue
+  }
+
+  it('leaves the due date on screen unpaid when a bill’s schedule changes', async () => {
+    for (const patch of [{ dueDate: '2026-02-20' }, { repeat: 'quarterly' as const }, { dueDate: '2026-02-10' }]) {
       const { id } = await bill()
       await pay(id, '2026-01-10')
-      await pay(id, '2026-02-10')
-      expect((await updateJob(me, id, { name: 'Fiber' })).paidThrough).toBeNull()
-      expect(await updateJob(me, id, patch)).toMatchObject({ ...patch, name: 'Fiber', paidThrough: '2026-02-10' })
-      expect((await updateJob(me, id, patch)).paidThrough).toBe('2026-02-10')
+      await pay(id, '2026-02-24')
+      const due = 'dueDate' in patch ? patch.dueDate! : '2026-03-10'
+      expect(await updateJob(me, id, patch, { nextDue: '2026-03-10' })).toMatchObject({ dueDate: due, paymentsAfter: '2026-02-24' })
+      expect(await nextDue(id)).toBe(due)
     }
+  })
+
+  it('refuses a new schedule decided from a next due date that has changed', async () => {
+    const { id } = await bill()
+    await pay(id, '2026-01-10')
+    await fails(updateJob(me, id, { repeat: 'weekly', dueDate: '2026-01-10' }, { nextDue: '2026-01-10' }), 'figures_changed')
+    expect(await nextDue(id)).toBe('2026-02-10')
+    // Nothing else depends on that date.
+    expect(await updateJob(me, id, { name: 'Fiber', target: 6_000 }, { nextDue: '2026-01-10' })).toMatchObject({ name: 'Fiber', target: 6_000 })
+    await updateJob(me, id, { repeat: 'weekly', dueDate: '2026-02-10' }, { nextDue: '2026-02-10' })
+    expect(await nextDue(id)).toBe('2026-02-10')
+  })
+
+  it('undoes an AI’s change of schedule whole', async () => {
+    const { id } = await bill()
+    await pay(id, '2026-01-10')
+    const before = await loadLedger(me)
+    expect(await updateJob(ai, id, { repeat: 'weekly' })).toMatchObject({ repeat: 'weekly', paymentsAfter: '2026-01-10' })
+    await undoAgentAction(me, await lastCall())
+    expect(await loadLedger(me)).toEqual(before)
+  })
+
+  it('keeps the date payments are used up to for bills only', async () => {
+    await refused(mine((sql) => addJob(sql, 'x', { kind: 'goal', payments_after: '2026-01-10' })), 'payments_after_only_on_bills')
+    await refused(mine((sql) => addJob(sql, 'x', { kind: 'bill', payments_after: '1800-01-10' })), 'payments_after_check')
   })
 
   it('never moves paid through backwards', async () => {

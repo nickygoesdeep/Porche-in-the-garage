@@ -3,6 +3,7 @@ import { addDays, addMonths, firstOfNextMonth, formatDay } from '../../core/src/
 import { billStatus } from '../../core/src/shortfall.js'
 import { updateAccount } from '../../data/accounts.js'
 import { removeJob } from '../../data/jobs.js'
+import { markBillPaid } from '../../data/writes.js'
 import { expect, giveAll, heading, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
 
@@ -406,6 +407,41 @@ test.describe('a bill', () => {
     await button(page, 'Save').click()
     await expect(heading(page, 'Flat')).toBeVisible()
     expect(await w.find('Rent')).toMatchObject({ name: 'Flat', target: usd(600) })
+  })
+
+  test('keeps the next due date on screen when its repeat changes after a late payment', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.job('Gym', 'bill', { target: usd(50), dueDate: addDays(today, -4), repeat: 'biweekly' }, usd(100))
+    await w.spend('Gym', usd(50))
+    const next = addDays(today, 10)
+    await signIn(page)
+    await openJob(page, 'Gym')
+    await expect(page.getByText(`${day(next)}, then ${day(addDays(next, 14))}`)).toBeVisible()
+    await button(page, 'Edit').click()
+    await page.getByLabel('How often').selectOption({ label: 'Every month' })
+    await button(page, 'Save').click()
+    await expect(page.getByText(`${day(next)}, then ${day(addMonths(next, 1))}`)).toBeVisible()
+  })
+
+  test('is not rescheduled from a due date that was paid elsewhere, until that is on screen', async ({ page, backend, person }) => {
+    const w = await withRent({ backend, person })
+    await signIn(page)
+    await openJob(page, 'Rent')
+    await button(page, 'Edit').click()
+    await page.getByLabel('Name', { exact: true }).fill('Flat')
+    await page.getByLabel('How often').selectOption({ label: 'Every week' })
+    await markBillPaid(w.db, w.jobs.Rent!, due)
+    await button(page, 'Save').click()
+    await expect(page.getByRole('alert')).toContainText('The figures have changed')
+    // What they typed is kept, and the date they left alone is now the true one.
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Flat')
+    await expect(page.getByLabel('How often')).toHaveValue('weekly')
+    const next = addMonths(due, 1)
+    await expect(page.getByRole('textbox', { name: 'Next due' })).toHaveValue(next)
+    expect(await w.find('Rent')).toMatchObject({ name: 'Rent', repeat: 'monthly' })
+    await button(page, 'Save').click()
+    await expect(page.getByText(`${day(next)}, then ${day(addDays(next, 7))}`)).toBeVisible()
+    expect(await w.find('Rent')).toMatchObject({ name: 'Flat', repeat: 'weekly' })
   })
 
   test('is marked paid, and then not paid', async ({ page, backend, person }) => {

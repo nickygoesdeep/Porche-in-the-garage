@@ -91,7 +91,7 @@ Worked example, which must be a test: cash $1,000, Dining $100, so $900 free. Sp
 Other cases that must be tests: the setup card balance paid now and paid over time; a refund on a pre-setup purchase; a card-to-card balance transfer; importing history from before the start date; covering overspending when free money is zero.
 
 ### When a job is short [Call]
-- **Bill:** `short = max(0, amount - already paid toward it - available)` for the first unpaid due date. A due date counts as paid once it has received 90% of the amount, or the user marks it paid. An unpaid bill stays due and is shown as overdue.
+- **Bill:** `short = max(0, amount - already paid toward it - available)` for the first unpaid due date. A due date counts as paid once it has received 90% of the amount, or the user marks it paid. An unpaid bill stays due and is shown as overdue. When a bill's due date or repeat is edited, the next due date left on screen is unpaid, and payments that went to earlier dates are used up: only later ones count from then on. Editing just the amount leaves the schedule and what is already paid as they are.
   - Which due date a payment belongs to is worked out fresh each time: the nearest one, or an earlier one that is still unpaid, never a later one. So a late payment, a late bank entry or a deleted payment sorts itself out. A payment that was returned cancels out.
   - If a past date is at least 75% paid and the next payment is clearly for the following one, the past date is closed. A single low electric bill doesn't make later months look overdue, and half-paid rent stays visible.
   - Paying more than half a cycle early needs "mark paid".

@@ -62,7 +62,10 @@ export interface Assignment {
 
 export type Repeat = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly'
 
-/** `paidThrough` is for bills: the user says every due date up to and including it is paid. */
+/**
+ * Two are for bills. `paidThrough`: every due date up to and including it is paid, whatever the payments say.
+ * `paymentsAfter`: payments up to and including that date are used up, and count toward nothing from now on.
+ */
 export interface Job {
   id: string
   name: string
@@ -73,6 +76,7 @@ export interface Job {
   accountId: string | null
   archived: boolean
   paidThrough: string | null
+  paymentsAfter: string | null
 }
 
 export interface Ledger {

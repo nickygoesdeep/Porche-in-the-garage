@@ -72,6 +72,7 @@ export const toJob = (r: Row): Job => ({
   accountId: r.account_id,
   archived: r.archived,
   paidThrough: r.paid_through,
+  paymentsAfter: r.payments_after,
 })
 
 export const toAssignment = (r: Row): Assignment => ({
@@ -133,7 +134,7 @@ export async function loadLedger(db: SupabaseClient): Promise<Ledger> {
   )
   const assignments = await readAll(db, 'assignments', 'id,from_job_id,to_job_id,amount,date,created_at')
   const snapshots = await readAll(db, 'balance_snapshots', 'id,account_id,date,balance,created_at')
-  const jobs = await readAll(db, 'jobs', 'id,name,kind,target,due_date,repeat,account_id,archived,paid_through')
+  const jobs = await readAll(db, 'jobs', 'id,name,kind,target,due_date,repeat,account_id,archived,paid_through,payments_after')
   const accounts = await readAll(
     db,
     'accounts',
