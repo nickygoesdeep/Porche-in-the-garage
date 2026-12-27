@@ -28,6 +28,8 @@ const MESSAGES = {
   already_undone: 'That was already undone.',
   duplicate: 'That already exists.',
   invalid: "Some of those details aren't valid.",
+  cancelled: 'Nothing was saved. Try again.',
+  unconfirmed: "We couldn't confirm that was saved. Check what's shown now before trying again.",
   failed: "That couldn't be saved. Try again.",
 } as const
 
@@ -109,6 +111,17 @@ export function addTxns(db: SupabaseClient, rows: NewTxn[], key: string): Promis
     ...(r.splits && { splits: toSplitRows(r.splits) }),
   }))
   return call(db, 'add_transactions', { p_rows, p_key: key })
+}
+
+/**
+ * Makes an everyday account or card hold `balance`. The database works out the difference, so it can't be
+ * wrong because this device was behind. Returns the difference, 0 when there was nothing to change.
+ */
+export function correctBalance(
+  db: SupabaseClient,
+  a: { accountId: string; balance: Cents; date: string; key: string },
+): Promise<Cents> {
+  return call(db, 'correct_balance', { p_account_id: a.accountId, p_balance: a.balance, p_date: a.date, p_key: a.key })
 }
 
 export type TxnPatch = Partial<Omit<NewTxn, 'accountId'>>

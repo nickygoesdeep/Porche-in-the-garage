@@ -254,13 +254,16 @@ describe('assignments', () => {
 })
 
 describe('access that ends part way through a call', () => {
-  /** Disconnects the AI just before or after one of the private functions runs, for this one call. */
-  async function endingAt(when: 'before' | 'after', fn: string, args: Record<string, string>, returns: string, run: () => Promise<void>) {
+  /** Disconnects the AI, or only stops it editing, just before or after one of the private functions runs, for this one call. */
+  async function endingAt(
+    when: 'before' | 'after', fn: string, args: Record<string, string>, returns: string, run: () => Promise<void>,
+    ending = 'revoked_at = now()',
+  ) {
     const signature = `(${Object.entries(args).map(([arg, type]) => `${arg} ${type}`).join(', ')})`
     const real = `private.real_${fn}(${Object.keys(args).join(', ')})`
     await db.owner(`alter function private.${fn}${signature} rename to real_${fn}`)
     await db.owner(`create function private.disconnect() returns void language sql security definer as $$
-      update public.agent_grants set revoked_at = now() where client_id = auth.jwt() ->> 'client_id' $$`)
+      update public.agent_grants set ${ending} where client_id = auth.jwt() ->> 'client_id' $$`)
     const call = returns === 'void' ? `perform ${real};` : `result := ${real};`
     const end = 'perform private.disconnect();'
     await db.owner(`create function private.${fn}${signature} returns ${returns} language plpgsql as $$
@@ -323,6 +326,21 @@ describe('access that ends part way through a call', () => {
     const txn = await mine((sql) => addTxn(sql, w.checking, -100, { confirmed: false }))
     const save = (sql: Sql) => sql('select save_splits($1, $2, true)', [txn.id, JSON.stringify([{ job_id: null, amount: -100 }])])
     await endingAt('after', 'put_splits', { p_txn: 'uuid', p_splits: 'jsonb' }, 'void', () => refused(db.as(ai, save), 'not_allowed'))
+    const cut = await db.connect(w.me, 'edit')
+    await endingAt(
+      'after', 'put_splits', { p_txn: 'uuid', p_splits: 'jsonb' }, 'void', () => refused(db.as(cut, save), 'not_allowed'), "access = 'read'",
+    )
+  })
+
+  it('never settles a write it can no longer see', async () => {
+    const save = `select assign_money(null, '${w.rent}', 5, '${DAY}', 'k')`
+    await mine((sql) => sql(save))
+    for (const ending of ['revoked_at = now()', "access = 'read'"]) {
+      const ai = await db.connect(w.me, 'edit')
+      await endingAt('after', 'check_key', { p_key: 'text' }, 'void', () =>
+        refused(db.as(ai, (sql) => sql("select settle_write('k')")), /row-level security|not_allowed/), ending)
+    }
+    expect(await mine((sql) => sql("select settle_write('k') as outcome"))).toEqual([{ outcome: 'saved' }])
   })
 
   it('takes effect without waiting for a write in progress', async () => {

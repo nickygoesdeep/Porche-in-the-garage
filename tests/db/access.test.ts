@@ -5,18 +5,18 @@ import { createDb, type Caller, type Row, type Sql, type TestDb } from './harnes
 
 const TABLES = [
   'accounts', 'agent_actions', 'agent_grants', 'assignments', 'balance_snapshots', 'checkins', 'import_batches', 'jobs',
-  'merchant_rules', 'profiles', 'promises', 'transaction_splits', 'transactions',
+  'merchant_rules', 'profiles', 'promises', 'settled_keys', 'transaction_splits', 'transactions',
 ]
 /** What the log and undo run with, so that a client's own settings can't make the two disagree. */
 const FIXED_FORMATS =
   'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
-  'add_transactions', 'assign_money', 'create_transfer', 'finish_checkin', 'import_transactions', 'link_transfer', 'my_access',
-  'remove_transfer', 'save_splits', 'undo_agent_action', 'undo_import', 'update_transaction',
+  'add_transactions', 'assign_money', 'correct_balance', 'create_transfer', 'finish_checkin', 'import_transactions', 'link_transfer', 'my_access',
+  'remove_transfer', 'save_splits', 'settle_write', 'undo_agent_action', 'undo_import', 'update_transaction',
 ]
 /** What an edit AI may do by writing straight to a table. Everything not listed is refused. */
 const AI_MAY = {
-  insert: ['assignments', 'jobs', 'promises', 'transaction_splits', 'transactions'],
+  insert: ['assignments', 'jobs', 'promises', 'settled_keys', 'transaction_splits', 'transactions'],
   update: ['jobs', 'transactions'],
   delete: ['transaction_splits'],
 }
@@ -35,6 +35,7 @@ async function fill(w: World) {
     await insert(sql, 'profiles', { timezone: 'America/New_York' })
     await insert(sql, 'balance_snapshots', { account_id: w.fund, date: DAY, balance: 5_000 })
     await insert(sql, 'import_batches', { account_id: w.checking })
+    await sql("select settle_write('lost')")
     await insert(sql, 'merchant_rules', { merchant: 'Corner Cafe', job_id: w.dining })
     await insert(sql, 'checkins', { due_date: daysAgo(1), started_at: new Date().toISOString() })
     await assign(sql, null, w.rent, 1_000)
@@ -68,13 +69,14 @@ const newRow = (w: World): Record<string, Row> => ({
   merchant_rules: { merchant: randomUUID(), job_id: w.rent },
   profiles: { timezone: 'UTC' },
   promises: { kind: 'own_words', text: 'Another', made_on: TODAY },
+  settled_keys: { key: randomUUID() },
   transaction_splits: { transaction_id: randomUUID(), amount: 0 },
   transactions: { account_id: w.checking, date: DAY, amount: 0 },
 })
 const CHANGE: Record<string, string> = {
   accounts: "name = 'Changed'", agent_actions: 'undone_at = now()', agent_grants: "access = 'edit'", assignments: 'amount = 2',
   balance_snapshots: 'balance = 2', checkins: 'started_at = now()', import_batches: 'account_id = account_id', jobs: "name = 'Changed'",
-  merchant_rules: 'job_id = job_id', profiles: "timezone = 'UTC'", promises: "text = 'Changed'", transaction_splits: 'job_id = null',
+  merchant_rules: 'job_id = job_id', profiles: "timezone = 'UTC'", promises: "text = 'Changed'", settled_keys: 'saved = true', transaction_splits: 'job_id = null',
   transactions: "merchant = 'Changed'",
 }
 
@@ -95,7 +97,7 @@ beforeAll(async () => {
 }, 60_000)
 
 describe('every table', () => {
-  it('is one of the thirteen, has row security on, and holds a row to test with', async () => {
+  it('is one of the fourteen, has row security on, and holds a row to test with', async () => {
     expect(tables).toEqual(TABLES)
     const open = await db.owner(
       `select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity`,
@@ -354,6 +356,8 @@ describe('functions', () => {
   const calls = (w: World, txn: string, transfer: string, batch: string, call: string): Record<string, string> => ({
     add_transactions: `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'k-${randomUUID()}')`,
     assign_money: `assign_money(null, '${w.rent}', 1, '${DAY}', 'k-${randomUUID()}')`,
+    correct_balance: `correct_balance('${w.checking}', 200000, '${DAY}', 'k-${randomUUID()}')`,
+    settle_write: `settle_write('k-${randomUUID()}')`,
     create_transfer: `create_transfer('${w.checking}', '${w.savings}', 5, '${DAY}', 'x', 0, 0, null, 'k-${randomUUID()}')`,
     save_splits: `save_splits('${txn}', '[{"job_id": "${w.rent}", "amount": -100}]', true)`,
     finish_checkin: `finish_checkin('${TODAY}', '${TODAY}', null, null, 'k-${randomUUID()}')`,
@@ -374,9 +378,9 @@ describe('functions', () => {
     }
   })
 
-  const AI_CALLS = ['add_transactions', 'assign_money', 'create_transfer', 'save_splits']
+  const AI_CALLS = ['add_transactions', 'assign_money', 'correct_balance', 'create_transfer', 'save_splits', 'settle_write']
 
-  it('refuse other users, readers and revoked apps, and give an edit AI only its four', async () => {
+  it('refuse other users, readers and revoked apps, and give an edit AI only its six', async () => {
     const txn = await db.as(mine.me, (sql) => addTxn(sql, mine.checking, -100))
     const { id: transfer } = await db.as(mine.me, (sql) => addTransfer(sql, mine.checking, mine.savings, 100))
     const [batch] = await db.as(mine.me, (sql) => sql('select id from import_batches'))
@@ -390,7 +394,8 @@ describe('functions', () => {
       const result = await attempt(editor, `select ${text}`)
       if (AI_CALLS.includes(fn)) expect(result, fn).toHaveLength(1)
       else expect(result, fn).toMatch('not_allowed')
-      if (fn === 'finish_checkin') continue // Names nothing of mine, so another user just finishes their own.
+      // These name nothing of mine, so another user just does their own.
+      if (fn === 'finish_checkin' || fn === 'settle_write') continue
       expect(await attempt(theirs.me, `select ${text}`), fn).toMatch(/not_found|invalid/)
     }
   })
