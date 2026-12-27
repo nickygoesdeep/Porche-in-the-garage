@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import { APP_NAME } from '../../../core/src/config.js'
+import { continueWithGoogle } from '../lib/signIn.js'
 import { supabase } from '../lib/supabase.js'
 
 export type OAuthAuth = Pick<
@@ -50,12 +51,7 @@ export async function signInWithGoogle(
 ): Promise<string | null> {
   // Built afresh so an earlier failure left in the address does not come back with the retry.
   const redirectTo = `${page.origin}${page.pathname}?${new URLSearchParams({ authorization_id: authorizationId })}`
-  try {
-    const { error } = await auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })
-    return error ? error.message : null
-  } catch (error) {
-    return message(error)
-  }
+  return continueWithGoogle(auth, redirectTo)
 }
 
 /** Returns an error message, or null when Supabase is sending the browser back to the client. */
