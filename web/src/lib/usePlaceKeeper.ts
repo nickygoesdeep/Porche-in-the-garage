@@ -16,7 +16,7 @@ export interface PlaceKeeper {
 /** One place after another. An answer still goes against the value that was seen before the first. */
 function join(before: Place | null, place: Place): Place {
   if (before?.dueDate !== place.dueDate) return place
-  const answer = place.answer && before.answer ? { said: place.answer.said, saw: before.answer.saw } : (place.answer ?? before.answer)
+  const answer = place.answer && before.answer ? { ...before.answer, said: place.answer.said } : (place.answer ?? before.answer)
   return { dueDate: place.dueDate, step: place.step, ...(answer && { answer }) }
 }
 
@@ -24,7 +24,7 @@ function join(before: Place | null, place: Place): Place {
  * Keeps where a check-in was left. It is only a bookmark, with no figures in it, so it runs beside the other saves:
  * nothing on screen waits for it, and no press is lost to it. The latest place waits here, not in the check-in, until it
  * can be sent, so leaving doesn't drop it. Each is sent once. One that fails is said, and goes along with the next, unless
- * by then something else was kept on another device. `checkins` are the ones last loaded: a new list for every load.
+ * by then another answer was kept on another device. `checkins` are the ones last loaded: a new list for every load.
  */
 export function usePlaceKeeper(
   db: SupabaseClient,
@@ -38,7 +38,9 @@ export function usePlaceKeeper(
   /** What became of the last ones is certain, but not loaded yet. `kept` is what was saved, null for nothing. */
   const settled = useRef<{ since: Checkin[] | null; kept: Place | null } | null>(null)
   /** The last one failed, when `saved` was what the database had. */
-  const failed = useRef<{ place: Place; saved: string } | null>(null)
+  const failed = useRef<{ place: Place; saved: Pick<Checkin, 'step' | 'said'> } | null>(null)
+  /** An answer gave way to one from another device, which isn't on screen yet, so nothing has been said about it. */
+  const gaveWay = useRef(false)
   const isSending = useRef(false)
   const loaded = useRef(checkins)
   const [left, setLeft] = useState<Place | null>(null)
@@ -66,13 +68,19 @@ export function usePlaceKeeper(
     if (settled.current && settled.current.since !== checkins) {
       settled.current = null
       isNews = true
+      if (gaveWay.current) announce(answerNews())
+      gaveWay.current = false
     }
-    if (failed.current && JSON.stringify(savedFor(failed.current.place.dueDate)) !== failed.current.saved) {
-      failed.current = null
-      isNews = true
+    if (failed.current) {
+      const { place, saved } = failed.current
+      const now = savedFor(place.dueDate)
+      if (now.said !== saved.said) failed.current = null
+      // A step kept elsewhere since is the later one, but an answer nobody has replaced is still theirs.
+      else if (now.step !== saved.step) failed.current = { place: { ...place, step: now.step }, saved: now }
+      if (failed.current?.saved !== saved) isNews = true
     }
     if (isNews) setLeft([failed.current?.place, inFlight.current, waiting.current].reduce<Place | null>((all, p) => (p ? join(all, p) : all), null))
-  }, [checkins, savedFor])
+  }, [checkins, savedFor, announce])
 
   useEffect(() => {
     const place = waiting.current
@@ -80,12 +88,16 @@ export function usePlaceKeeper(
     waiting.current = null
     inFlight.current = place
     isSending.current = true
-    const saved = JSON.stringify(savedFor(place.dueDate))
+    const saved = savedFor(place.dueDate)
     const settle = (kept: Place | null) => (settled.current = { since: loaded.current, kept })
     const send = async () => {
       dismiss(placeNews().id)
-      if (place.answer) dismiss(answerNews().id)
+      if (place.answer) {
+        gaveWay.current = false
+        dismiss(answerNews().id)
+      }
       let wasSaved = false
+      let left = place
       try {
         await saveCheckinPlace(db, place)
         wasSaved = true
@@ -97,19 +109,23 @@ export function usePlaceKeeper(
         else if (code === 'changed_since') {
           console.warn('answer not kept', code)
           settle(null)
-          announce(answerNews())
+          gaveWay.current = true
         } else {
           console.warn('place not kept', code)
           announce(placeNews())
-          if (waiting.current) waiting.current = join(place, waiting.current)
-          else failed.current = { place, saved }
+          // No answer came, so it may have been kept all the same.
+          if (code === 'failed' && place.answer) {
+            left = { ...place, answer: { ...place.answer, maybe: [...(place.answer.maybe ?? []), place.answer.said] } }
+          }
+          if (waiting.current) waiting.current = join(left, waiting.current)
+          else failed.current = { place: left, saved }
         }
       }
       inFlight.current = null
       const next = waiting.current
       // An answer given meanwhile came after this one.
       if (next?.answer && place.answer) {
-        waiting.current = { ...next, answer: { said: next.answer.said, saw: wasSaved ? place.answer.said : place.answer.saw } }
+        waiting.current = { ...next, answer: wasSaved ? { said: next.answer.said, saw: place.answer.said } : { ...left.answer!, said: next.answer.said } }
       }
       if (!next) await refresh()
       isSending.current = false

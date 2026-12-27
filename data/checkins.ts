@@ -34,10 +34,10 @@ export async function confirmSettlement(
 
 /**
  * Where a check-in was left. `answer` is there only when one was given: `saw` is the answer kept before it, as this
- * device last knew.
+ * device last knew, and `maybe` those it has sent since without learning whether they were kept.
  */
 export interface Place extends Pick<Checkin, 'dueDate' | 'step'> {
-  answer?: { said: Checkin['said']; saw: Checkin['said'] }
+  answer?: { said: Checkin['said']; saw: Checkin['said']; maybe?: Checkin['said'][] }
 }
 
 /**
@@ -48,7 +48,7 @@ export async function saveCheckinPlace(db: SupabaseClient, { dueDate, step, answ
   const place = { step, ...(answer && { said: answer.said }) }
   const change = async (): Promise<boolean> => {
     // Saying again what is there already is no conflict: the reply to an earlier try may have been lost.
-    for (const there of answer ? new Set([answer.saw, answer.said]) : [undefined]) {
+    for (const there of answer ? new Set([answer.saw, ...(answer.maybe ?? []), answer.said]) : [undefined]) {
       const row = db.from('checkins').update(place).eq('due_date', dueDate)
       const { data, error } = await (there === undefined ? row : there === null ? row.is('said', null) : row.eq('said', there)).select('id')
       if (error) throw toWriteError(error)

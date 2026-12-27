@@ -301,22 +301,78 @@ test.describe('keeping the place', () => {
     expect(await promises(w)).toMatchObject([{ result: 'missed', decidedBy: 'app' }])
   })
 
-  test('forgets one that failed once something else is kept elsewhere', async ({ page, backend, person, clock, network }) => {
+  for (const [how, answer] of [['only the step moved', undefined], ['another answer was kept', { said: 'missed', saw: null }]] as const) {
+    test(`${answer ? 'forgets' : 'holds on to'} an answer that failed, when ${how} elsewhere`, async ({ page, backend, person, clock, network }) => {
+      const w = await overspent({ backend, person }, clock)
+      await toReview(page)
+      await loaded(page, { step: 'review_promise' })
+      network.fail('PATCH', '/checkins')
+      await button(page, 'I did keep it').click()
+      await expect(page.getByText("We couldn't keep your place in the check-in.")).toBeVisible()
+      await expect(page.getByText('Kept, as you said')).toBeVisible()
+      await elsewhere(w, { step: 'make_promise', ...(answer && { answer }) })
+      await page.getByRole('link', { name: 'Close the check-in' }).click()
+      await comeBack(page)
+      await loaded(page, { step: 'make_promise' })
+      await openCheckin(page)
+      await reaches(page, TITLES.promise)
+      await expect(page.getByText('Kept, as you said')).toHaveCount(answer ? 0 : 1)
+      if (answer) return expect(page.getByText('$95 of $80, $15 over')).toBeVisible()
+      // It goes with whatever is kept next.
+      await button(page, 'Back').click()
+      await expect.poll(async () => await kept(w)).toMatchObject({ step: 'review_promise', said: 'kept' })
+    })
+  }
+
+  test('that failed is still where they come back to on this device', async ({ page, backend, person, clock, network }) => {
     const w = await overspent({ backend, person }, clock)
     await toReview(page)
     await loaded(page, { step: 'review_promise' })
     network.fail('PATCH', '/checkins')
-    await button(page, 'I did keep it').click()
+    await next(page)
     await expect(page.getByText("We couldn't keep your place in the check-in.")).toBeVisible()
-    await expect(page.getByText('Kept, as you said')).toBeVisible()
-    await elsewhere(w, { step: 'make_promise' })
     await page.getByRole('link', { name: 'Close the check-in' }).click()
-    await comeBack(page)
-    await loaded(page, { step: 'make_promise' })
+    await page.waitForLoadState('networkidle')
+    expect((await kept(w))?.step).toBe('review_promise')
     await openCheckin(page)
     await reaches(page, TITLES.promise)
-    await expect(page.getByText('$95 of $80, $15 over')).toBeVisible()
-    await expect(page.getByText('Kept, as you said')).toHaveCount(0)
+  })
+
+  test('changes an answer whose reply was lost, without blaming another device', async ({ page, backend, person, clock, network }) => {
+    const w = await overspent({ backend, person }, clock)
+    await toReview(page)
+    await loaded(page, { step: 'review_promise' })
+    network.fail('PATCH', '/checkins', 'lost')
+    const release = network.hold('/checkins', 'PATCH')
+    await button(page, 'I did keep it').click()
+    await button(page, "Use the app's count instead").click()
+    release('sent')
+    await expect.poll(async () => (await kept(w))?.said).toBe('kept')
+    await expect.poll(async () => (await kept(w))?.said).toBeNull()
+    await loaded(page, { said: null })
+    await expect(promiseEnd(page)).toContainText('$15 over')
+    await expect(page.getByText(CHANGED)).toHaveCount(0)
+  })
+
+  test('says an answer gave way only once the other one is on screen', async ({ page, backend, person, clock, network }) => {
+    const w = await overspent({ backend, person }, clock)
+    await toReview(page)
+    await loaded(page, { step: 'review_promise' })
+    await page.waitForLoadState('networkidle')
+    await elsewhere(w, { step: 'review_promise', answer: { said: 'missed', saw: null } })
+    // The save's own last look at the check-in, then the reload.
+    const looks: string[] = []
+    page.on('request', (r) => r.method() === 'GET' && r.url().includes('/checkins') && looks.push(r.url()))
+    const first = network.hold('/checkins', 'GET')
+    const second = network.hold('/checkins', 'GET')
+    await button(page, 'I did keep it').click()
+    first('sent')
+    await expect.poll(() => looks.length).toBe(2)
+    await expect(promiseEnd(page)).toContainText('Kept, as you said')
+    await expect(page.getByText(CHANGED)).toHaveCount(0)
+    second('sent')
+    await expect(page.getByText(CHANGED)).toBeVisible()
+    await expect(promiseEnd(page)).toContainText('$15 over')
   })
 
   test('sends an answer that failed with the next step, when nothing else was kept since', async ({ page, backend, person, clock, network }) => {
