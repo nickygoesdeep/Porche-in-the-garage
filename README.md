@@ -20,4 +20,6 @@ npm run typecheck && npm test && npm run build
 - `core/` money rules shared by both
 - `docs/` design, plan and decisions
 
+To run it for real, follow `docs/setup.md`. Until its step 2 is done, anyone can sign up.
+
 No real financial data or secrets belong in this repository.
