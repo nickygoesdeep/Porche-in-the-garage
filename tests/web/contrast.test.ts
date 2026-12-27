@@ -29,3 +29,16 @@ it.each([
   }
   expect(css).toMatch(/\.tile\.warned \.tile-words \{\s*color: var\(--warning-on-fill\)/)
 })
+
+it.each([
+  ['light', { ...light }],
+  ['dark', { ...light, ...dark }],
+])('what is done stands out from what is still to do, and from its card, in %s', (_name, colors) => {
+  expect(contrast(colors.progress ?? '#000000', colors.todo!)).toBeGreaterThanOrEqual(3)
+  for (const behind of ['card', 'ground']) expect(contrast(colors.progress ?? '#000000', colors[behind]!), behind).toBeGreaterThanOrEqual(3)
+  for (const bar of ['progress', 'parts']) expect(css).toMatch(new RegExp(`\\.${bar} \\.done \\{[^}]*background: var\\(--progress\\)`))
+})
+
+it('sizes text in rem, so that it follows the size chosen in the browser', () => {
+  expect(css).not.toMatch(/font(-size)?:[^;]*\dpx/)
+})

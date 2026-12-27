@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { linkTo } from '../../lib/useRoute.js'
 import { Icon } from '../../ui/Icon.js'
+import { Progress } from '../../ui/Progress.js'
 
 /** How far along it is, the way out, and anything the app has to say. Leaving keeps the place. */
 export function CheckinTop({ step, of, notice }: { step?: number; of?: number; notice: ReactNode }) {
@@ -8,16 +9,7 @@ export function CheckinTop({ step, of, notice }: { step?: number; of?: number; n
     <>
       <div className="setup-top">
         {step && of ? (
-          <>
-            <p className="unseen">
-              Step {step} of {of}
-            </p>
-            <div className="progress" aria-hidden="true">
-              {Array.from({ length: of }, (_, i) => (
-                <span key={i} className={i < step ? 'done' : undefined} />
-              ))}
-            </div>
-          </>
+          <Progress step={step} of={of} />
         ) : (
           <div className="progress" />
         )}

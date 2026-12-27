@@ -16,7 +16,8 @@ Pictures (invented figures): `blocks-light.png` (phone Home, Jobs, check-in; des
 | action | `#3347D6` | `#3347D6` | filled buttons, white text on it |
 | action text | `#3347D6` | `#A9B5FF` | links, dashed outlines, selected tab |
 | selected | `#E4E8FB` | `#2C3270` | selected tab background |
-| step to do | `#C5CCE4` | `#3A3F6B` | unfinished check-in steps |
+| step to do | `#C5CCE4` | `#3A3F6B` | unfinished check-in and setup steps |
+| done | `#3347D6` | `#A9B5FF` | finished steps and filled promise parts, at least 3:1 against "to do" and the card |
 | warning | `#B83A1E` | `#FF9F8A` | short or overspent: outline, icon and words |
 | good | `#0C6650` | `#86DCC2` | ready: icon and words |
 | block: bill | `#FFCB47` | same | always with text `#191B3A` |
@@ -28,7 +29,7 @@ Pictures (invented figures): `blocks-light.png` (phone Home, Jobs, check-in; des
 
 ## Type
 
-Bricolage Grotesque, weights 500 to 800, served with the app (no request to a font company), falling back to system sans. Tabular figures for money. Page title 26 on a phone, 36 to 44 on desktop, weight 800. Body 16 to 17. Nothing under 12, and only tab labels are that small.
+Bricolage Grotesque, weights 500 to 800, served with the app (no request to a font company), falling back to system sans. Tabular figures for money. Page title 26 on a phone, 36 to 44 on desktop, weight 800. Body 16 to 17. These are at the browser's usual text size: they are written in `rem`, and grow when the person chooses larger text. Nothing under 12, and only tab labels are that small.
 
 ## Shapes
 

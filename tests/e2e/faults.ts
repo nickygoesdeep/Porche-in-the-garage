@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-/** Text running past the edge of its tile or card, anything wider than the screen, and targets under 44px. */
+/** Text running past the edge of its tile or card, amounts cut in two, anything wider than the screen, and targets under 44px. */
 export const faults = (page: Page) =>
   page.evaluate(() => {
     const found: string[] = []
@@ -27,6 +27,12 @@ export const faults = (page: Page) =>
       const inside = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight)
       if ([...range.getClientRects()].some((r) => r.right > inside + 1)) found.push(`past its padding: ${words.textContent}`)
       if (icon && first && (first.top > icon.bottom || icon.top > first.bottom)) found.push(`icon alone: ${words.textContent}`)
+    }
+    for (const amount of document.querySelectorAll<HTMLElement>('strong, p, td, span')) {
+      if (amount.children.length > 0 || !/^-?\$[\d,.]+$/.test(amount.textContent) || amount.closest('.unseen')) continue
+      const range = document.createRange()
+      range.selectNodeContents(amount)
+      if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) found.push(`an amount cut in two: ${amount.textContent}`)
     }
     for (const target of document.querySelectorAll<HTMLElement>('main button, main a:not(p a), select, input')) {
       const { width, height } = (target.closest('label') ?? target).getBoundingClientRect()
