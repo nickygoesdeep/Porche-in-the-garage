@@ -308,7 +308,6 @@ describe('access that ends part way through a call', () => {
     const calls = [
       `assign_money(null, '${w.rent}', 5, '${DAY}', 'a')`,
       `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'b')`,
-      `create_transfer('${w.checking}', '${w.savings}', 5, '${DAY}', 'x', 0, 0, null, 'c')`,
     ]
     await db.as(ai, async (sql) => {
       for (const call of calls) await sql(`select ${call}`)
@@ -323,8 +322,8 @@ describe('access that ends part way through a call', () => {
 
   it('never says splits were saved when they were not', async () => {
     const ai = await db.connect(w.me, 'edit')
-    const txn = await mine((sql) => addTxn(sql, w.checking, -100, { confirmed: false }))
-    const save = (sql: Sql) => sql('select save_splits($1, $2, true)', [txn.id, JSON.stringify([{ job_id: null, amount: -100 }])])
+    const txn = await mine((sql) => addTxn(sql, w.checking, -100, { confirmed: true }))
+    const save = (sql: Sql) => sql('select save_splits($1, $2, false)', [txn.id, JSON.stringify([{ job_id: null, amount: -100 }])])
     await endingAt('after', 'put_splits', { p_txn: 'uuid', p_splits: 'jsonb' }, 'void', () => refused(db.as(ai, save), 'not_allowed'))
     const cut = await db.connect(w.me, 'edit')
     await endingAt(

@@ -409,20 +409,8 @@ const toJobRow = ({ dueDate, paidThrough, paymentsAfter, ...rest }: Partial<Job>
 async function writeJob(
   db: SupabaseClient, id: string, patch: Partial<Job>, from?: Job, fields: readonly (keyof Job)[] = BILL_FIELDS,
 ): Promise<Job> {
-  let update = db.from('jobs').update(toJobRow(patch)).eq('id', id)
-  if (from) {
-    const known = Object.fromEntries(fields.map((field) => [field, from[field]])) as Partial<Job>
-    for (const [column, value] of Object.entries(toJobRow(known))) {
-      update = value === null ? update.is(column, null) : update.eq(column, value)
-    }
-  }
-  const { data, error } = await update.select('*')
-  if (error) throw toWriteError(error)
-  const row = (data as Record<string, unknown>[])[0]
-  if (row) return toJob(row)
-  // Row security hides what a caller may not change, so a refusal looks like no row at all.
-  const { job } = await findJob(db, id)
-  throw new WriteError(from && !isSameJob(from, job, fields) ? 'figures_changed' : 'not_allowed')
+  const seen = from && toJobRow(Object.fromEntries(fields.map((field) => [field, from[field]])))
+  return toJob(await call(db, 'update_job', { p_id: id, p_patch: toJobRow(patch), ...(seen && { p_seen: seen }) }))
 }
 
 const isSameJob = (a: Job, b: Job, fields: readonly (keyof Job)[]): boolean => fields.every((field) => a[field] === b[field])

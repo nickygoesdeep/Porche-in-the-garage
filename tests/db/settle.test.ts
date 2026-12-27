@@ -10,7 +10,7 @@ import { addJob as saveJob } from '../../data/jobs.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { settleWrite } from '../../data/settle.js'
 import {
-  addTxns, assignMoney, correctBalance, finishCheckin, importTxns, saveTransfer, undoAgentAction, WriteError, type WriteErrorCode,
+  addTxns, assignMoney, correctBalance, finishCheckin, importTxns, saveTransfer, WriteError, type WriteErrorCode,
 } from '../../data/writes.js'
 import { addAccount, addTxn, DAY, insert, refused, seed, START, TODAY, type World } from './fixtures.js'
 import { createDb, type Caller, type Row, type Sql, type TestDb } from './harness.js'
@@ -200,13 +200,9 @@ describe('correcting a balance', () => {
     }
   })
 
-  it('by an AI is logged, marked as its own, and can be undone', async () => {
+  it('is not for an AI, because the row it adds is confirmed', async () => {
     const editor = await db.connect(w.me, 'edit')
-    await correctBalance(db.client(editor), { accountId: w.checking, balance: 5, date: DAY, key: 'k' })
-    const [action] = await mine((sql) => sql('select call_id from agent_actions limit 1'))
-    const [row] = await mine((sql) => sql('select source from transactions'))
-    expect(row!.source).toBe('ai')
-    await undoAgentAction(me, action!.call_id)
+    await fails(correctBalance(db.client(editor), { accountId: w.checking, balance: 5, date: DAY, key: 'k' }), 'not_allowed')
     expect(await txns()).toEqual([])
   })
 

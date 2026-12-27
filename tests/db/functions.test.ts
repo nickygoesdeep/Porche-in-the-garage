@@ -326,30 +326,30 @@ describe('the AI log and undo', () => {
 
   it('records every write with before and after, under one call id', async () => {
     const [id] = await addTxns(ai, [row()], 'k')
-    await saveSplits(ai, { txnId: id!, splits: [{ jobId: w.dining, amount: -1_000 }], confirmed: true })
+    await updateTxn(me, id!, { confirmed: true })
+    await saveSplits(ai, { txnId: id!, splits: [{ jobId: w.dining, amount: -1_000 }] })
     const log = await mine((sql) => sql('select * from agent_actions order by id'))
     expect(log.map((a) => [a.table_name, a.before === null, a.after === null])).toEqual([
       ['transactions', true, false],
       ['transaction_splits', true, false],
       ['transaction_splits', false, true],
-      ['transaction_splits', true, false],
       ['transactions', false, false],
+      ['transaction_splits', true, false],
     ])
     expect(new Set(log.map((a) => a.call_id)).size).toBe(2)
     expect(new Set(log.slice(0, 2).map((a) => a.call_id)).size).toBe(1)
-    expect(log[4]).toMatchObject({
-      client_id: editor.client_id, client_name: 'Test AI', row_id: id, before: { confirmed: false }, after: { confirmed: true, amount: -1_000 },
+    expect(log[3]).toMatchObject({
+      client_id: editor.client_id, client_name: 'Test AI', row_id: id, before: { confirmed: true }, after: { confirmed: false, amount: -1_000 },
     })
     await addOne()
     expect(await mine((sql) => sql('select 1 from agent_actions'))).toHaveLength(5)
   })
 
   it('puts everything back the way it was, for each kind of write', async () => {
-    const id = await addOne({ splits: [{ jobId: w.rent, amount: -600 }, { jobId: null, amount: -400 }] })
+    const id = await addOne({ splits: [{ jobId: w.rent, amount: -600 }, { jobId: null, amount: -400 }], confirmed: true })
     const writes: [string, () => Promise<unknown>][] = [
       ['transactions', () => addTxns(ai, [row(), row({ amount: 500 })], 'k')],
-      ['a transfer', () => saveTransfer(ai, { fromAccountId: w.checking, toAccountId: w.savings, amount: 5, date: DAY, description: '', key: 't' })],
-      ['splits', () => saveSplits(ai, { txnId: id, splits: [{ jobId: w.dining, amount: -1_000 }], confirmed: true })],
+      ['splits', () => saveSplits(ai, { txnId: id, splits: [{ jobId: w.dining, amount: -1_000 }] })],
       ['money', () => assignMoney(ai, { fromJobId: null, toJobId: w.rent, amount: 700, date: DAY, key: 'a' })],
       ['a job', () => db.as(editor, (sql) => sql("update jobs set name = 'Renamed', target = 5, archived = true where id = $1", [w.rent]))],
       ['a promise', () => db.as(editor, (sql) => insert(sql, 'promises', { kind: 'own_words', text: 'x', made_on: TODAY }))],
@@ -429,14 +429,13 @@ describe('the AI log and undo', () => {
     const strange = async (sql: Sql) => {
       for (const [name, value] of settings) await sql('select set_config($1, $2, true)', [name, value])
     }
-    const id = await addOne()
+    const id = await addOne({ confirmed: true })
     const writes: [string, (sql: Sql) => Promise<unknown>][] = [
       ['transactions', (sql) => sql("select add_transactions($1, 'k')", [JSON.stringify([{ account_id: w.checking, date: DAY, amount: 500_000 }])])],
-      ['a transfer', (sql) => sql(`select create_transfer($1, $2, 5, '${DAY}', '', 0, 0, null, 't')`, [w.checking, w.savings])],
       ['an assignment', (sql) => sql(`select assign_money(null, $1, 700, '${DAY}', 'a')`, [w.rent])],
       ['a new job', (sql) => addJob(sql, 'New', { kind: 'bill', due_date: DAY })],
       ['a changed job', (sql) => sql("update jobs set name = 'Renamed' where id = $1", [w.rent])],
-      ['a changed transaction', (sql) => sql("select save_splits($1, $2, true)", [id, JSON.stringify([{ job_id: w.rent, amount: -1_000 }])])],
+      ['a changed transaction', (sql) => sql("select save_splits($1, $2, null)", [id, JSON.stringify([{ job_id: w.rent, amount: -1_000 }])])],
       ['a promise', (sql) => insert(sql, 'promises', { kind: 'own_words', text: 'x', made_on: TODAY })],
     ]
     for (const [name, write] of writes) {
@@ -581,7 +580,7 @@ describe('jobs', () => {
   /** Someone whose changes to jobs wait until `first` is done. Everything they read is from before it. */
   const heldBack = (first: () => Promise<unknown>) =>
     db.client(w.me, async (request) => {
-      if (request.method === 'PATCH') await first()
+      if (request.url.includes('/rpc/update_job')) await first()
     })
 
   it('refuses a bill change worked out from figures another one has since changed', async () => {

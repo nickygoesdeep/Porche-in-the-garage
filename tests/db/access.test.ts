@@ -13,7 +13,7 @@ const FIXED_FORMATS =
 const FUNCTIONS = [
   'accept_bill', 'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'delete_transaction', 'finish_checkin',
   'give_jobs', 'import_transactions', 'ledger_mark', 'link_transfer', 'my_access', 'propose_jobs', 'remove_transfer', 'save_splits', 'settle_write',
-  'undo_agent_action', 'undo_import', 'update_transaction', 'update_transfer',
+  'undo_agent_action', 'undo_import', 'update_job', 'update_transaction', 'update_transfer',
 ]
 /** What an edit AI may do by writing straight to a table. Everything not listed is refused. */
 const AI_MAY = {
@@ -273,11 +273,11 @@ describe('a connected AI', () => {
       : `with t as (${insertText(table, row)})
          insert into transaction_splits (transaction_id, amount) select id, amount from t returning *`
 
-  it('may change only the merchant and confirmed on a transaction', async () => {
+  it('may change only the merchant on a transaction, and put it back to not confirmed', async () => {
     const txn = await db.as(mine.me, (sql) => addTxn(sql, mine.checking, 0, { date: '2026-01-01' }))
     const set = (columns: string) => attempt(editor, `update transactions set ${columns} where id = $1 returning *`, [txn.id])
-    expect(await set("merchant = 'Cafe', confirmed = true")).toHaveLength(1)
-    for (const change of ['date = date + 1', 'amount = 1', "description = 'x'", 'counted = true', 'transfer_id = gen_random_uuid()']) {
+    expect(await set("merchant = 'Cafe', confirmed = false")).toHaveLength(1)
+    for (const change of ['confirmed = true', 'date = date + 1', 'amount = 1', "description = 'x'", 'counted = true', 'transfer_id = gen_random_uuid()']) {
       expect(await set(change), change).toMatch('not_allowed')
     }
     for (const change of ['account_id = account_id', "source = 'manual'", "fingerprint = 'x'", 'import_batch_id = null']) {
@@ -369,7 +369,7 @@ describe('functions', () => {
     create_transfer: `create_transfer('${w.checking}', '${w.savings}', 5, '${DAY}', 'x', 0, 0, null, 'k-${randomUUID()}')`,
     // Before anything that changes the row, since it says what it was seen as.
     propose_jobs: `propose_jobs('[{"id": "${txn}", "splits": [{"job_id": "${w.rent}", "amount": -100}]}]', '[${seen(txn)}]')`,
-    save_splits: `save_splits('${txn}', '[{"job_id": "${w.rent}", "amount": -100}]', true)`,
+    save_splits: `save_splits('${txn}', '[{"job_id": "${w.rent}", "amount": -100}]', null)`,
     finish_checkin: `finish_checkin('${TODAY}', '${TODAY}', null, null, 'k-${randomUUID()}')`,
     import_transactions: `import_transactions('${w.checking}', '[]', '{}', 'k-${randomUUID()}')`,
     delete_transaction: `delete_transaction('{"id": "${txn}"}')`,
@@ -380,6 +380,7 @@ describe('functions', () => {
     remove_transfer: `remove_transfer('${transfer}', true)`,
     undo_agent_action: `undo_agent_action('${call}')`,
     undo_import: `undo_import('${batch}')`,
+    update_job: `update_job('${w.rent}', '{"name": "Rent"}', null)`,
     update_transaction: `update_transaction('${txn}', '{"merchant": "x"}')`,
   })
   it('tell a caller what access it has', async () => {
@@ -392,9 +393,10 @@ describe('functions', () => {
     }
   })
 
-  const AI_CALLS = ['add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'propose_jobs', 'save_splits', 'settle_write']
+  // Not correct_balance or create_transfer: the rows they add are confirmed.
+  const AI_CALLS = ['add_transactions', 'archive_job', 'assign_money', 'propose_jobs', 'save_splits', 'settle_write', 'update_job']
 
-  it('refuse other users, readers and revoked apps, and give an edit AI only its eight', async () => {
+  it('refuse other users, readers and revoked apps, and give an edit AI only its seven', async () => {
     const txn = await db.as(mine.me, (sql) => addTxn(sql, mine.checking, -100))
     const { id: transfer } = await db.as(mine.me, (sql) => addTransfer(sql, mine.checking, mine.savings, 100))
     const [batch] = await db.as(mine.me, (sql) => sql('select id from import_batches'))

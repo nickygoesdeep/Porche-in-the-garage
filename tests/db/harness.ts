@@ -233,12 +233,12 @@ async function queryTable(sql: Sql, req: Request, table: string, url: URL, body:
       where.push(`t.${name(key)}::text = any ($${params.length}::text[])`)
       continue
     }
-    const [, op, operand] = /^(eq|gt|lt)\.(.*)$/.exec(value) ?? []
+    const [, op, operand] = /^(eq|gt|lt|like)\.(.*)$/.exec(value) ?? []
     if (!op) throw new Error(`Unexpected filter: ${key}=${value}`)
     params.push(operand)
     const type = types.find((c) => c.name === key)?.type
     if (!type) throw Object.assign(new Error('column does not exist'), { code: '42703' })
-    where.push(`t.${name(key)} ${{ eq: '=', gt: '>', lt: '<' }[op as 'eq']} ($${params.length}::text)::${type}`)
+    where.push(`t.${name(key)} ${{ eq: '=', gt: '>', lt: '<', like: 'like' }[op as 'eq']} ($${params.length}::text)::${type}`)
   }
   const filter = where.length ? `where ${where.join(' and ')}` : ''
   const columns = (url.searchParams.get('select') ?? '*').split(/,(?![^(]*\))/).map((column) => {

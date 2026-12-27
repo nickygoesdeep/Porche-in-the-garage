@@ -253,7 +253,7 @@ it('a row can only be called an adjustment by correcting a balance, whoever says
       await sql(says)
     })).rejects.toThrow('not_allowed')
   }
-  await correctBalance(db.client(ai), { accountId: w.checking, balance: 7, date: DAY, key: randomUUID() })
+  await correctBalance(me, { accountId: w.checking, balance: 7, date: DAY, key: randomUUID() })
   expect((await load()).txns.map((t) => t.adjustment).toSorted()).toEqual([false, true])
 })
 
