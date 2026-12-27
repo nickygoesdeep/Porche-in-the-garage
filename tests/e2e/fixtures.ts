@@ -1,0 +1,117 @@
+import { expect, test as base, type Page, type Route } from '@playwright/test'
+import type { Caller } from '../db/harness.js'
+import { BACKEND_URL, createBackend, type FakeBackend } from './fakeBackend.js'
+
+/** `refused` never reaches the database. `lost` is saved, but the reply never arrives. */
+type Failure = { method: string; path: string; how: 'refused' | 'lost'; times: number }
+
+export interface Network {
+  /** Makes the next matching requests fail. `path` is the end of the address, such as `/accounts`. */
+  fail(method: string, path: string, how?: Failure['how'], times?: number): void
+  /** No connection at all, as the browser and the app both see it. */
+  setOffline(offline: boolean): Promise<void>
+}
+
+interface Fixtures {
+  person: Caller
+  network: Network
+}
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': '*',
+}
+
+export const test = base.extend<Fixtures, { backend: FakeBackend }>({
+  backend: [async ({}, use) => use(await createBackend()), { scope: 'worker', timeout: 60_000 }],
+
+  // A new person for every test, whether or not it asks, so nobody meets another test's money.
+  person: [
+    async ({ backend }, use) => {
+      const person = await backend.db.person()
+      backend.signInAs(person)
+      await use(person)
+    },
+    { auto: true },
+  ],
+
+  // Applies to every test, so no request can leave this machine.
+  network: [
+    async ({ backend, context, baseURL }, use) => {
+      const failures: Failure[] = []
+      let offline = false
+      const answer = async (route: Route) => {
+        const sent = route.request()
+        const { pathname } = new URL(sent.url())
+        const failure = failures.find((f) => f.times > 0 && f.method === sent.method() && pathname.endsWith(f.path))
+        if (offline) return route.abort('internetdisconnected')
+        if (failure) failure.times--
+        if (failure?.how === 'refused') return route.abort('connectionfailed')
+        const body = sent.postData()
+        const response = await backend.handle(new Request(sent.url(), { method: sent.method(), headers: sent.headers(), body }))
+        if (failure) return route.abort('connectionreset')
+        await route.fulfill({
+          status: response.status,
+          headers: { ...Object.fromEntries(response.headers), ...CORS },
+          body: await response.text(),
+        })
+      }
+      const outside: string[] = []
+      await context.route(
+        (url) => url.origin !== baseURL,
+        async (route) => {
+          if (route.request().url().startsWith(BACKEND_URL)) return answer(route)
+          outside.push(route.request().url())
+          await route.abort()
+        },
+      )
+      await use({
+        fail: (method, path, how = 'refused', times = 1) => void failures.push({ method, path, how, times }),
+        setOffline: async (value) => {
+          offline = value
+          await context.setOffline(value)
+        },
+      })
+      expect(outside, 'requests to other sites').toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+export { expect }
+
+export async function signIn(page: Page): Promise<void> {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Continue with Google' }).click()
+}
+
+export async function addAccount(page: Page, kind: string, name: string, amount: string, paying?: string): Promise<void> {
+  await page.getByLabel('What kind of account is it?').selectOption({ label: kind })
+  await page.getByLabel('Name', { exact: true }).fill(name)
+  await page.getByLabel(/^How much/).fill(amount)
+  if (paying) await page.getByRole('radio', { name: paying }).check()
+  await page.getByRole('button', { name: 'Add account' }).click()
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+}
+
+export const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true })
+
+/** Signs in and goes all the way through setup with one $3,000 checking account and one job holding it all. */
+export async function finishSetup(page: Page): Promise<void> {
+  await signIn(page)
+  await addAccount(page, 'Checking', 'Everyday', '3000')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('checkbox', { name: 'Emergency fund' }).check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await giveAll(page, 'Emergency fund')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Finish setup' }).click()
+  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+}
+
+export async function giveAll(page: Page, job: string): Promise<void> {
+  await page.getByLabel('To', { exact: true }).selectOption({ label: job })
+  await page.getByRole('button', { name: 'All of it' }).click()
+  await page.getByRole('button', { name: 'Move money' }).click()
+}
