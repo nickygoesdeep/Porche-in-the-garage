@@ -1,6 +1,6 @@
 # Money coach
 
-A budgeting app where every dollar gets a job, with a weekly check-in, that your own AI assistant can connect to. Early build: today it has a sign-in consent page and a test MCP server.
+A budgeting app where every dollar gets a job, with a weekly check-in, that your own AI assistant can connect to. Early build: not live yet.
 
 ## Run it
 
@@ -22,6 +22,6 @@ npm run typecheck && npm test && npm run build
 - `core/` money rules shared by both
 - `docs/` design, plan and decisions
 
-To run it for real, follow `docs/setup.md`. Until its step 2 is done, anyone can sign up.
+To run it for real, follow `docs/setup.md`. Do its steps in order: that is what keeps strangers from signing up in between.
 
 No real financial data or secrets belong in this repository.
