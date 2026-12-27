@@ -218,16 +218,21 @@ export function setRowCap(rows: number): () => void {
 async function queryTable(sql: Sql, req: Request, table: string, url: URL, body: string | null): Promise<unknown> {
   const params: unknown[] = []
   const where: string[] = []
+  const types = await sql(`select attname as name, format_type(atttypid, null) as type from pg_attribute where attrelid = $1::regclass and attnum > 0`, [
+    `public.${table}`,
+  ])
   for (const [key, value] of url.searchParams) {
     if (['select', 'order', 'limit', 'columns'].includes(key)) continue
     if (value === 'is.null') {
       where.push(`t.${name(key)} is null`)
       continue
     }
-    const [, op, operand] = /^(eq|gt)\.(.*)$/.exec(value) ?? []
+    const [, op, operand] = /^(eq|gt|lt)\.(.*)$/.exec(value) ?? []
     if (!op) throw new Error(`Unexpected filter: ${key}=${value}`)
     params.push(operand)
-    where.push(`t.${name(key)}::text ${op === 'eq' ? '=' : '>'} $${params.length}`)
+    const type = types.find((c) => c.name === key)?.type
+    if (!type) throw Object.assign(new Error('column does not exist'), { code: '42703' })
+    where.push(`t.${name(key)} ${{ eq: '=', gt: '>', lt: '<' }[op as 'eq']} ($${params.length}::text)::${type}`)
   }
   const filter = where.length ? `where ${where.join(' and ')}` : ''
   const columns = (url.searchParams.get('select') ?? '*').split(/,(?![^(]*\))/).map((column) => {
@@ -241,9 +246,9 @@ async function queryTable(sql: Sql, req: Request, table: string, url: URL, body:
     (await sql(`select coalesce(json_agg(r), '[]') as result from (select ${columns.join(', ')} from ${from} t ${tail}) r`, params))[0]!.result
 
   if (req.method === 'GET') {
-    const order = url.searchParams.get('order')?.replace('.asc', '')
+    const [order, direction] = url.searchParams.get('order')?.split('.') ?? []
     const limit = Math.min(Number(url.searchParams.get('limit') ?? rowCap), rowCap)
-    return rows(`public.${table}`, `${filter} ${order ? `order by t.${name(order)}` : ''} limit ${limit}`)
+    return rows(`public.${table}`, `${filter} ${order ? `order by t.${name(order)} ${direction === 'desc' ? 'desc' : 'asc'}` : ''} limit ${limit}`)
   }
   const changed = async (write: string) =>
     (await sql(
