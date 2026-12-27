@@ -13,6 +13,7 @@ import { useSave } from '../../lib/useSave.js'
 import { CheckField, SelectField } from '../../ui/fields.js'
 import { Form } from '../../ui/Form.js'
 import { JobSelect } from '../../ui/JobSelect.js'
+import { OnSameDay } from '../../ui/OnSameDay.js'
 
 /** Says that a row is half of a move to or from another account: joins it to the other half, or adds that first. */
 export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (before: Ledger) => void; onCancel: () => void }) {
@@ -88,6 +89,9 @@ export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (b
       )}
       {other && move?.asksIfInStart && (
         <CheckField label={`It was already in the balance ${other.name} started with`} checked={!move.otherCounts} onChange={setInStart} />
+      )}
+      {other && move && !move.partner && (
+        <OnSameDay after={withNew(ledger, { accountId: otherId, date: txn.date, amount: -txn.amount, counted: move.otherCounts })} />
       )}
       {move && move.inDebtPortion > 0 && <p className="hint">{formatCents(move.inDebtPortion)} of it comes off the old balance.</p>}
       {asksJob && (

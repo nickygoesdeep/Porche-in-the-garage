@@ -13,6 +13,7 @@ import { WillDo } from './EffectList.js'
 import { CheckField, SelectField, TextField } from './fields.js'
 import { Form } from './Form.js'
 import { JobSelect } from './JobSelect.js'
+import { OnSameDay } from './OnSameDay.js'
 
 interface Props {
   /** The transfer to change: money out, then money in. Without one, this adds a new transfer. */
@@ -40,6 +41,8 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
   // Shown once they have tried to save, and gone as soon as each is put right.
   const found: TransferErrors = 'errors' in read ? read.errors : {}
   const errors = tried ? found : {}
+
+  const after = 'value' in read ? withTransfer(ledger, fields, read.value, seen) : null
 
   function submit(): boolean {
     setTried(true)
@@ -126,7 +129,8 @@ export function TransferForm({ seen, onSaved, onCancel }: Props) {
         onChange={(description) => change({ description })}
         hint={`Leave it blank for "${defaultName(ledger, fields.to)}".`}
       />
-      {'value' in read && <WillDo after={withTransfer(ledger, fields, read.value, seen)} />}
+      {after && <OnSameDay after={after} />}
+      {after && <WillDo after={after} />}
     </Form>
   )
 }

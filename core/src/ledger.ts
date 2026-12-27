@@ -42,6 +42,13 @@ export function balanceDate(l: Ledger, accountId: string, today: string): string
   return [today, account.startDate, last ?? ''].toSorted().at(-1)!
 }
 
+/** Whether this row counts on top of a balance entered on its own date, because the balance was entered first. */
+export function isOnSameDayBalance(l: Ledger, row: Txn): boolean {
+  const account = findAccount(l, row.accountId)
+  const entered = isTracked(account.kind) ? latestSnapshot(l, account) : undefined
+  return row.counted && entered !== undefined && entered.date === row.date && compareEntries(row, entered) > 0
+}
+
 /** Spendable: start plus counted rows. Tracked: the last balance entered plus counted rows since. */
 export function accountBalance(l: Ledger, accountId: string): Cents {
   const account = findAccount(l, accountId)

@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { addDays, addMonths, formatDay } from '../../core/src/dates.js'
 import { accountBalance, summary } from '../../core/src/ledger.js'
 import type { Txn } from '../../core/src/types.js'
+import { enterBalance } from '../../data/accounts.js'
 import { dismiss, loadDismissals } from '../../data/suggestions.js'
 import { loadRules } from '../../data/rules.js'
 import { addTxns, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
@@ -422,6 +423,38 @@ test.describe('changing', () => {
     const l = await w.load()
     expect(accountBalance(l, w.accounts.Visa!)).toBe(usd(-400))
     expect(new Set(l.txns.map((t) => t.transferId)).size).toBe(1)
+  })
+
+  test('a payment into a loan whose balance was typed that day says it counts on top, on both forms', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.account('Car loan', 'loan', usd(-900))
+    await enterBalance(w.db, { accountId: w.accounts['Car loan']!, date: today, balance: usd(-500) })
+    await add(w, 'Loan Co', -100)
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Loan Co')
+    await button(page, "It's a move between my accounts").click()
+    await page.getByLabel('Which account did it go to?').selectOption({ label: 'Rainy day' })
+    const line = page.getByText('You entered a balance for')
+    await expect(line).toHaveCount(0)
+    await page.getByLabel('Which account did it go to?').selectOption({ label: 'Car loan' })
+    await expect(line).toHaveText(`You entered a balance for Car loan on ${formatDay(today, today)}. This counts on top of it, so you'll owe $400.`)
+    expect(await faults(page)).toEqual([])
+    await page.getByLabel('Which job does the money come from?').selectOption({ label: 'No job yet' })
+    await button(page, 'Save as a transfer').click()
+    await expect(page.getByText('Saved as one transfer.')).toBeVisible()
+    expect(accountBalance(await w.load(), w.accounts['Car loan']!)).toBe(usd(-400))
+
+    await page.getByRole('navigation').getByRole('link', { name: 'Activity' }).click()
+    await button(page, 'Add').click()
+    await page.getByRole('radio', { name: 'I moved money between my accounts' }).check()
+    await page.getByLabel('From', { exact: true }).selectOption({ label: 'Everyday' })
+    await page.getByLabel('To', { exact: true }).selectOption({ label: 'Car loan' })
+    await page.getByLabel('Amount', { exact: true }).fill('50')
+    await page.getByLabel(/^Which job/).selectOption({ label: 'No job yet' })
+    await expect(line).toContainText("so you'll owe $350.")
+    await button(page, 'Add it').click()
+    await expect.poll(async () => accountBalance(await w.load(), w.accounts['Car loan']!)).toBe(usd(-350))
   })
 
   test.describe('on the day both accounts were set up', () => {
