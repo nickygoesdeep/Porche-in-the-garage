@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { EXPORTED, exportRows } from '../../data/exportRows.js'
-import { addTxns } from '../../data/writes.js'
+import { EXPORTED, exportRows, MARKED } from '../../data/exportRows.js'
+import { WHAT_AN_AI_SEES } from '../../web/src/lib/accessWords.js'
+import { addTxns, finishCheckin } from '../../data/writes.js'
 import { addTxn, assign, DAY, daysAgo, insert, seed, TODAY, type World } from './fixtures.js'
 import { createDb, setRowCap, type Row, type TestDb } from './harness.js'
 
@@ -86,6 +87,50 @@ describe('the export', () => {
     expect(all.transactions).toHaveLength((await owned('transactions', mine)).length)
     changes = 100
     await expect(exportRows(client)).rejects.toMatchObject({ code: 'changed_while_loading' })
+  })
+
+  it('fits together too when a check-in is finished meanwhile, with a new promise', async () => {
+    const other = await seed(db)
+    await db.as(other.me, (sql) => insert(sql, 'checkins', { due_date: TODAY, started_at: new Date().toISOString() }))
+    let done = false
+    const client = db.client(other.me, async (request) => {
+      if (done || !request.url.includes('/promises?')) return
+      const next = { kind: 'own_words', targetId: null, amount: null, text: 'Made at the check-in', payTold: null } as const
+      await finishCheckin(db.client(other.me), { dueDate: TODAY, finishedOn: TODAY, settled: null, next, key: randomUUID() })
+      // Set only now: a failure in here would look like a lost connection, and be tried again.
+      done = true
+    })
+    const all = await exportRows(client)
+    expect(done).toBe(true)
+    expect([all.checkins.map((c) => c.finished_on), all.promises.length]).toEqual([[TODAY], 1])
+
+    let n = 0
+    const restless = db.client(other.me, async (request) => {
+      if (request.url.includes('/promises?')) await db.as(other.me, (sql) => insert(sql, 'merchant_rules', { merchant: `Shop ${n++}`, job_id: other.dining }))
+    })
+    await expect(exportRows(restless)).rejects.toMatchObject({ code: 'changed_while_loading' })
+  })
+
+  it('is told to people in full: everything an AI may read is named where they say yes to it', async () => {
+    const ai = await db.connect(mine.me, 'read')
+    const readable: string[] = []
+    for (const table of Object.keys(EXPORTED)) {
+      if ((await db.as(ai, (sql) => sql(`select 1 from ${table} limit 1`))).length > 0) readable.push(table)
+    }
+    // Of the last two it sees only itself, and random keys that say whether a save went through.
+    const words: Record<string, string> = {
+      profiles: 'timezone and check-in day', accounts: 'accounts', balance_snapshots: 'balances', jobs: 'jobs', assignments: 'jobs', import_batches: 'imports',
+      transactions: 'transactions', transaction_splits: 'transactions', merchant_rules: 'rules', dismissed_suggestions: 'suggestions you turned down',
+      checkins: 'check-ins', promises: 'promises', agent_grants: '', settled_keys: '',
+    }
+    expect(readable.toSorted()).toEqual(Object.keys(words).toSorted())
+    for (const word of Object.values(words)) expect(WHAT_AN_AI_SEES).toContain(word)
+  })
+
+  it('knows which tables the mark of the ledger covers', async () => {
+    const [mark] = await db.owner(`select pg_get_functiondef('public.ledger_mark()'::regprocedure) as text`)
+    const named = /array\[([^\]]+)\]/.exec(mark!.text as string)![1]!.match(/[a-z_]+/g)
+    expect(MARKED.toSorted()).toEqual(named!.toSorted())
   })
 
   it('is not for an AI, nor for someone whose access has ended', async () => {

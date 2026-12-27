@@ -23,6 +23,9 @@ export const EXPORTED = {
 
 export type ExportedTable = keyof typeof EXPORTED
 
+/** The tables that `ledger_mark` covers. A test compares them with the function. */
+export const MARKED: readonly ExportedTable[] = ['accounts', 'assignments', 'balance_snapshots', 'jobs', 'transaction_splits', 'transactions']
+
 const TRIES = 3
 
 async function mark(db: SupabaseClient): Promise<string> {
@@ -35,18 +38,24 @@ async function mark(db: SupabaseClient): Promise<string> {
 }
 
 /**
- * Every row the person owns in these tables, just as stored. All of it, from one moment, or an error: the ledger is marked
- * before and after, and if it changed in between, it is read again.
+ * Every row the person owns in these tables, just as stored. All of it, from one moment, or an error. The ledger is marked
+ * before and after, and the other tables are read twice, the second time only once every table was read. If anything changed
+ * in between, it starts again.
  */
 export async function exportRows<T extends ExportedTable = ExportedTable>(
   db: SupabaseClient,
   tables: readonly T[] = Object.keys(EXPORTED) as T[],
 ): Promise<Record<T, Row[]>> {
+  const read = (table: T) => readAll(db, table, '*', undefined, EXPORTED[table])
   for (let tries = TRIES; tries > 0; tries--) {
     const before = await mark(db)
     const all = {} as Record<T, Row[]>
-    for (const table of tables) all[table] = await readAll(db, table, '*', undefined, EXPORTED[table])
-    if ((await mark(db)) === before) return all
+    for (const table of tables) all[table] = await read(table)
+    let isSame = true
+    for (const table of tables) {
+      if (isSame && !MARKED.includes(table)) isSame = JSON.stringify(await read(table)) === JSON.stringify(all[table])
+    }
+    if (isSame && (await mark(db)) === before) return all
   }
   throw new LoadError('changed_while_loading')
 }
