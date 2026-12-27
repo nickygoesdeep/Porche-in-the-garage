@@ -13,6 +13,12 @@ const TABS: { route: Route; name: string; icon: IconName }[] = [
   { route: '/settings', name: 'Settings', icon: 'settings' },
 ]
 
+/** The tab a screen belongs to. */
+const tabOf = (route: Route): Route => {
+  if (route.startsWith('/jobs/')) return '/jobs'
+  return route === '/give' || route === '/check-in' ? '/' : route
+}
+
 /** Four tabs along the bottom of a phone, or a rail down the side from 900 wide. */
 export function Shell({ route, notice, children }: { route: Route; notice: ReactNode; children: ReactNode }) {
   useTitleFocus(route)
@@ -25,7 +31,7 @@ export function Shell({ route, notice, children }: { route: Route; notice: React
             key={tab.route}
             {...linkTo(tab.route)}
             className={tab.route === '/settings' ? 'tab rail-only' : 'tab'}
-            aria-current={tab.route === route ? 'page' : undefined}
+            aria-current={tab.route === tabOf(route) ? (tab.route === route ? 'page' : 'true') : undefined}
           >
             <Icon name={tab.icon} />
             {tab.name}

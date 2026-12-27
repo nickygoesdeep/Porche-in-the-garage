@@ -110,6 +110,7 @@ export function useWriter(db: SupabaseClient, userId: string, refresh: () => Pro
         } catch (error) {
           if (codeOf(error) !== 'failed') {
             forgetUnsettled(key)
+            if (codeOf(error) === 'figures_changed' && i > 0) throw new WriteError('partly_changed')
             throw error
           }
           record('a save got no answer', error)

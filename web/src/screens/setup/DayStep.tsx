@@ -4,6 +4,7 @@ import { formatDay } from '../../../../core/src/dates.js'
 import { loadCheckins, saveProfile, type Profile } from '../../../../data/profile.js'
 import { finishCheckin } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
+import { DAY_NAMES } from '../../lib/dayNames.js'
 import { goTo } from '../../lib/useRoute.js'
 import { useSave } from '../../lib/useSave.js'
 import { RadioField } from '../../ui/fields.js'
@@ -12,8 +13,7 @@ import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
 
 type Day = Profile['checkinDay']
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const OPTIONS = DAYS.map((label, day) => ({ value: String(day), label }))
+const OPTIONS = DAY_NAMES.map((label, day) => ({ value: String(day), label }))
 
 /**
  * Setup counts as a finished check-in on the day it is done, which is what makes the first real one at
@@ -51,7 +51,7 @@ export function DayStep({ onBack }: StepProps) {
           <RadioField legend="Check-in day" hideLegend options={OPTIONS} value={String(day)} onChange={(value) => setDay(Number(value) as Day)} />
         </div>
         <p aria-live="polite">
-          Your first check-in is {DAYS[day]}, {formatDay(dueDate, today)}.
+          Your first check-in is {DAY_NAMES[day]}, {formatDay(dueDate, today)}.
         </p>
       </Form>
     </>

@@ -46,6 +46,12 @@ function reasonFor(job: Job, short: Cents, l: Ledger, today: string): string {
   return day ? `${name} needs ${amount} this month to be ready by ${day}` : `${name} is ${amount} from its target`
 }
 
+/** What a job needs now, in the words a suggestion would use, or null when it needs nothing. */
+export function needNow(job: Job, l: Ledger, today: string): string | null {
+  const short = shortfall(job, l, today)
+  return short > 0 ? reasonFor(job, short, l, today) : null
+}
+
 interface Need {
   job: Job
   due: string | null

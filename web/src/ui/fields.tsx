@@ -13,8 +13,8 @@ interface TextFieldProps {
   onChange: (value: string) => void
   hint?: string
   error?: string | undefined
-  /** `money` brings up the number pad and shows a dollar sign. */
-  type?: 'text' | 'money' | 'date'
+  /** `money` and `percent` bring up the number pad and show their sign. */
+  type?: 'text' | 'money' | 'percent' | 'date'
 }
 
 export function TextField({ label, value, onChange, hint, error, type = 'text' }: TextFieldProps) {
@@ -23,11 +23,11 @@ export function TextField({ label, value, onChange, hint, error, type = 'text' }
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <div className={type === 'money' ? 'money-input' : undefined}>
+      <div className={type === 'money' || type === 'percent' ? `${type}-input` : undefined}>
         <input
           id={id}
           type={type === 'date' ? 'date' : 'text'}
-          inputMode={type === 'money' ? 'decimal' : undefined}
+          inputMode={type === 'money' || type === 'percent' ? 'decimal' : undefined}
           autoComplete="off"
           maxLength={type === 'text' ? 100 : undefined}
           value={value}

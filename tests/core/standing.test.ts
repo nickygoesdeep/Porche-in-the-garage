@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { canAssign, mostToMove, summary, withFigures } from '../../core/src/ledger.js'
 import { jobStanding } from '../../core/src/standing.js'
-import { suggest } from '../../core/src/suggest.js'
+import { dueAfterNext } from '../../core/src/shortfall.js'
+import { needNow, suggest } from '../../core/src/suggest.js'
 import type { Job, Ledger } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, transfer, usd } from './build.js'
 
@@ -110,5 +111,23 @@ describe('moving money', () => {
       ['a', usd(100), { from: usd(5000), to: 0 }],
       ['b', usd(50), { from: usd(4900), to: 0 }],
     ])
+  })
+})
+
+describe('what a job page says beside the standing', () => {
+  it('gives the due date after the next one, counted from the first', () => {
+    const at = (over: Partial<Job>) => dueAfterNext(bill(over), world({ jobs: [bill(over)] }))
+    expect(at({})).toBe('2026-03-01')
+    expect(at({ dueDate: '2026-01-31', repeat: 'monthly' })).toBe('2026-02-28')
+    expect(at({ dueDate: '2026-01-31', paidThrough: '2026-01-31' })).toBe('2026-03-31')
+    expect(at({ repeat: 'weekly' })).toBe('2026-02-08')
+    expect(at({ repeat: null })).toBeNull()
+    expect(at({ dueDate: null })).toBeNull()
+  })
+
+  it('says what a job needs in the words of its suggestion, and nothing once it has it', () => {
+    const l = world({ jobs: [bill()] })
+    expect(needNow(bill(), l, TODAY)).toBe(suggest(l, TODAY)[0]!.reason)
+    expect(needNow(bill(), { ...l, assignments: [assign(null, 'b', usd(100))] }, TODAY)).toBeNull()
   })
 })

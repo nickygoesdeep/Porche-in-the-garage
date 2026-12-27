@@ -97,6 +97,12 @@ export function billStatus(
   return { nextDue: dueAt(cycle), paidToward, lastSettled: cycle > 0 ? dueAt(cycle - 1) : null }
 }
 
+/** The due date after a repeating bill's next one, once that is paid. Null when there isn't one. */
+export function dueAfterNext(job: Job, l: Ledger): string | null {
+  const { nextDue: due } = billStatus(job, l)
+  return due === null || job.repeat === null ? null : billStatus({ ...job, paidThrough: due }, l).nextDue
+}
+
 /** A bill's first unpaid due date; for goals and debts, the date they are meant to be done by. */
 export function nextDue(job: Job, l: Ledger, today: string): string | null {
   if (job.kind === 'bill') return billStatus(job, l).nextDue

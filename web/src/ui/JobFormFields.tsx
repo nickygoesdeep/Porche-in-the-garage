@@ -2,12 +2,13 @@ import type { Repeat } from '../../../core/src/types.js'
 import type { JobErrors, JobFields } from '../lib/jobFields.js'
 import { SelectField, TextField } from './fields.js'
 
-const REPEATS: Record<Repeat, string> = {
+export const REPEATS: Record<Repeat | 'once', string> = {
   weekly: 'Every week',
   biweekly: 'Every two weeks',
   monthly: 'Every month',
   quarterly: 'Every three months',
   yearly: 'Every year',
+  once: 'Just once',
 }
 const AMOUNT_LABELS = { bill: 'How much is it?', spending: 'How much a month?', goal: 'How much do you want to save?' }
 
@@ -41,7 +42,7 @@ export function JobFormFields({ fields, errors, onChange }: Props) {
             onChange={(due) => onChange({ due })}
           />
           {kind === 'bill' && (
-            <SelectField label="How often" value={fields.repeat} onChange={(repeat) => onChange({ repeat: repeat as Repeat })}>
+            <SelectField label="How often" value={fields.repeat} onChange={(repeat) => onChange({ repeat: repeat as JobFields['repeat'] })}>
               {Object.entries(REPEATS).map(([value, name]) => (
                 <option key={value} value={value}>
                   {name}
@@ -50,6 +51,16 @@ export function JobFormFields({ fields, errors, onChange }: Props) {
             </SelectField>
           )}
         </div>
+      )}
+      {kind === 'debt' && fields.accountId !== null && (
+        <TextField
+          label="Interest rate"
+          type="percent"
+          value={fields.rate}
+          onChange={(rate) => onChange({ rate })}
+          hint="The yearly rate (APR) on your statement. Suggestions put the highest one first. Leave it blank if you're not sure."
+          error={errors.rate}
+        />
       )}
     </>
   )

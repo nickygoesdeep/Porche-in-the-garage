@@ -4,13 +4,15 @@ import type { Cents, Job, Ledger } from '../../../core/src/types.js'
 import type { BlockItem } from './blockLayout.js'
 
 /** With no money at all this is false: it would be praise for nothing. */
-export const everyDollarHasAJob = (l: Ledger): boolean =>
-  summary(l).noJobYet === 0 && l.jobs.some((j) => jobAvailable(l, j.id) > 0)
+export const everyDollarHasAJob = (l: Ledger): boolean => summary(l).noJobYet === 0 && holdsMoney(l)
+
+export const holdsMoney = (l: Ledger): boolean => l.jobs.some((j) => jobAvailable(l, j.id) > 0)
 
 /** The one line that says where the money stands. */
 export function freeMoneyTitle(l: Ledger): string {
   const { noJobYet } = summary(l)
   if (noJobYet > 0) return `${formatCents(noJobYet)} has no job yet`
+  if (noJobYet < 0 && !holdsMoney(l)) return `You're ${formatCents(-noJobYet)} short`
   if (noJobYet < 0) return `You've assigned ${formatCents(-noJobYet)} more than you have`
   return everyDollarHasAJob(l) ? 'Every dollar has a job' : 'No money to give a job yet'
 }

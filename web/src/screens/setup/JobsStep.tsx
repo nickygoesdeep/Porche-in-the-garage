@@ -2,25 +2,22 @@ import { useState } from 'react'
 import { formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
 import type { Job } from '../../../../core/src/types.js'
-import { addJob, removeJob, type NewJob } from '../../../../data/jobs.js'
+import { removeJob } from '../../../../data/jobs.js'
+import { addJobSteps } from '../../lib/addJobSteps.js'
 import { useApp } from '../../lib/app.js'
-import { emptyJobFields, readJobFields, type JobErrors, type JobFields } from '../../lib/jobFields.js'
-import { jobsInOrder } from '../../lib/listOrder.js'
+import { aprOf, emptyJobFields, readJobFields, type JobErrors, type JobFields } from '../../lib/jobFields.js'
+import { JOB_GROUPS, jobsInOrder } from '../../lib/listOrder.js'
+import { rateText } from '../../lib/rate.js'
 import { starterJobs, type StarterJob } from '../../lib/starterJobs.js'
 import { useSave } from '../../lib/useSave.js'
-import { useTypedNotice } from '../../lib/useTypedNotice.js'
-import { CheckField, SelectField, TextField } from '../../ui/fields.js'
+import type { Step } from '../../lib/useWriter.js'
+import { CheckField } from '../../ui/fields.js'
 import { Form, SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
+import { JobForm } from '../../ui/JobForm.js'
 import { JobFormFields } from '../../ui/JobFormFields.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
-
-const GROUPS: { name: string; kinds: Job['kind'][] }[] = [
-  { name: 'Bills', kinds: ['bill'] },
-  { name: 'Spending', kinds: ['spending'] },
-  { name: 'Goals and debt', kinds: ['goal', 'debt'] },
-]
 
 export function JobsStep({ onNext, onBack }: StepProps) {
   const { db, data, readOnly } = useApp()
@@ -38,7 +35,7 @@ export function JobsStep({ onNext, onBack }: StepProps) {
   const change = (slug: string, part: Partial<JobFields>) =>
     setPicked((now) => ({ ...now, [slug]: { ...now[slug]!, ...part } }))
   function toggle({ slug, name, kind, accountId }: StarterJob, on: boolean) {
-    setPicked(({ [slug]: _, ...rest }) => (on ? { ...rest, [slug]: emptyJobFields({ name, kind, accountId }) } : rest))
+    setPicked(({ [slug]: _, ...rest }) => (on ? { ...rest, [slug]: emptyJobFields({ name, kind, accountId, rate: rateText(aprOf(data.ledger, accountId)) }) } : rest))
   }
 
   function submit(): boolean {
@@ -48,12 +45,12 @@ export function JobsStep({ onNext, onBack }: StepProps) {
   }
 
   function addPicked(): boolean {
-    const wanted: NewJob[] = []
+    const wanted: Step[] = []
     const found: Record<string, JobErrors> = {}
     for (const { slug } of starters.filter((s) => picked[s.slug])) {
       const read = readJobFields(picked[slug]!)
       if ('errors' in read) found[slug] = read.errors
-      else wanted.push(read.value)
+      else wanted.push(...addJobSteps(db, data.ledger, read))
     }
     setErrors(found)
     if (Object.keys(found).length > 0) return false
@@ -62,7 +59,7 @@ export function JobsStep({ onNext, onBack }: StepProps) {
       return true
     }
     // Any that were saved are no longer offered, so carrying on after a failure adds only the rest.
-    void save.run(...wanted.map((job) => (key: string) => addJob(db, job, key))).then((saved) => {
+    void save.run(...wanted).then((saved) => {
       if (saved) onNext()
     })
     return true
@@ -81,7 +78,7 @@ export function JobsStep({ onNext, onBack }: StepProps) {
       )}
       {addingOwn ? (
         <section className="card" aria-label="Your own job">
-          <OwnJobForm
+          <JobForm
             onClose={() => setAddingOwn(false)}
             onTyped={(isTyped) => {
               setAsked(false)
@@ -111,7 +108,7 @@ export function JobsStep({ onNext, onBack }: StepProps) {
           </>
         }
       >
-        {GROUPS.map(({ name, kinds }) => {
+        {JOB_GROUPS.map(({ name, kinds }) => {
           const offered = starters.filter((s) => kinds.includes(s.kind))
           if (offered.length === 0) return null
           return (
@@ -177,47 +174,5 @@ function JobRow({ job }: { job: Job }) {
       </div>
       <SaveError save={save} />
     </li>
-  )
-}
-
-function OwnJobForm({ onClose, onTyped }: { onClose: () => void; onTyped: (typed: boolean) => void }) {
-  const { db } = useApp()
-  const save = useSave()
-  const [fields, setFields] = useState(emptyJobFields)
-  const [errors, setErrors] = useState<JobErrors>({})
-  const change = (part: Partial<JobFields>) => setFields((now) => ({ ...now, ...part }))
-  // Choosing a kind alone loses nothing worth asking about.
-  const start = emptyJobFields()
-  useTypedNotice(JSON.stringify({ ...fields, kind: start.kind }) !== JSON.stringify(start), onTyped)
-
-  function submit(): boolean {
-    const read = readJobFields(fields)
-    setErrors('errors' in read ? read.errors : {})
-    if ('errors' in read) return false
-    void save.run((key) => addJob(db, read.value, key)).then((saved) => {
-      if (saved) onClose()
-    })
-    return true
-  }
-
-  return (
-    <Form
-      save={save}
-      submit="Add job"
-      onSubmit={submit}
-      actions={
-        <button type="button" className="button text" onClick={onClose}>
-          Cancel
-        </button>
-      }
-    >
-      <TextField label="Name" value={fields.name} onChange={(name) => change({ name })} error={errors.name} />
-      <SelectField label="What is it for?" value={fields.kind} onChange={(kind) => change({ kind: kind as Job['kind'] })}>
-        <option value="spending">Everyday spending</option>
-        <option value="bill">A bill</option>
-        <option value="goal">Saving for something</option>
-      </SelectField>
-      <JobFormFields fields={fields} errors={errors} onChange={change} />
-    </Form>
   )
 }

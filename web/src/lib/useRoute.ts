@@ -1,13 +1,19 @@
 import { useEffect, useState, type MouseEvent } from 'react'
 
-export type Route = '/' | '/jobs' | '/activity' | '/accounts' | '/settings'
-const ROUTES: readonly string[] = ['/', '/jobs', '/activity', '/accounts', '/settings'] satisfies Route[]
+const ROUTES = ['/', '/give', '/check-in', '/jobs', '/activity', '/accounts', '/settings'] as const
+/** A screen's address. Each job has its own under Jobs. */
+export type Route = (typeof ROUTES)[number] | `/jobs/${string}`
+
+const JOB = /^\/jobs\/([0-9a-f-]{36})$/
 
 /** An address that isn't a screen shows Home. */
 const current = (): Route => {
   const { pathname } = window.location
-  return ROUTES.includes(pathname) ? (pathname as Route) : '/'
+  return (ROUTES as readonly string[]).includes(pathname) || JOB.test(pathname) ? (pathname as Route) : '/'
 }
+
+/** The job a route is about, or null. */
+export const jobIdIn = (route: Route): string | null => JOB.exec(route)?.[1] ?? null
 
 const MOVED = 'route-moved'
 
