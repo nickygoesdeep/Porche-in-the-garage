@@ -63,7 +63,7 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   const timezone = (state.kind === 'ready' && state.data.profile?.timezone) || deviceTimezone
   const today = useToday(timezone, refresh)
   const writer = useWriter(db, userId, refresh)
-  const keepPlace = usePlaceKeeper(db, state.kind === 'ready' && state.stale === null && !writer.saving, refresh, writer)
+  const place = usePlaceKeeper(db, state.kind === 'ready' && state.stale === null && !writer.saving, refresh, writer)
   const route = useRoute()
   useTitleFocus(route)
   const jobId = jobIdIn(route)
@@ -75,7 +75,7 @@ function SignedIn({ db, userId }: { db: SupabaseClient; userId: string }) {
   if (state.kind === 'failed') return <LoadFailed onRetry={() => void refresh()} />
 
   const { data, stale } = state
-  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly: stale !== null || writer.saving, writer, keepPlace, refresh }
+  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly: stale !== null || writer.saving, writer, place, refresh }
   const notice = (
     // Always present, so that a change in it is read out.
     <div role="status" className="notices">

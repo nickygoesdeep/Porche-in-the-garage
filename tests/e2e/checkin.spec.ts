@@ -231,6 +231,25 @@ test.describe('keeping the place', () => {
     await expect.poll(async () => (await kept(w))?.step).not.toBe('cover')
   })
 
+  for (const [slow, method] of [['the save of it', 'PATCH'], ['the load after it', 'GET']] as const) {
+    test(`is there on coming straight back, even while ${slow} is slow`, async ({ page, backend, person, clock, network }) => {
+      const w = await overspent({ backend, person }, clock)
+      await toReview(page)
+      await expect.poll(async () => (await kept(w))?.step).toBe('review_promise')
+      await page.waitForLoadState('networkidle')
+      const release = network.hold('/checkins', method)
+      await button(page, 'I did keep it').click()
+      await next(page)
+      await reaches(page, TITLES.promise)
+      await page.getByRole('link', { name: 'Close the check-in' }).click()
+      await openCheckin(page)
+      await reaches(page, TITLES.promise)
+      await expect(page.getByText('Kept, as you said')).toBeVisible()
+      release('sent')
+      await expect.poll(async () => await kept(w)).toMatchObject({ step: 'make_promise', said: 'kept' })
+    })
+  }
+
   test('that fails is said once, and goes when the next one is kept', async ({ page, backend, person, clock, network }) => {
     const w = await overspent({ backend, person }, clock)
     await toReview(page)

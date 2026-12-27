@@ -9,21 +9,23 @@ type Said = Checkin['said']
  * once, and is kept as they go, so that any device can carry on from there.
  */
 export function useCheckinPlace(dueDate: string, kept: Checkin | undefined) {
-  const { keepPlace } = useApp()
-  const [step, setStep] = useState<StepName | null>(kept?.step ?? null)
+  const { place } = useApp()
+  // Coming straight back, what was loaded may not have caught up with where they left it.
+  const [left] = useState(() => place.left(dueDate))
+  const [step, setStep] = useState<StepName | null>(left?.step ?? kept?.step ?? null)
   // Until they answer here, an answer given on another device stands, and is never sent from this one.
-  const [answer, setAnswer] = useState<Said | undefined>(undefined)
+  const [answer, setAnswer] = useState<Said | undefined>(left?.said)
 
   return {
     step,
     setStep: (to: StepName) => {
       setStep(to)
-      keepPlace({ dueDate, step: to, ...(answer !== undefined && { said: answer }) })
+      place.keep({ dueDate, step: to, ...(answer !== undefined && { said: answer }) })
     },
     said: answer === undefined ? (kept?.said ?? null) : answer,
     setAnswer: (said: Said) => {
       setAnswer(said)
-      keepPlace({ dueDate, step, said })
+      place.keep({ dueDate, step, said })
     },
   }
 }
