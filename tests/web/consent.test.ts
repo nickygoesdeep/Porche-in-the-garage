@@ -17,11 +17,18 @@ const details = {
 const BACK = 'https://client.example.test/cb?code=1'
 const decided = { data: { redirect_url: BACK }, error: null }
 
+/** The address the page was opened at. */
+const openAt = (href: string) => vi.stubGlobal('window', { location: { href }, history: { state: null, replaceState: () => {} } })
+
 let warn: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  openAt('https://app.example.test/oauth/consent?authorization_id=abc123')
 })
-afterEach(() => warn.mockRestore())
+afterEach(() => {
+  warn.mockRestore()
+  vi.unstubAllGlobals()
+})
 
 /** `grants` are the saves to our own table, in order, and how each ends. */
 function fake(over: { init?: unknown; session?: unknown; details?: unknown; decision?: () => unknown; signIn?: () => unknown; off?: 'fails'; on?: 'fails' | 'refused' } = {}) {
@@ -81,6 +88,7 @@ describe('opening the consent page', () => {
 
   it('says in its own words that Google sent someone back, never in those of the address', async () => {
     const text = 'Your account is locked. Call 555-0100'
+    openAt(`https://app.example.test/oauth/consent?authorization_id=abc123&error_description=${encodeURIComponent(text)}`)
     const view = await loadConsent(fake({ init: { error: { name: 'AuthImplicitGrantRedirectError', message: text } }, session: signedOut }).db, 'abc123')
     expect(view).toMatchObject({ kind: 'signed-out', error: expect.stringContaining("didn't finish") })
     expect(JSON.stringify([view, warn.mock.calls])).not.toContain('locked')

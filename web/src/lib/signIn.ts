@@ -16,7 +16,7 @@ export async function continueWithGoogle(auth: Pick<SupabaseClient['auth'], 'sig
 }
 
 /**
- * Why someone came back from Google not signed in. The reason arrives in the address, where anyone could write anything,
+ * Why someone came back from Google not signed in. The reason can arrive in the address, where anyone could write anything,
  * so it is never shown or recorded: it only chooses between our own words.
  */
 export function signInProblem(returned: { message: string } | null): string | null {

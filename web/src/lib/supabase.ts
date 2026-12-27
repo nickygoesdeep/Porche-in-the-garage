@@ -10,6 +10,9 @@ const TIMEOUT_MS = 20_000
 export const supabase =
   url && key
     ? createClient(url, key, {
+        // Google's answer comes back as a code that only this browser can use. With the other way, the address holds the session
+        // itself: it stays in the history, and a link with someone else's in it would sign its reader in to their account.
+        auth: { flowType: 'pkce' },
         global: {
           fetch: (input, init) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(TIMEOUT_MS) }),
         },

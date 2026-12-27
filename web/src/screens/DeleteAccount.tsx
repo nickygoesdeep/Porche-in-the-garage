@@ -3,6 +3,7 @@ import { APP_NAME } from '../../../core/src/config.js'
 import type { AccountTools } from '../lib/accountTools.js'
 import { deleteAccount, type Deletion, type Tried } from '../lib/deleteAccount.js'
 import { continueWithGoogle } from '../lib/signIn.js'
+import { signInReturn } from '../lib/signInReturn.js'
 import { BackLink } from '../ui/BackLink.js'
 import { TextField } from '../ui/fields.js'
 import { Problem } from '../ui/Problem.js'
@@ -27,6 +28,8 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
   const [error, setError] = useState<string>()
   const [isBusy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  /** They were sent to sign in again from here, and came back without having done so. The earlier sign-in still stands. */
+  const [isNotRenewed, setNotRenewed] = useState(false)
   const form = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
@@ -35,6 +38,12 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
       ({ data }) => live && setEmail(data.session?.user.email ?? null),
       (reason: unknown) => console.warn('could not read who is signed in', reason instanceof Error ? reason.name : 'unknown'),
     )
+    return () => void (live = false)
+  }, [db])
+
+  useEffect(() => {
+    let live = true
+    void signInReturn(db.auth).then((returned) => live && setNotRenewed(returned?.path === '/settings/delete-account'))
     return () => void (live = false)
   }, [db])
 
@@ -63,6 +72,7 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
   }
 
   const outcome = tried?.outcome
+  const mustSignIn = outcome === 'sign_in_again' || (isNotRenewed && !tried)
   return (
     <>
       <BackLink to="/settings">Settings</BackLink>
@@ -97,6 +107,7 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
         <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
           <TextField label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} error={error} />
           {outcome === 'sign_in_again' && <Problem>This needs a more recent sign-in. To go on, sign in with Google again, then finish here.</Problem>}
+          {isNotRenewed && !tried && !failure && <Problem>That sign-in didn't finish, so nothing was deleted. You can sign in again.</Problem>}
           {outcome === 'not_deleted' && <Problem>That was refused, so your account was not deleted. You can try again.</Problem>}
           {outcome === 'unknown' && (
             <Problem>We couldn't confirm that your account was deleted. It may or may not be gone. It's safe to press the button again to find out.</Problem>
@@ -104,7 +115,7 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
           {failure && <Problem>{failure}</Problem>}
           {isOffline && <p className="hint">You're offline, so this can't be done now.</p>}
           <div className="actions">
-            {outcome === 'sign_in_again' ? (
+            {mustSignIn ? (
               <button type="button" className="button" onClick={() => void signInAgain()}>
                 Sign in with Google again
               </button>

@@ -4,6 +4,7 @@ import { WriteError } from '../../../data/writes.js'
 import { agentName } from './plainText.js'
 import { isSafeAddress } from './returnAddress.js'
 import { continueWithGoogle, signInProblem } from './signIn.js'
+import { signInReturn } from './signInReturn.js'
 
 /** An AI's app asking to connect. */
 export interface ConsentRequest {
@@ -35,10 +36,7 @@ export async function loadConsent({ auth }: Pick<SupabaseClient, 'auth'>, id: st
   // The id is placed in an API path, so anything but a plain token is refused.
   if (!id || !/^[\w-]{1,200}$/.test(id)) return over('This link is incomplete. Start again from your AI app.')
   try {
-    // A failed return from Google is reported only here; getSession() just finds no session.
-    const { error: returned } = await auth.initialize()
-    if (returned) record('sign-in return failed', returned)
-
+    const returned = await signInReturn(auth)
     const session = await auth.getSession()
     if (session.error) {
       record('no session', session.error)

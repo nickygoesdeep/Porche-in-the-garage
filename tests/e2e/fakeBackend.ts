@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from 'jose'
 import { createDb, type Caller, type TestDb } from '../db/harness.js'
 
@@ -40,6 +40,8 @@ export interface FakeBackend {
   keys: JWTVerifyGetKey
   /** The next to press "Continue with Google" has this address and no account yet. */
   signUpAs(email: string): void
+  /** A session of this person's, as another device of theirs would have it. */
+  sessionFor(person: Caller): Promise<Record<string, string>>
   /** Makes every session of this person look this many seconds old, from the next token on. */
   signedInAgo(seconds: number): void
   /** An AI's app asks to connect. Returns the id of its request. */
@@ -57,6 +59,8 @@ export async function createBackend(): Promise<FakeBackend> {
   let newEmail: string | null = null
   let signedInAgo = 0
   const requests = new Map<string, Asked>()
+  /** Whose sign-in a code finishes, and what the browser that started it must prove. A code works once. */
+  const codes = new Map<string, { caller: Caller; challenge: string }>()
   /** By person, then by client. */
   const consents = new Map<string, Map<string, FakeClient>>()
   const consentsOf = (sub: string) => consents.get(sub) ?? consents.set(sub, new Map()).get(sub)!
@@ -75,6 +79,12 @@ export async function createBackend(): Promise<FakeBackend> {
     callers.set(access_token, caller)
     callers.set(refresh_token, caller)
     return { access_token, refresh_token, expires_at, expires_in: HOUR, token_type: 'bearer', user: userOf(caller) }
+  }
+
+  /** As it is written in an address. */
+  async function sessionFor(caller: Caller): Promise<Record<string, string>> {
+    const { user: _, ...session } = await newSession(caller)
+    return Object.fromEntries(Object.entries(session).map(([key, value]) => [key, String(value)]))
   }
 
   const userOf = ({ sub }: Caller) => ({
@@ -128,18 +138,35 @@ export async function createBackend(): Promise<FakeBackend> {
   async function handleAuth(path: string, url: URL, request: Request, caller: Caller | null): Promise<Response> {
     if (path === 'authorize') {
       const back = new URL(url.searchParams.get('redirect_to')!)
+      const challenge = url.searchParams.get('code_challenge')
+      const fail = (error_description: string) => {
+        const said = { error: 'access_denied', error_description, error_code: '403' }
+        // Supabase says it twice, and in the query and after the #.
+        for (const [key, value] of Object.entries(said)) back.searchParams.set(key, value)
+        back.hash = new URLSearchParams({ ...said, sb: '' }).toString()
+      }
       const refusal = newEmail && (await hookSays(newEmail))
-      if (refusal) {
-        back.hash = new URLSearchParams({ error: 'access_denied', error_code: '403', error_description: refusal }).toString()
-      } else if (next) {
-        const { user: _, ...session } = await newSession(next)
-        back.hash = new URLSearchParams(Object.entries(session).map(([key, value]) => [key, String(value)])).toString()
+      if (refusal) fail(refusal)
+      else if (!next) fail('Sign-in was cancelled')
+      else if (challenge && url.searchParams.get('code_challenge_method') === 's256') {
+        const code = randomUUID()
+        codes.set(code, { caller: next, challenge })
+        back.searchParams.set('code', code)
       } else {
-        back.hash = 'error=access_denied&error_description=Sign-in+was+cancelled'
+        // An app that asks without a challenge gets the session itself in the address, as from Supabase.
+        back.hash = new URLSearchParams(await sessionFor(next)).toString()
       }
       // Google's own page would be here.
       const script = `<script>location.replace(${JSON.stringify(back.href)})</script>`
       return new Response(script, { headers: { 'content-type': 'text/html' } })
+    }
+    if (path === 'token' && url.searchParams.get('grant_type') === 'pkce') {
+      const { auth_code, code_verifier } = (await request.json()) as { auth_code: string; code_verifier: string }
+      const started = codes.get(auth_code)
+      if (!started) return refuse(404, 'flow_state_not_found')
+      if (createHash('sha256').update(code_verifier).digest('base64url') !== started.challenge) return refuse(400, 'bad_code_verifier')
+      codes.delete(auth_code)
+      return Response.json(await newSession(started.caller))
     }
     if (path === 'token') {
       const { refresh_token } = (await request.json()) as { refresh_token: string }
@@ -159,6 +186,7 @@ export async function createBackend(): Promise<FakeBackend> {
   return {
     db,
     keys,
+    sessionFor,
     signInAs(person) {
       next = person
       newEmail = null

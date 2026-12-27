@@ -32,16 +32,12 @@ async function connected({ backend, person }: Where, name: string, access: Acces
   const client: FakeClient = { id: randomUUID(), name, backTo: `${CLIENT_URL}/cb` }
   await connectAgent(backend.db.client(person), { clientId: client.id, name, access })
   const id = backend.askToConnect(client)
+  const { access_token } = await backend.sessionFor(person)
   const request = new Request(`https://backend.test/auth/v1/oauth/authorizations/${id}/consent`, {
-    method: 'POST', body: '{"action":"approve"}', headers: { authorization: `Bearer ${await tokenOf(backend, person)}` },
+    method: 'POST', body: '{"action":"approve"}', headers: { authorization: `Bearer ${access_token}` },
   })
   expect((await backend.handle(request)).status).toBe(200)
   return { who: { ...person, client_id: client.id }, clientId: client.id }
-}
-async function tokenOf(backend: Where['backend'], person: Caller): Promise<string> {
-  backend.signInAs(person)
-  const page = await (await backend.handle(new Request('https://backend.test/auth/v1/authorize?redirect_to=https://x.test/'))).text()
-  return /access_token=([^&"]+)/.exec(page)![1]!
 }
 async function open(page: Page, path = '/settings') {
   await signIn(page)

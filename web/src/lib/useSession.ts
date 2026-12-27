@@ -2,6 +2,7 @@ import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supaba
 import { useEffect, useState } from 'react'
 import { clearCopy, signedInUserId } from './savedCopy.js'
 import { signInProblem } from './signIn.js'
+import { signInReturn } from './signInReturn.js'
 import { clearUnsettled } from './unsettled.js'
 
 export type Session =
@@ -24,15 +25,11 @@ function storedSession(): Session | null {
 }
 
 async function findSession(auth: SupabaseClient['auth']): Promise<Session> {
-  // A failed return from Google is reported only here.
-  const { error: returned } = await auth.initialize()
+  const problem = signInProblem(await signInReturn(auth))
   const { data, error } = await auth.getSession()
-  if (returned) console.warn('sign-in return failed', returned.name)
   if (data.session) return { kind: 'signed-in', userId: data.session.user.id }
-  const failure = error ?? returned
-  if (failure) console.warn('no session', failure.name)
-  if (isAuthRetryableFetchError(failure)) return storedSession() ?? signedOut()
-  return signedOut(signInProblem(returned))
+  if (error) console.warn('no session', error.name)
+  return (isAuthRetryableFetchError(error) ? storedSession() : null) ?? signedOut(problem)
 }
 
 export function useSession(auth: SupabaseClient['auth']): Session {
