@@ -189,6 +189,12 @@ async function callFunction(sql: Sql, fn: string, body: string): Promise<unknown
 
 /** The most rows a page can hold, whatever is asked for. */
 export const ROW_CAP = 7
+let rowCap = ROW_CAP
+/** For tests with thousands of rows, where Supabase's usual 1,000 to a page is wanted. Returns how to put it back. */
+export function setRowCap(rows: number): () => void {
+  rowCap = rows
+  return () => void (rowCap = ROW_CAP)
+}
 
 async function queryTable(sql: Sql, req: Request, table: string, url: URL, body: string | null): Promise<unknown> {
   const params: unknown[] = []
@@ -217,7 +223,7 @@ async function queryTable(sql: Sql, req: Request, table: string, url: URL, body:
 
   if (req.method === 'GET') {
     const order = url.searchParams.get('order')?.replace('.asc', '')
-    const limit = Math.min(Number(url.searchParams.get('limit') ?? ROW_CAP), ROW_CAP)
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? rowCap), rowCap)
     return rows(`public.${table}`, `${filter} ${order ? `order by t.${name(order)}` : ''} limit ${limit}`)
   }
   const changed = async (write: string) =>

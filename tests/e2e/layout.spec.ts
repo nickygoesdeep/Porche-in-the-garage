@@ -60,3 +60,10 @@ test('the built site holds nothing of the test backend', () => {
     expect(/pglite|create policy/i.test(text), file.name).toBe(false)
   }
 })
+
+test('reading bank files is fetched only when wanted', () => {
+  const files = readdirSync('test-results/site/assets').filter((name) => name.endsWith('.js'))
+  const readers = files.filter((name) => readFileSync(join('test-results/site/assets', name), 'utf8').includes('BAD_DELIMITERS'))
+  expect(readers).toHaveLength(1)
+  expect(readers[0]).toMatch(/^ImportFile/)
+})

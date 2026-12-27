@@ -4,6 +4,7 @@ import { billStatus } from '../../core/src/shortfall.js'
 import { updateAccount } from '../../data/accounts.js'
 import { removeJob } from '../../data/jobs.js'
 import { markBillPaid } from '../../data/writes.js'
+import { faults } from './faults.js'
 import { expect, giveAll, heading, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
 
@@ -642,34 +643,3 @@ for (const count of [0, 1, 40]) {
     await check('a job')
   })
 }
-
-/** Text running past the edge of its tile or card, anything wider than the screen, and targets under 44px. */
-const faults = (page: Page) =>
-  page.evaluate(() => {
-    const found: string[] = []
-    if (document.documentElement.scrollWidth > window.innerWidth) found.push('the page is wider than the screen')
-    for (const box of document.querySelectorAll<HTMLElement>('.tile, .card, .block, .free-money')) {
-      const outer = box.getBoundingClientRect()
-      if (outer.width === 0) continue
-      for (const text of box.querySelectorAll<HTMLElement>('span, strong, p, h2, dd, a, button')) {
-        const inner = text.getBoundingClientRect()
-        if (inner.width === 0 || text.closest('.unseen')) continue
-        if (inner.right > outer.right + 1 || inner.bottom > outer.bottom + 1) found.push(`spills: ${text.textContent}`)
-      }
-    }
-    for (const words of document.querySelectorAll<HTMLElement>('.bills .words')) {
-      const icon = words.querySelector('.icon')?.getBoundingClientRect()
-      const range = document.createRange()
-      range.selectNodeContents(words.querySelector(':scope > span')!)
-      const first = range.getClientRects()[0]
-      const card = words.closest('.card')!
-      const inside = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight)
-      if ([...range.getClientRects()].some((r) => r.right > inside + 1)) found.push(`past its padding: ${words.textContent}`)
-      if (icon && first && (first.top > icon.bottom || icon.top > first.bottom)) found.push(`icon alone: ${words.textContent}`)
-    }
-    for (const target of document.querySelectorAll<HTMLElement>('main button, main a:not(p a), select, input')) {
-      const { width, height } = (target.closest('label') ?? target).getBoundingClientRect()
-      if (width > 0 && (width < 44 || height < 44)) found.push(`small target: ${target.outerHTML.slice(0, 100)}`)
-    }
-    return found
-  })
