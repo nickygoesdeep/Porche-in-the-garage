@@ -5,7 +5,9 @@ import type { Ledger } from '../../core/src/types.js'
 import { emptyJobFields, readJobFields } from '../../web/src/lib/jobFields.js'
 import { freeMoneyTitle, moneyBlocks } from '../../web/src/lib/moneyBlocks.js'
 import { starterJobs } from '../../web/src/lib/starterJobs.js'
+import { ACCESS_OPTIONS } from '../../web/src/lib/accessWords.js'
 import { Landing } from '../../web/src/screens/Landing.js'
+import { Privacy } from '../../web/src/screens/Legal.js'
 import { account, assign, job, jobTxn, usd } from '../core/build.js'
 
 const ledger = (over: Partial<Ledger>): Ledger => ({ accounts: [], snapshots: [], txns: [], jobs: [], assignments: [], ...over })
@@ -15,6 +17,20 @@ it('the landing page says so when no database is set up', () => {
   const page = renderToStaticMarkup(createElement(Landing, { db: null, error: null }))
   expect(page).toContain('Sign-in is not set up on this site yet.')
   expect(page).not.toContain('Continue with Google')
+})
+
+it('the privacy policy names what is kept without being typed in, and what outlives a disconnected AI', () => {
+  const page = renderToStaticMarkup(createElement(Privacy))
+  expect(page).toContain('how the columns of its bank files are laid out')
+  expect(page).toContain('a random number for your calendar reminder')
+  expect(page).toMatch(/This stays after you disconnect it.+until you delete your account/)
+})
+
+it('choosing to let an AI make changes says what it can do, and not what only the person can', () => {
+  const { hint } = ACCESS_OPTIONS.find((option) => option.value === 'edit')!
+  expect(hint).toContain('which job a transaction is for')
+  expect(hint).toContain('Only you can mark a transaction as checked')
+  expect(hint).not.toContain('correct or check')
 })
 
 describe('where the money stands', () => {

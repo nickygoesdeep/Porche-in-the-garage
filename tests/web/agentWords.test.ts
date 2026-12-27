@@ -43,6 +43,14 @@ describe('what an AI changed', () => {
     ])
   })
 
+  it('says which card or loan a debt job is for', () => {
+    const owed = { ...l, accounts: [account('visa', 'card', -usd(500), usd(500))] }
+    const debt = { ...JOB, name: 'Pay off', kind: 'debt', target: null, due_date: null, repeat: null, account_id: 'visa' }
+    const facts = (book: Ledger, row: typeof debt) => changeWords(call({ table: 'jobs', before: null, after: row }), book, TODAY)[0]!.facts
+    expect(facts(owed, debt)).toEqual([{ label: 'Kind', before: null, after: 'Debt' }, { label: 'Pays off', before: null, after: 'visa' }])
+    expect(facts(l, debt).at(-1)).toEqual({ label: 'Pays off', before: null, after: 'A removed account' })
+  })
+
   it('names both ends of moved money', () => {
     const after = { id: 'a', from_job_id: null, to_job_id: 'rent', amount: 5_000, date: '2026-12-24' }
     expect(say({ table: 'assignments', before: null, after })).toEqual([
@@ -75,6 +83,18 @@ describe('what an AI changed', () => {
       { title: 'Changed the job of Corner Cafe, -$42.50', facts: [{ label: 'Job', before: 'No job yet', after: 'Dining -$40, Rent -$2.50' }] },
     ])
     expect(say(...moved)[0]!.title).toBe('Changed the job of a transaction')
+  })
+
+  it('says what else about a new transaction changes the figures', () => {
+    const facts = (over: object) => say({ table: 'transactions', before: null, after: { ...TXN, counted: true, debt_portion: 0, ...over } })[0]!.facts.slice(3)
+    expect(facts({})).toEqual([])
+    // Money onto a card, some of it for what was owed before.
+    expect(facts({ amount: 10_000, debt_portion: 6_000 })).toEqual([{ label: 'Off the old balance', before: null, after: '$60' }])
+    expect(facts({ debt_portion: -4_250 })).toEqual([{ label: 'Added to the old balance', before: null, after: '$42.50' }])
+    const NOT_COUNTED = { label: 'Counted', before: null, after: 'No, the starting balance already includes it' }
+    expect(facts({ date: '2026-01-01', counted: false })).toEqual([NOT_COUNTED])
+    expect(facts({ date: '2025-12-30', counted: false })).toEqual([NOT_COUNTED])
+    expect(facts({ date: '2026-01-01' })).toEqual([{ label: 'Counted', before: null, after: "Yes, the starting balance doesn't include it" }])
   })
 
   it('takes several changes to one row as one, from the first to the last', () => {

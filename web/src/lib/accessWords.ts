@@ -14,7 +14,7 @@ export const ACCESS_OPTIONS: { value: Access; label: string; hint: string }[] = 
   {
     value: 'edit',
     label: ACCESS_NAMES.edit,
-    hint: 'It can also add transactions, jobs and promises, move money between jobs, change your jobs, and correct or check transactions. You can see each change in Settings and undo it, unless something has changed since.',
+    hint: "It can also add transactions, jobs and promises, move money between jobs, change a job's name, amount or dates, and change which job a transaction is for or who it was with. Only you can mark a transaction as checked. You can see each change in Settings and undo it, unless something has changed since.",
   },
 ]
 

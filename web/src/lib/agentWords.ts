@@ -59,6 +59,20 @@ export function changeWords(call: AgentCall, l: Ledger, today: string): ChangeWo
       .filter(([column]) => (before ? before[column] !== after?.[column] : ![null, undefined, false, ''].includes(after?.[column])))
       .map(([column, label, say]) => ({ label, before: before && say(before[column]), after: after ? say(after[column]) : 'Removed' }))
 
+  const account = (id: unknown) => plainText(l.accounts.find((a) => a.id === id)?.name ?? 'A removed account', 60)
+
+  /** What else about a new transaction decides the figures. An AI can set these only as it adds one. */
+  const effects = (row: Row): Fact[] => {
+    const said: Fact[] = []
+    const debt: number = row.debt_portion ?? 0
+    if (debt !== 0) said.push({ label: debt > 0 ? 'Off the old balance' : 'Added to the old balance', before: null, after: money(Math.abs(debt)) })
+    // Only on the day an account starts could it be either, so on later days a counted one goes without saying.
+    const isFirstDay = l.accounts.some((a) => a.id === row.account_id && a.startDate === row.date)
+    if (row.counted === false) said.push({ label: 'Counted', before: null, after: 'No, the starting balance already includes it' })
+    else if (isFirstDay) said.push({ label: 'Counted', before: null, after: "Yes, the starting balance doesn't include it" })
+    return said
+  }
+
   const splits = all.filter((n) => n.table === 'transaction_splits')
   const splitsOf = (id: string) => splits.filter((n) => (n.after ?? n.before)!.transaction_id === id)
   const jobsIn = (parts: (Row | null)[]): string => {
@@ -77,7 +91,7 @@ export function changeWords(call: AgentCall, l: Ledger, today: string): ChangeWo
         title: `${verb} the job "${plainText((n.before ?? row).name, 60)}"`,
         facts: facts(n, [
           ...(n.before ? [['name', 'Name', text] as [string, string, typeof text]] : []),
-          ['kind', 'Kind', (kind) => KINDS[String(kind)] ?? 'Other'], ['target', 'Amount', money], ['due_date', 'Due', day],
+          ['kind', 'Kind', (kind) => KINDS[String(kind)] ?? 'Other'], ['account_id', 'Pays off', account], ['target', 'Amount', money], ['due_date', 'Due', day],
           ['repeat', 'Repeats', (repeat) => REPEATS[String(repeat)] ?? 'No'], ['paid_through', 'Marked paid up to', day],
           ['payments_after', 'Payments counted after', day], ['archived', 'Archived', yesNo],
         ]),
@@ -99,10 +113,9 @@ export function changeWords(call: AgentCall, l: Ledger, today: string): ChangeWo
       const known = own ? (own.before ?? own.after) : l.txns.find((t) => t.id === id)
       const name = known && (plainText(known.merchant, 60) || plainText(known.description, 60) || 'a transaction with no name')
       if (own && !own.before) {
-        const account = (value: unknown) => plainText(l.accounts.find((a) => a.id === value)?.name ?? 'A removed account', 60)
         words.push({
           title: `Added ${money(known!.amount)} at ${name}`,
-          facts: [...facts(own, [['date', 'Date', day], ['account_id', 'Account', account], ['description', 'Bank wording', text]]), ...jobs],
+          facts: [...facts(own, [['date', 'Date', day], ['account_id', 'Account', account], ['description', 'Bank wording', text]]), ...effects(own.after ?? {}), ...jobs],
         })
       } else {
         const what = known ? `${name}, ${money(known.amount)}` : 'a transaction'

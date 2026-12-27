@@ -53,8 +53,15 @@ export const Privacy = () => (
           What you enter: your accounts and their balances, transactions, jobs and how you move money between them, promises, check-ins, rules,
           suggestions you turn down, your timezone and your check-in day. This includes anything private you write in a name or a description.
         </li>
-        <li>From a bank file you choose: the rows you bring in, with when you did and for which account. The file itself is read on your device and isn't sent to us.</li>
-        <li>If you connect an AI: its name, what it may do, when you connected it, and each change it made with what was there before.</li>
+        <li>
+          From a bank file you choose: the rows you bring in, with when you did and for which account. For each account we also remember how the columns of its
+          bank files are laid out, so that you choose them only once. The file itself is read on your device and isn't sent to us.
+        </li>
+        <li>
+          If you connect an AI: its name, what it may do, when you connected and disconnected it, and each change it made with what was there before. This stays
+          after you disconnect it, so that you can still see and undo what it did, until you delete your account.
+        </li>
+        <li>Made by the app: a random number for your calendar reminder, so that a calendar can tell yours from anyone else's. It says nothing about you.</li>
       </ul>
       <p>There is no connection to your bank. We never ask for a bank login or a full account number, so please don't type one in.</p>
     </Part>
