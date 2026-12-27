@@ -420,6 +420,112 @@ describe('the AI log and undo', () => {
     expect((await find(id))!.splits).toEqual([{ jobId: null, amount: -1_000 }])
   })
 
+  it('works whatever time zone and formats either side asked for', async () => {
+    // A client picks its own time zone with a request header, so an AI could have made its log unreadable.
+    const settings = [['timezone', 'Asia/Tokyo'], ['datestyle', 'German, DMY'], ['intervalstyle', 'iso_8601'], ['extra_float_digits', '-3'], ['bytea_output', 'escape']]
+    const strange = async (sql: Sql) => {
+      for (const [name, value] of settings) await sql('select set_config($1, $2, true)', [name, value])
+    }
+    const id = await addOne()
+    const writes: [string, (sql: Sql) => Promise<unknown>][] = [
+      ['transactions', (sql) => sql("select add_transactions($1, 'k')", [JSON.stringify([{ account_id: w.checking, date: DAY, amount: 500_000 }])])],
+      ['a transfer', (sql) => sql(`select create_transfer($1, $2, 5, '${DAY}', '', 0, 0, null, 't')`, [w.checking, w.savings])],
+      ['an assignment', (sql) => sql(`select assign_money(null, $1, 700, '${DAY}', 'a')`, [w.rent])],
+      ['a new job', (sql) => addJob(sql, 'New', { kind: 'bill', due_date: DAY })],
+      ['a changed job', (sql) => sql("update jobs set name = 'Renamed' where id = $1", [w.rent])],
+      ['a changed transaction', (sql) => sql("select save_splits($1, $2, true)", [id, JSON.stringify([{ job_id: w.rent, amount: -1_000 }])])],
+      ['a promise', (sql) => insert(sql, 'promises', { kind: 'own_words', text: 'x', made_on: TODAY })],
+    ]
+    for (const [name, write] of writes) {
+      for (const [aiStrange, meStrange] of [[true, false], [false, true]]) {
+        const before = await everything()
+        await db.as(editor, async (sql) => {
+          if (aiStrange) await strange(sql)
+          await write(sql)
+        })
+        const call = await lastCall()
+        await mine(async (sql) => {
+          if (meStrange) await strange(sql)
+          await sql('select undo_agent_action($1)', [call])
+        })
+        expect(await everything(), name).toEqual(before)
+      }
+    }
+  })
+
+  it('gives an AI’s splits new ids, so a swapped split can be told apart and undone', async () => {
+    const id = await addOne({ splits: [{ jobId: w.dining, amount: -1_000 }] })
+    const before = await everything()
+    await db.as(editor, async (sql) => {
+      const [split] = await sql('delete from transaction_splits where transaction_id = $1 returning *', [id])
+      await insert(sql, 'transaction_splits', { id: split!.id, transaction_id: id, job_id: w.rent, amount: -1_000 })
+    })
+    const ids = await mine((sql) => sql('select row_id from agent_actions'))
+    expect(new Set(ids.map((r) => r.row_id)).size).toBe(2)
+    await undoAgentAction(me, await lastCall())
+    expect(await everything()).toEqual(before)
+  })
+
+  /** Writes a log entry only the owner could, to try what no caller can reach today. */
+  const forge = (entry: Row) =>
+    insert(db.owner, 'agent_actions', { user_id: w.me.sub, client_id: 'x', client_name: 'x', call_id: randomUUID(), ...entry })
+  const isUndone = async (call: string) =>
+    (await mine((sql) => sql('select bool_or(undone_at is not null) as undone from agent_actions where call_id = $1', [call])))[0]!.undone
+
+  it('puts back a split that was replaced under the same id', async () => {
+    const id = await addOne({ splits: [{ jobId: w.rent, amount: -1_000 }] })
+    const [now] = await mine((sql) => sql('select to_jsonb(s) as row from transaction_splits s where transaction_id = $1', [id]))
+    const was = { ...now!.row, job_id: w.dining }
+    const first = await forge({ table_name: 'transaction_splits', row_id: was.id, before: was })
+    await forge({ call_id: first.call_id, table_name: 'transaction_splits', row_id: was.id, after: now!.row })
+    await undoAgentAction(me, first.call_id)
+    expect((await find(id))!.splits).toEqual([{ jobId: w.dining, amount: -1_000 }])
+    expect(await isUndone(first.call_id)).toBe(true)
+  })
+
+  it('stops, and marks nothing, at anything it has no steps for', async () => {
+    const row = async (table: string) => (await mine((sql) => sql(`select to_jsonb(t) as row from ${table} t limit 1`)))[0]!.row
+    await mine((sql) => assign(sql, null, w.rent, 5))
+    const account = await row('accounts')
+    const money = await row('assignments')
+    const entries: Row[] = [
+      { table_name: 'accounts', row_id: account.id, after: account },
+      { table_name: 'accounts', row_id: account.id, before: { ...account, name: 'x' }, after: account },
+      { table_name: 'assignments', row_id: money.id, before: { ...money, amount: 1 }, after: money },
+      { table_name: 'jobs', row_id: randomUUID(), before: await row('jobs') },
+    ]
+    for (const entry of entries) {
+      const { call_id } = await forge(entry)
+      const before = await everything()
+      await fails(undoAgentAction(me, call_id), 'cannot_undo')
+      expect(await everything()).toEqual(before)
+      expect(await isUndone(call_id)).toBe(false)
+    }
+  })
+
+  it('stops when a step changes nothing', async () => {
+    await db.as(editor, (sql) => assign(sql, null, w.rent, 700))
+    const call = await lastCall()
+    await db.owner("create function private.keep() returns trigger language plpgsql as 'begin return null; end'")
+    await db.owner('create trigger z_keep before delete on assignments for each row execute function private.keep()')
+    try {
+      await fails(undoAgentAction(me, call), 'cannot_undo')
+      expect(await isUndone(call)).toBe(false)
+    } finally {
+      await db.owner('drop trigger z_keep on assignments')
+      await db.owner('drop function private.keep()')
+    }
+  })
+
+  it('refuses when the person has added a split since, even one of zero', async () => {
+    const [id] = await addTxns(ai, [row()], 'k')
+    const call = await lastCall()
+    await mine((sql) => insert(sql, 'transaction_splits', { transaction_id: id, job_id: w.rent, amount: 0 }))
+    const before = await everything()
+    await fails(undoAgentAction(me, call), 'changed_since')
+    expect(await everything()).toEqual(before)
+  })
+
   it('is only for the person whose log it is', async () => {
     await addTxns(ai, [row()], 'k')
     const other = await seed(db)

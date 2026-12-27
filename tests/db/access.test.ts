@@ -7,8 +7,11 @@ const TABLES = [
   'accounts', 'agent_actions', 'agent_grants', 'assignments', 'balance_snapshots', 'checkins', 'import_batches', 'jobs',
   'merchant_rules', 'profiles', 'promises', 'transaction_splits', 'transactions',
 ]
+/** What the log and undo run with, so that a client's own settings can't make the two disagree. */
+const FIXED_FORMATS =
+  'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
-  'add_transactions', 'assign_money', 'create_transfer', 'finish_checkin', 'import_transactions', 'link_transfer',
+  'add_transactions', 'assign_money', 'create_transfer', 'finish_checkin', 'import_transactions', 'link_transfer', 'my_access',
   'remove_transfer', 'save_splits', 'undo_agent_action', 'undo_import', 'update_transaction',
 ]
 /** What an edit AI may do by writing straight to a table. Everything not listed is refused. */
@@ -215,12 +218,21 @@ describe('callers with no active grant', () => {
 describe('a connected AI', () => {
   it('reads what the person sees, but only its own active grant', async () => {
     for (const ai of [reader, editor]) {
-      for (const table of tables.filter((t) => t !== 'agent_grants')) {
+      for (const table of tables.filter((t) => !t.startsWith('agent_'))) {
         expect(await db.as(ai, (sql) => count(sql, table)), table).toBe(await db.as(mine.me, (sql) => count(sql, table)))
       }
       const grants = await db.as(ai, (sql) => sql('select client_id from agent_grants'))
       expect(grants).toEqual([{ client_id: ai.client_id }])
     }
+  })
+
+  it('sees only its own entries in the log', async () => {
+    const [one, two] = [await db.connect(mine.me, 'edit'), await db.connect(mine.me, 'read')]
+    await db.as(one, (sql) => addJob(sql, 'Mine to see'))
+    const seen = (who: Caller) => db.as(who, (sql) => sql('select client_id from agent_actions'))
+    expect(await seen(one)).toEqual([{ client_id: one.client_id }])
+    expect(await seen(two)).toEqual([])
+    expect((await seen(mine.me)).length).toBeGreaterThan(1)
   })
 
   it('writes only what its access allows, table by table', async () => {
@@ -321,7 +333,9 @@ describe('functions', () => {
        from pg_proc where pronamespace = 'public'::regnamespace order by 1`,
     )
     expect(found).toEqual(
-      FUNCTIONS.map((proname) => ({ proname, prosecdef: false, config: 'search_path=""', anon: false, service: false })),
+      FUNCTIONS.map((proname) => ({
+        proname, prosecdef: false, config: proname === 'undo_agent_action' ? FIXED_FORMATS : 'search_path=""', anon: false, service: false,
+      })),
     )
   })
 
@@ -332,7 +346,7 @@ describe('functions', () => {
        from pg_proc where pronamespace = 'private'::regnamespace order by 1`,
     )
     expect(helpers.filter((f) => f.prosecdef).map((f) => f.proname)).toEqual(['ai_access', 'log_ai_write'])
-    expect(helpers.filter((f) => f.anon || f.config !== 'search_path=""')).toEqual([])
+    expect(helpers.filter((f) => f.anon || f.config !== (f.proname === 'log_ai_write' ? FIXED_FORMATS : 'search_path=""'))).toEqual([])
     // Row policies call the lookup as the caller, so that one must stay callable. The log need not.
     expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(['log_ai_write'])
   })
@@ -350,6 +364,16 @@ describe('functions', () => {
     undo_import: `undo_import('${batch}')`,
     update_transaction: `update_transaction('${txn}', '{"merchant": "x"}')`,
   })
+  it('tell a caller what access it has', async () => {
+    const access = async (who: Caller) => ((await attempt(who, 'select my_access() as access')) as Row[])[0]!.access
+    expect(await access(mine.me)).toBe('person')
+    expect(await access(editor)).toBe('edit')
+    expect(await access(reader)).toBe('read')
+    for (const who of [revoked, { ...mine.me, client_id: 'x' }, { ...mine.me, client_id: null }, { sub: undefined as never }]) {
+      expect(await access(who)).toBeNull()
+    }
+  })
+
   const AI_CALLS = ['add_transactions', 'assign_money', 'create_transfer', 'save_splits']
 
   it('refuse other users, readers and revoked apps, and give an edit AI only its four', async () => {
@@ -358,7 +382,8 @@ describe('functions', () => {
     const [batch] = await db.as(mine.me, (sql) => sql('select id from import_batches'))
     const [action] = await db.as(mine.me, (sql) => sql('select call_id from agent_actions limit 1'))
     const all = calls(mine, txn.id, transfer, batch!.id, action!.call_id)
-    expect(Object.keys(all).toSorted()).toEqual(FUNCTIONS)
+    expect(Object.keys(all).toSorted()).toEqual(FUNCTIONS.filter((fn) => fn !== 'my_access'))
+    await refused(db.as(null, (sql) => sql('select my_access()')), 'permission denied')
     for (const [fn, text] of Object.entries(all)) {
       await refused(db.as(null, (sql) => sql(`select ${text}`)), 'permission denied')
       for (const ai of [reader, revoked]) expect(await attempt(ai, `select ${text}`), fn).toMatch('not_allowed')
@@ -410,7 +435,7 @@ describe('ways around the rules', () => {
   })
 
   it('show another user nothing through the helpers', async () => {
-    const [figures] = (await attempt(theirs.me, `select private.account_balance('${mine.checking}') as balance, private.job_available('${mine.rent}') as job`)) as Row[]
+    const [figures] = (await attempt(theirs.me, `select private.account_balance('${mine.checking}') as balance, (select available from private.jobs_available() where job_id = '${mine.rent}') as job`)) as Row[]
     expect(figures).toEqual({ balance: null, job: null })
   })
 })

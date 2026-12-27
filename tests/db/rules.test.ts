@@ -253,6 +253,167 @@ describe('assignments', () => {
   })
 })
 
+describe('an empty job', () => {
+  it('can’t be taken from, however much free money there is', async () => {
+    await refused(mine((sql) => assign(sql, w.dining, w.rent, 1)), 'not_enough_money')
+    expect(await mine(freeMoney)).toBeGreaterThan(1)
+  })
+})
+
+describe('figures read before the call is finished', () => {
+  // Splits need only add up at the end, so for a moment they can say anything. Nothing may be decided then.
+  const spike = (sql: Sql, txn: string, job: string, amount: Cents) =>
+    insert(sql, 'transaction_splits', { transaction_id: txn, job_id: job, amount })
+
+  it('cannot fund an assignment', async () => {
+    const txn = await mine((sql) => addTxn(sql, w.checking, 100))
+    const ai = await db.connect(w.me, 'edit')
+    for (const who of [ai, w.me]) {
+      await refused(
+        db.as(who, async (sql) => {
+          const { id } = await spike(sql, txn.id, w.dining, 9_000_000)
+          await assign(sql, w.dining, w.rent, 9_000_000)
+          await sql('delete from transaction_splits where id = $1', [id])
+        }),
+        'splits_do_not_match',
+      )
+      // The same inside one statement, where the split's own check isn't queued yet.
+      await refused(
+        db.as(who, async (sql) => {
+          await sql(
+            `with s as (insert into transaction_splits (transaction_id, job_id, amount) values ($1, $2, 9000000) returning job_id)
+             insert into assignments (from_job_id, to_job_id, amount, date) select job_id, $3, 9000000, $4 from s`,
+            [txn.id, w.dining, w.rent, DAY],
+          )
+          await sql('delete from transaction_splits where amount = 9000000')
+        }),
+        'splits_do_not_match',
+      )
+      // And through helpers that finish their own statements in the middle of another.
+      const put = (name: string, splits: Row[]) =>
+        `${name} as materialized (select private.put_splits('${txn.id}', '${JSON.stringify(splits)}') as done)`
+      await refused(
+        db.as(who, (sql) =>
+          sql(
+            `with ${put('a', [{ job_id: w.dining, amount: 9_000_000 }])}, b as (
+               insert into assignments (from_job_id, to_job_id, amount, date) select $1, $2, 9000000, $3 from a returning id
+             ), ${put('c', [{ job_id: null, amount: 100 }])} select (select count(*) from b), (select count(*) from c)`,
+            [w.dining, w.rent, DAY],
+          ),
+        ),
+        /splits_do_not_match|not_enough_money/,
+      )
+    }
+    expect(await mine((sql) => available(sql, w.rent))).toBe(0)
+    expect(await mine(freeMoney)).toBe(100_100)
+  })
+
+  it('cannot change what a promise says to pay, or what a check-in records', async () => {
+    const txn = await mine((sql) => addTxn(sql, w.visa, -2_000))
+    const attempts: ((sql: Sql) => Promise<unknown>)[] = [
+      (sql) => insert(sql, 'promises', { kind: 'pay_debt', account_id: w.visa, amount: 500, text: '', made_on: TODAY }),
+      (sql) => insert(sql, 'checkins', { due_date: TODAY, finished_on: TODAY }),
+    ]
+    for (const write of attempts) {
+      await refused(
+        mine(async (sql) => {
+          await sql('update transactions set amount = -1 where id = $1', [txn.id])
+          await write(sql)
+          await sql('update transactions set amount = -2000 where id = $1', [txn.id])
+        }),
+        'splits_do_not_match',
+      )
+    }
+  })
+
+  it('cannot leave an archived account holding money', async () => {
+    // Zero when archived, not when the call ends: the check runs again for every later change.
+    await refused(
+      mine(async (sql) => {
+        const txn = await addTxn(sql, w.checking, -100_000)
+        await sql('update accounts set archived = true where id = $1', [w.checking])
+        await sql('delete from transactions where id = $1', [txn.id])
+      }),
+      'balance_not_zero',
+    )
+    const old = await mine(async (sql) => {
+      const txn = await addTxn(sql, w.savings, 40, { date: '2025-12-01' })
+      await sql('update accounts set archived = true where id = $1', [w.savings])
+      return txn
+    })
+    await refused(mine((sql) => sql("update transactions set date = '2026-01-03' where id = $1", [old.id])), 'balance_not_zero')
+    await refused(mine((sql) => sql("update accounts set start_date = '2025-11-01' where id = $1", [w.savings])), 'balance_not_zero')
+  })
+})
+
+/** Counts how often one of the private functions runs, until stopped. */
+async function counted(fn: string, args: Record<string, string>) {
+  const signature = `(${Object.entries(args).map(([arg, type]) => `${arg} ${type}`).join(', ')})`
+  await db.owner(`alter function private.${fn}${signature} rename to real_${fn}`)
+  await db.owner('create sequence private.runs minvalue 0 start 0')
+  await db.owner('grant usage on sequence private.runs to authenticated')
+  await db.owner("select nextval('private.runs')")
+  await db.owner(`create function private.${fn}${signature} returns void language plpgsql as $$ begin
+    perform nextval('private.runs'); perform private.real_${fn}(${Object.keys(args).join(', ')}); end $$`)
+  return {
+    count: async () => (await db.owner('select last_value::int as n from private.runs'))[0]!.n as number,
+    async stop() {
+      await db.owner(`drop function private.${fn}${signature}`)
+      await db.owner('drop sequence private.runs')
+      await db.owner(`alter function private.real_${fn}${signature} rename to ${fn}`)
+    },
+  }
+}
+
+describe('the number of splits', () => {
+  const many = (sql: Sql, txn: string, count: number) =>
+    sql('insert into transaction_splits (transaction_id, amount) select $1, 0 from generate_series(1, $2::int)', [txn, count])
+
+  it('is at most 100, for direct writes too', async () => {
+    const txn = await mine((sql) => addTxn(sql, w.checking, -100))
+    await mine((sql) => many(sql, txn.id, 99))
+    await refused(mine((sql) => many(sql, txn.id, 1)), 'too_many_splits')
+    const parts = JSON.stringify(Array.from({ length: 101 }, (_, i) => ({ job_id: null, amount: i ? 0 : -100 })))
+    await refused(mine((sql) => sql('select save_splits($1, $2, null)', [txn.id, parts])), 'too_many_splits')
+  })
+
+  it('is checked once per transaction, not once per split', async () => {
+    const txn = await mine((sql) => addTxn(sql, w.checking, -100))
+    const runs = await counted('check_splits', { p_txn: 'public.transactions', p_jobs: 'bigint', p_debt_job_of: 'uuid' })
+    try {
+      await mine((sql) => many(sql, txn.id, 50))
+      expect(await runs.count()).toBe(1)
+      // A later statement's splits are still checked, though earlier ones have had their turn.
+      await refused(
+        mine(async (sql) => {
+          await many(sql, txn.id, 5)
+          await sql('set constraints all immediate')
+          await sql('set constraints all deferred')
+          await insert(sql, 'transaction_splits', { id: 'ffffffff-ffff-4fff-bfff-ffffffffffff', transaction_id: txn.id, job_id: null, amount: -1 })
+        }),
+        'splits_do_not_match',
+      )
+    } finally {
+      await runs.stop()
+    }
+  })
+})
+
+describe('moving a start date', () => {
+  it('recounts every row without checking each one again', async () => {
+    const ids = await mine(async (sql) => [(await addTxn(sql, w.checking, -100)).id, (await addTxn(sql, w.checking, -200)).id])
+    const isCounted = () => mine((sql) => sql('select counted from transactions where id = any ($1)', [ids]))
+    const runs = await counted('check_entry', { p_user: 'uuid', p_txn: 'uuid' })
+    try {
+      await mine((sql) => sql("update accounts set start_date = '2026-02-01' where id = $1", [w.checking]))
+      expect(await isCounted()).toEqual([{ counted: false }, { counted: false }])
+      expect(await runs.count()).toBe(0)
+    } finally {
+      await runs.stop()
+    }
+  })
+})
+
 describe('jobs', () => {
   it('pay off only a card or loan, and only bills repeat', async () => {
     await refused(mine((sql) => addJob(sql, 'x', { kind: 'debt', account_id: w.checking })), 'invalid')
@@ -468,6 +629,6 @@ describe('checks at commit', () => {
       `select tgrelid::regclass::text as on, tgfoid::regproc::text as runs from pg_trigger
        where tgdeferrable and not tgisinternal order by 1`,
     )
-    expect(queued.map((t) => t.on)).toEqual(['accounts', 'balance_snapshots', 'transaction_splits', 'transactions'])
+    expect(queued.map((t) => t.on)).toEqual(['accounts', 'balance_snapshots', 'transaction_splits', 'transactions', 'transactions'])
   })
 })

@@ -82,23 +82,39 @@ export const toAssignment = (r: Row): Assignment => ({
   createdAt: r.created_at,
 })
 
-/** Whether every transaction has its splits and every transfer both its rows. */
-function isWhole(txns: Txn[]): boolean {
+/** Whether every transaction has its splits, every transfer both its rows, and nothing points at a missing account or job. */
+function isWhole({ accounts, snapshots, txns, jobs, assignments }: Ledger): boolean {
+  const accountIds = new Set(accounts.map((a) => a.id))
+  const jobIds = new Set(jobs.map((j) => j.id))
+  const hasJob = (id: string | null) => id === null || jobIds.has(id)
   const halves = new Map<string, number>()
   for (const { transferId } of txns) if (transferId !== null) halves.set(transferId, (halves.get(transferId) ?? 0) + 1)
   const hasSplits = (t: Txn) => t.splits.reduce((sum, s) => sum + s.amount, 0) === t.amount
   return (
+    [...txns, ...snapshots].every((r) => accountIds.has(r.accountId)) &&
+    jobs.every((j) => j.accountId === null || accountIds.has(j.accountId)) &&
+    txns.every((t) => t.splits.every((s) => hasJob(s.jobId))) &&
+    assignments.every((a) => hasJob(a.fromJobId) && hasJob(a.toJobId)) &&
     txns.every((t) => (t.transferId !== null && t.amount > 0 ? t.splits.length === 0 : t.splits.length > 0 && hasSplits(t))) &&
     [...halves.values()].every((count) => count === 2)
   )
 }
 
+/** Without access every table looks empty, so an empty answer means nothing until this has passed. */
+async function requireAccess(db: SupabaseClient): Promise<void> {
+  const { data, error } = await db.rpc('my_access')
+  if (error) throw new LoadError(error.code || 'network')
+  if (data !== 'person' && data !== 'edit' && data !== 'read') throw new LoadError('no_access')
+}
+
 /**
  * Everything the money rules need, archived accounts and jobs included. All of it or an error: a
  * ledger with rows missing would show wrong figures. Transactions come first and what they point at
- * last, so something added meanwhile can't leave a row pointing at nothing.
+ * last, so something added meanwhile can't leave a row pointing at nothing. Access is checked again at
+ * the end, because it can stop part way.
  */
 export async function loadLedger(db: SupabaseClient): Promise<Ledger> {
+  await requireAccess(db)
   const txns = await readAll(
     db,
     'transactions',
@@ -113,6 +129,7 @@ export async function loadLedger(db: SupabaseClient): Promise<Ledger> {
     'accounts',
     'id,name,kind,start_date,start_balance,start_carried_debt,apr,archived',
   )
+  await requireAccess(db)
   const ledger: Ledger = {
     accounts: accounts.map(toAccount),
     snapshots: snapshots.map(toSnapshot),
@@ -121,6 +138,6 @@ export async function loadLedger(db: SupabaseClient): Promise<Ledger> {
     assignments: assignments.map(toAssignment),
   }
   // A transfer or edit saved between two pages can arrive half done.
-  if (!isWhole(ledger.txns)) throw new LoadError('changed_while_loading')
+  if (!isWhole(ledger)) throw new LoadError('changed_while_loading')
   return ledger
 }

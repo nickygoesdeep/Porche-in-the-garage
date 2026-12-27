@@ -24,6 +24,7 @@ function server(rows: Row[], cap: number, fail?: { page: number; as: { data: unk
       limit: (n: number) => ((limit = n), query),
       gt: (_column: string, value: string) => ((after = value), query),
       then: (done: (result: unknown) => unknown) => {
+        if (table === 'accounts' && !after) return done({ data: [{ id: 'checking' }], error: null })
         if (table !== 'transactions') return done({ data: [], error: null })
         if (++page === fail?.page) return done(fail.as)
         return done({ data: rows.filter((r) => r.id > after).slice(0, Math.min(limit, cap)), error: null })
@@ -31,7 +32,7 @@ function server(rows: Row[], cap: number, fail?: { page: number; as: { data: unk
     }
     return query
   }
-  return { from } as never
+  return { from, rpc: async () => ({ data: 'person', error: null }) } as never
 }
 
 describe('loadLedger', () => {
@@ -57,6 +58,38 @@ describe('loadLedger', () => {
     for (const row of [half, unsplit, partly]) {
       await expect(loadLedger(server([row], 1000))).rejects.toMatchObject({ code: 'changed_while_loading' })
     }
+  })
+})
+
+describe('rows that point at something missing', () => {
+  const row: Record<string, Row> = {
+    transactions: { ...sample(1), transaction_splits: [{ job_id: 'rent', amount: -1 }] },
+    assignments: { id: '1', from_job_id: null, to_job_id: 'rent', amount: 1, date: '2026-01-05', created_at: '2026-01-05T12:00:00Z' },
+    balance_snapshots: { id: '1', account_id: 'fund', date: '2026-01-05', balance: 1, created_at: '2026-01-05T12:00:00Z' },
+    jobs: { id: 'debt', name: 'Debt', kind: 'debt', account_id: 'visa' },
+  }
+  const load = (tables: Record<string, Row[]>) => {
+    const from = (table: string) => {
+      let after = ''
+      const query = {
+        select: () => query, order: () => query, limit: () => query, gt: (_c: string, v: string) => ((after = v), query),
+        then: (done: (r: unknown) => unknown) => done({ data: after ? [] : (tables[table] ?? []), error: null }),
+      }
+      return query
+    }
+    return loadLedger({ from, rpc: async () => ({ data: 'read', error: null }) } as never)
+  }
+  const accounts = [{ id: 'checking' }, { id: 'fund' }, { id: 'visa' }]
+  const jobs = [{ id: 'rent', account_id: null }]
+
+  it('make the load fail', async () => {
+    await load({ transactions: [row.transactions!], assignments: [row.assignments!], balance_snapshots: [row.balance_snapshots!], jobs: [...jobs, row.jobs!], accounts })
+    for (const table of Object.keys(row)) {
+      const others = { accounts: table === 'transactions' ? accounts : [{ id: 'checking' }], jobs: table === 'jobs' ? [row.jobs!] : [] }
+      await expect(load({ ...others, ...(table !== 'jobs' && { [table]: [row[table]!] }) }), table).rejects.toMatchObject({ code: 'changed_while_loading' })
+    }
+    await expect(load({ transactions: [sample(1)] }), 'account').rejects.toMatchObject({ code: 'changed_while_loading' })
+    await expect(load({ assignments: [{ ...row.assignments!, from_job_id: 'gone', to_job_id: null }] }), 'from').rejects.toMatchObject({ code: 'changed_while_loading' })
   })
 })
 
@@ -95,9 +128,31 @@ describe('loadLedger from the database', () => {
     expect(Date.parse(t.createdAt)).not.toBeNaN()
   })
 
-  it('shows a disconnected AI an empty ledger, not someone’s money', async () => {
+  it('refuses a disconnected AI, rather than showing it no money', async () => {
     const w = await seed(db)
-    const l = await loadLedger(db.client({ ...w.me, client_id: 'unknown' }))
-    expect(l).toEqual({ accounts: [], snapshots: [], txns: [], jobs: [], assignments: [] })
+    await expect(loadLedger(db.client({ ...w.me, client_id: 'unknown' }))).rejects.toMatchObject({ code: 'no_access' })
+  })
+
+  it('throws when access ends at any point during the load', async () => {
+    const w = await seed(db)
+    await db.as(w.me, async (sql) => {
+      for (let i = 0; i < ROW_CAP + 1; i++) await addTxn(sql, w.checking, -100)
+      await assign(sql, null, w.rent, 700)
+      await insert(sql, 'balance_snapshots', { account_id: w.fund, date: '2026-01-05', balance: 900 })
+    })
+    /** Loads as a new AI that loses its access just before request number `at`. */
+    const load = async (at: number) => {
+      const ai = await db.connect(w.me, 'read')
+      let sent = 0
+      const client = db.client(ai, async () => {
+        if (sent++ === at) await db.as(w.me, (sql) => sql('update agent_grants set revoked_at = now() where client_id = $1', [ai.client_id]))
+      })
+      const result = await loadLedger(client).catch((e: unknown) => e)
+      return { result, sent }
+    }
+    const whole = await load(Infinity)
+    expect(whole.result).toMatchObject({ txns: { length: ROW_CAP + 1 }, assignments: { length: 1 } })
+    expect(whole.sent).toBeGreaterThan(10)
+    for (let at = 0; at < whole.sent; at++) expect((await load(at)).result, `before request ${at}`).toBeInstanceOf(LoadError)
   })
 })

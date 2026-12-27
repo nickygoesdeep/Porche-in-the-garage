@@ -99,7 +99,7 @@ export const assign = (sql: Sql, from: string | null, to: string | null, amount:
 
 export const freeMoney = async (sql: Sql): Promise<Cents> => Number((await sql('select private.no_job_yet() as free'))[0]!.free)
 export const available = async (sql: Sql, jobId: string): Promise<Cents> =>
-  Number((await sql('select private.job_available($1) as n', [jobId]))[0]!.n)
+  Number((await sql('select available as n from private.jobs_available() where job_id = $1', [jobId]))[0]!.n)
 
 export const DENIED = /permission denied|row-level security|not_allowed/
 

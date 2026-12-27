@@ -45,7 +45,7 @@ declare
 begin
   foreach t in array array[
     'profiles', 'accounts', 'balance_snapshots', 'jobs', 'assignments', 'import_batches', 'transactions',
-    'transaction_splits', 'merchant_rules', 'checkins', 'promises', 'agent_actions'
+    'transaction_splits', 'merchant_rules', 'checkins', 'promises'
   ] loop
     execute format('grant select on public.%I to authenticated', t);
     execute format(
@@ -89,6 +89,14 @@ create policy read_own on public.agent_grants for select to authenticated
   using (
     user_id = (select auth.uid())
     and ((select private.is_person()) or (client_id = (select auth.jwt() ->> 'client_id') and revoked_at is null))
+  );
+
+-- And only its own entries in the log.
+grant select on public.agent_actions to authenticated;
+create policy read_own on public.agent_actions for select to authenticated
+  using (
+    user_id = (select auth.uid()) and (select private.can_read())
+    and ((select private.is_person()) or client_id = (select auth.jwt() ->> 'client_id'))
   );
 
 create policy person_marks_undone on public.agent_actions for update to authenticated

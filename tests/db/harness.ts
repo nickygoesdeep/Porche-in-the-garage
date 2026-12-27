@@ -74,8 +74,8 @@ export interface TestDb {
   owner: Sql
   /** Deletes a user with no token, as the role Supabase Auth uses unless another is given. */
   deleteUser(id: string, role?: 'supabase_auth_admin' | 'app_owner'): Promise<void>
-  /** The real client library, talking to this database. */
-  client(caller: Caller): SupabaseClient
+  /** The real client library, talking to this database. `before` runs ahead of each request. */
+  client(caller: Caller, before?: () => Promise<void>): SupabaseClient
   person(): Promise<Caller>
   /** An AI connected to this person. */
   connect(person: Caller, access: 'read' | 'edit'): Promise<Caller>
@@ -114,10 +114,15 @@ export async function createDb(): Promise<TestDb> {
         await tx.query('delete from auth.users where id = $1', [id])
       })
     },
-    client: (caller) =>
+    client: (caller, before) =>
       createClient('http://localhost', 'test-key', {
         auth: { persistSession: false, autoRefreshToken: false },
-        global: { fetch: (input, init) => respond((run) => as(caller, run), new Request(input, init)) },
+        global: {
+          fetch: async (input, init) => {
+            await before?.()
+            return respond((run) => as(caller, run), new Request(input, init))
+          },
+        },
       }),
     async person() {
       const sub = randomUUID()
@@ -174,7 +179,7 @@ async function callFunction(sql: Sql, fn: string, body: string): Promise<unknown
     if (!arg) throw Object.assign(new Error('Could not find the function'), { code: 'PGRST202' })
     return `${key} => ${arg.type === 'jsonb' ? `nullif($1::jsonb -> '${key}', 'null')` : `($1::jsonb ->> '${key}')::${arg.type}`}`
   })
-  const [row] = await sql(`select to_json(public.${fn}(${list.join(', ')})) as result ${given.length ? '' : 'where $1 is not null'}`, [body])
+  const [row] = await sql(`select to_json(public.${fn}(${list.join(', ')})) as result ${given.length ? '' : 'where $1::text is not null'}`, [body])
   return row!.result
 }
 

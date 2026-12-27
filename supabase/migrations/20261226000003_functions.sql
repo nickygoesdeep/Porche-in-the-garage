@@ -78,11 +78,6 @@ language sql stable set search_path = '' as $$
   where j.user_id = auth.uid()
 $$;
 
-create function private.job_available(p_job uuid) returns bigint
-language sql stable set search_path = '' as $$
-  select v.available from private.jobs_available() v where v.job_id = p_job
-$$;
-
 -- The caller's free money.
 create function private.no_job_yet() returns bigint
 language sql stable set search_path = '' as $$
@@ -165,8 +160,29 @@ begin
   return new;
 end
 $$;
-create trigger b_prepare before insert or update on public.transactions
+create trigger b_prepare before insert on public.transactions
   for each row execute function private.prepare_transaction();
+
+-- Whether a row is only being recounted because its account's start date moved. That can be tens of
+-- thousands of rows, and `counted` matters to none of the rules on a row. It does to the balance of an
+-- archived account, which the change to the account checks once. No caller can update from inside a trigger.
+create function private.is_recount(was public.transactions, row_now public.transactions) returns boolean
+language sql stable set search_path = '' as $$
+  select pg_trigger_depth() > 0 and to_jsonb(was) - 'counted' = to_jsonb(row_now) - 'counted'
+$$;
+create trigger b_prepare_update before update on public.transactions
+  for each row when (not private.is_recount(old, new)) execute function private.prepare_transaction();
+
+-- An AI can't choose a split's id. A person needs to: undoing puts a split back under the one it had.
+create function private.prepare_split() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if private.is_ai() then new.id := gen_random_uuid(); end if;
+  return new;
+end
+$$;
+create trigger b_prepare before insert on public.transaction_splits
+  for each row execute function private.prepare_split();
 
 create function private.recount_history() returns trigger
 language plpgsql set search_path = '' as $$
@@ -179,33 +195,51 @@ $$;
 create trigger b_recount after update on public.accounts
   for each row when (old.start_date is distinct from new.start_date) execute function private.recount_history();
 
--- The same rule as canAssign in core.
+-- The same rule as canAssign in core, once per statement. It runs after the statement, because rows
+-- written by another part of the same statement can't be checked any earlier.
 create function private.check_assignment() returns trigger
 language plpgsql set search_path = '' as $$
 declare
-  from_available bigint := 0;
-  to_available bigint := 0;
-  change bigint;
+  overdrawn boolean;
+  newly_held bigint;
 begin
-  if new.from_job_id is not null then
-    from_available := private.job_available(new.from_job_id);
-    if from_available is null then raise exception 'not_found'; end if;
-    if from_available < new.amount then raise exception 'not_enough_money'; end if;
-    from_available := new.amount;
+  -- Rows still waiting for their check can say anything, so check them before believing any figure.
+  perform private.settle();
+  -- Only what lifts a job above zero is newly held.
+  select bool_or(m.taken and v.available < 0),
+    sum(greatest(0, v.available) - greatest(0, v.available - m.change))
+  into overdrawn, newly_held
+  from (
+    select x.job_id, sum(x.change) as change, bool_or(x.change < 0) as taken
+    from (
+      select a.from_job_id as job_id, -a.amount as change from added a
+      union all
+      select a.to_job_id, a.amount from added a
+    ) x
+    where x.job_id is not null group by 1
+  ) m
+  join private.jobs_available() v on v.job_id = m.job_id;
+  if overdrawn or (newly_held > 0 and private.no_job_yet() < 0) then raise exception 'not_enough_money'; end if;
+  return null;
+end
+$$;
+create trigger b_check after insert on public.assignments
+  referencing new table as added for each statement execute function private.check_assignment();
+
+create function private.check_assignment_jobs() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if exists (
+    select from unnest(array[new.from_job_id, new.to_job_id]) named
+    where named is not null and not exists (select from public.jobs j where j.user_id = new.user_id and j.id = named)
+  ) then
+    raise exception 'not_found';
   end if;
-  if new.to_job_id is not null then
-    to_available := private.job_available(new.to_job_id);
-    if to_available is null then raise exception 'not_found'; end if;
-    -- Only what lifts the job above zero is newly held.
-    to_available := greatest(0, to_available + new.amount) - greatest(0, to_available);
-  end if;
-  change := from_available - to_available;
-  if change < 0 and private.no_job_yet() + change < 0 then raise exception 'not_enough_money'; end if;
   return new;
 end
 $$;
-create trigger b_check before insert on public.assignments
-  for each row execute function private.check_assignment();
+create trigger b_jobs before insert on public.assignments
+  for each row execute function private.check_assignment_jobs();
 
 create function private.check_job() returns trigger
 language plpgsql set search_path = '' as $$
@@ -231,6 +265,7 @@ begin
   if new.kind <> 'pay_debt' then return new; end if;
   select a.kind into account_kind from public.accounts a where a.user_id = new.user_id and a.id = new.account_id;
   if account_kind is null or account_kind not in ('card', 'loan') then raise exception 'invalid'; end if;
+  perform private.settle();
   new.pay_told := new.amount + case when account_kind = 'card'
     then greatest(0, -private.account_balance(new.account_id) - private.carried_debt(new.account_id)) else 0 end;
   return new;
@@ -267,6 +302,7 @@ language plpgsql set search_path = '' as $$
 begin
   if tg_op = 'UPDATE' and old.finished_on is not null then raise exception 'already_finished'; end if;
   if new.finished_on is not null then
+    perform private.settle();
     new.finished_at := now();
     new.unassigned_at_finish := private.no_job_yet();
   end if;
@@ -307,6 +343,7 @@ begin
   into s
   from public.transaction_splits p left join public.jobs j on j.user_id = p.user_id and j.id = p.job_id
   where p.user_id = p_txn.user_id and p.transaction_id = p_txn.id;
+  if s.rows > 100 then raise exception 'too_many_splits'; end if;
   if s.rows = 0 or s.total <> p_txn.amount or s.wrong_way then raise exception 'splits_do_not_match'; end if;
   if s.in_jobs > p_jobs or (p_debt_job_of is not null and s.other_job) then raise exception 'job_not_allowed'; end if;
 end
@@ -418,8 +455,27 @@ begin
   return null;
 end
 $$;
-create constraint trigger c_check after insert or update or delete on public.transactions
+create constraint trigger c_check after insert or delete on public.transactions
   deferrable initially deferred for each row execute function private.check_transaction_after();
+create constraint trigger c_check_update after update on public.transactions
+  deferrable initially deferred for each row when (not private.is_recount(old, new))
+  execute function private.check_transaction_after();
+
+-- One statement can add many splits to a transaction, and checking it once is enough. The one with the
+-- lowest id does it, out of those the same command added (same xmin and cmin): their checks are queued
+-- and run together, so it can't have had its turn already. A split deleted since leaves it to the others,
+-- or to its own delete. xmax is only set after a rolled-back delete, which makes cmin unreliable.
+create function private.checks_for_others(p_split uuid) returns boolean
+language sql stable set search_path = '' as $$
+  select exists (
+    select from public.transaction_splits me
+    where me.id = p_split and (me.xmax <> '0' or not exists (
+      select from public.transaction_splits other
+      where other.user_id = me.user_id and other.transaction_id = me.transaction_id
+        and other.xmin = me.xmin and other.cmin = me.cmin and other.xmax = '0' and other.id < me.id
+    ))
+  )
+$$;
 
 create function private.check_split_after() returns trigger
 language plpgsql set search_path = '' as $$
@@ -429,7 +485,7 @@ begin
       if not exists (select from auth.users u where u.id = old.user_id) then return null; end if;
     end if;
     perform private.check_entry(old.user_id, old.transaction_id);
-  else
+  elsif tg_op = 'UPDATE' or private.checks_for_others(new.id) then
     perform private.check_entry(new.user_id, new.transaction_id);
   end if;
   perform private.require_sight(coalesce(new.user_id, old.user_id));
@@ -472,8 +528,12 @@ create constraint trigger c_check after insert or update or delete on public.bal
 -- The AI log. Runs with the owner's rights, because no caller may write to agent_actions.
 ------------------------------------------------------------------------------------------------------
 
+-- A client can choose its own time zone and formats, and they change how to_jsonb writes a value. Undo
+-- compares what is logged here with the row as it is then, so both fix every one of them.
 create function private.log_ai_write() returns trigger
-language plpgsql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = ''
+set timezone = 'UTC' set datestyle = 'ISO, MDY' set intervalstyle = 'postgres' set extra_float_digits = 1 set bytea_output = 'hex'
+as $$
 begin
   if not private.is_ai() then return null; end if;
   insert into public.agent_actions (user_id, call_id, client_id, client_name, table_name, row_id, before, after)
@@ -507,7 +567,7 @@ $$;
 -- Shared by the functions below
 ------------------------------------------------------------------------------------------------------
 
--- Every function starts here: who may call it, then one at a time.
+-- Every function that writes starts here: who may call it, then one at a time.
 create function private.begin_write(p_person_only boolean) returns void
 language plpgsql set search_path = '' as $$
 begin
@@ -518,7 +578,8 @@ begin
 end
 $$;
 
--- Runs the end-of-call checks now, so the caller gets the error from the function itself.
+-- Runs the end-of-call checks now: at the end of a function, so the caller gets the error from it, and
+-- before any rule reads a balance, because until then the rows behind it may not add up.
 create function private.settle() returns void
 language plpgsql set search_path = '' as $$
 begin
@@ -588,6 +649,13 @@ $$;
 ------------------------------------------------------------------------------------------------------
 -- What the app and the AI server call
 ------------------------------------------------------------------------------------------------------
+
+-- 'person', 'edit', 'read', or null for no access. Without access every table looks empty, which is not
+-- the same as having no money, so a reader asks this too.
+create function public.my_access() returns text
+language sql stable set search_path = '' as $$
+  select case when private.is_person() then 'person' else private.ai_access() end
+$$;
 
 create function public.assign_money(p_from_job_id uuid, p_to_job_id uuid, p_amount bigint, p_date date, p_key text)
 returns public.assignments
@@ -875,10 +943,13 @@ $$;
 
 -- Undoes everything one AI call wrote, or nothing. Each row must still be as the AI left it.
 create function public.undo_agent_action(p_call_id uuid) returns void
-language plpgsql set search_path = '' as $$
+language plpgsql set search_path = ''
+set timezone = 'UTC' set datestyle = 'ISO, MDY' set intervalstyle = 'postgres' set extra_float_digits = 1 set bytea_output = 'hex'
+as $$
 declare
   r record;
   current jsonb;
+  changed bigint;
 begin
   perform private.begin_write(true);
   if not exists (select from public.agent_actions a where a.user_id = auth.uid() and a.call_id = p_call_id) then
@@ -902,35 +973,59 @@ begin
   begin
     for r in
       select c.*, case
-        when was is null then array_position(array['transaction_splits', 'assignments', 'promises', 'transactions'], table_name)
-        when left_as is not null then 5
-        else 6
+        when c.table_name = 'transaction_splits' then case when c.left_as is not null then 1 else 6 end
+        when c.was is not null then 5
+        when c.table_name = 'assignments' then 2
+        when c.table_name = 'promises' then 3
+        when c.table_name = 'transactions' then 4
+        -- New jobs go last, once nothing from this call points at them.
+        else 7
       end as step
       from (
         select a.table_name, a.row_id, (array_agg(a.before order by a.id))[1] as was,
           (array_agg(a.after order by a.id desc))[1] as left_as
         from public.agent_actions a where a.user_id = auth.uid() and a.call_id = p_call_id group by 1, 2
       ) c
-      where was is not null or left_as is not null
-      -- New jobs go last, once nothing from this call points at them.
-      order by step nulls last
+      where c.was is not null or c.left_as is not null
+      order by step
     loop
-      if r.was is null then
-        execute format('delete from public.%I t where t.user_id = auth.uid() and t.id = $1', r.table_name) using r.row_id;
-      elsif r.left_as is null then
-        insert into public.transaction_splits (id, transaction_id, job_id, amount)
-        select s.id, s.transaction_id, s.job_id, s.amount
-        from jsonb_populate_record(null::public.transaction_splits, r.was) s;
-      elsif r.table_name = 'transactions' then
+      if r.table_name = 'transaction_splits' then
+        if r.left_as is not null then
+          delete from public.transaction_splits p where p.user_id = auth.uid() and p.id = r.row_id;
+          get diagnostics changed = row_count;
+          if changed <> 1 then raise exception 'cannot_undo'; end if;
+        end if;
+        if r.was is not null then
+          insert into public.transaction_splits (id, transaction_id, job_id, amount)
+          select s.id, s.transaction_id, s.job_id, s.amount
+          from jsonb_populate_record(null::public.transaction_splits, r.was) s;
+        end if;
+      elsif r.table_name = 'transactions' and r.was is null then
+        -- This call's own splits are gone by now. Any left were added since, and would go with the row.
+        if exists (select from public.transaction_splits p where p.user_id = auth.uid() and p.transaction_id = r.row_id) then
+          raise exception 'changed_since';
+        end if;
+        delete from public.transactions t where t.user_id = auth.uid() and t.id = r.row_id;
+      elsif r.table_name = 'transactions' and r.left_as is not null then
         update public.transactions t set merchant = w.merchant, confirmed = w.confirmed
         from jsonb_populate_record(null::public.transactions, r.was) w
         where t.user_id = auth.uid() and t.id = r.row_id;
-      else
+      elsif r.table_name = 'assignments' and r.was is null then
+        delete from public.assignments a where a.user_id = auth.uid() and a.id = r.row_id;
+      elsif r.table_name = 'promises' and r.was is null then
+        delete from public.promises p where p.user_id = auth.uid() and p.id = r.row_id;
+      elsif r.table_name = 'jobs' and r.was is null then
+        delete from public.jobs j where j.user_id = auth.uid() and j.id = r.row_id;
+      elsif r.table_name = 'jobs' and r.left_as is not null then
         update public.jobs j set name = w.name, target = w.target, due_date = w.due_date, repeat = w.repeat,
           archived = w.archived, paid_through = w.paid_through
         from jsonb_populate_record(null::public.jobs, r.was) w
         where j.user_id = auth.uid() and j.id = r.row_id;
+      else
+        raise exception 'cannot_undo';
       end if;
+      get diagnostics changed = row_count;
+      if changed <> 1 then raise exception 'cannot_undo'; end if;
     end loop;
     perform private.settle();
   exception when foreign_key_violation then
