@@ -1,6 +1,6 @@
 import { generateKeyPair } from 'jose'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AuthError, ConfigError, verifyRequest } from '../../api/_lib/auth.js'
+import { AuthError, ConfigError, verifyPerson, verifyRequest } from '../../api/_lib/auth.js'
 import { ORIGIN, stubServerEnv, testKeys } from './token.js'
 
 let t: Awaited<ReturnType<typeof testKeys>>
@@ -117,5 +117,14 @@ describe('verifyRequest', () => {
     }
     const token = await t.token()
     await expect(verifyRequest(request(`Bearer ${token}`), broken)).rejects.toThrow('key set unreachable')
+  })
+})
+
+describe('verifyPerson', () => {
+  it('is for people, and verifyRequest is for AIs: neither takes the other’s token', async () => {
+    const person = await t.token({ aud: 'authenticated', role: 'authenticated', sub: '11111111-1111-4111-8111-111111111111', client_id: undefined })
+    await expect(verifyPerson(request(`Bearer ${person}`), t.keys)).resolves.toMatchObject({ userId: '11111111-1111-4111-8111-111111111111', signedInAt: null })
+    await expectRejected(`Bearer ${person}`)
+    await expect(verifyPerson(request(`Bearer ${await t.token()}`), t.keys)).rejects.toMatchObject({ status: 401 })
   })
 })
