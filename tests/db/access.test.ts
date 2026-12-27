@@ -352,8 +352,8 @@ describe('functions', () => {
     )
     expect(helpers.filter((f) => f.prosecdef).map((f) => f.proname)).toEqual(['ai_access', 'log_ai_write'])
     expect(helpers.filter((f) => f.anon || f.config !== (f.proname === 'log_ai_write' ? FIXED_FORMATS : 'search_path=""'))).toEqual([])
-    // Row policies call the lookup as the caller, so that one must stay callable. The log need not.
-    expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(['log_ai_write'])
+    // Row policies call the lookup as the caller, so that one must stay callable. The rest need not.
+    expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(['before_user_created', 'log_ai_write', 'tidy_signup_address'])
   })
 
   const calls = (w: World, txn: string, transfer: string, batch: string, call: string): Record<string, string> => ({
@@ -472,6 +472,18 @@ describe('deleting the user', () => {
       expect(await db.owner(`select 1 from ${table} where user_id = $1`, [w.me.sub]), table).toEqual([])
     }
     expect(await db.as(theirs.me, (sql) => count(sql, 'accounts'))).toBeGreaterThan(0)
+  })
+
+  it('reaches every table there is, now and later', async () => {
+    const owned = await db.owner(
+      `select c.oid::regclass::text as t, exists (
+         select from pg_constraint k join pg_attribute a on a.attrelid = c.oid and a.attname = 'user_id'
+         where k.conrelid = c.oid and k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.confdeltype = 'c' and k.conkey = array[a.attnum]
+       ) as goes_too
+       from pg_class c where c.relkind in ('r', 'p') and c.relnamespace in ('public'::regnamespace, 'private'::regnamespace) order by 1`,
+    )
+    // These two say who may sign up. They belong to the app, not to anyone who uses it.
+    expect(owned.filter((r) => !r.goes_too).map((r) => r.t)).toEqual(['private.signup_allowlist', 'private.signup_settings'])
   })
 
   it('is the only delete that skips the checks: the owner is held to them too', async () => {

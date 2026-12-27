@@ -74,6 +74,8 @@ export interface TestDb {
   owner: Sql
   /** Moves the database's clock this far ahead of the real one, or back to it with 0. */
   setAhead(ms: number): Promise<void>
+  /** As the role Supabase Auth has in the database, with no token. */
+  asAuth<T>(run: (sql: Sql) => Promise<T>): Promise<T>
   /** Deletes a user with no token, as the role Supabase Auth uses unless another is given. */
   deleteUser(id: string, role?: 'supabase_auth_admin' | 'app_owner'): Promise<void>
   /** The real client library, talking to this database. `before` runs ahead of each request. */
@@ -122,6 +124,11 @@ export async function createDb(): Promise<TestDb> {
         await tx.query("select set_config('test.ahead', $1, false)", [`${ms} milliseconds`])
       })
     },
+    asAuth: (run) =>
+      pg.transaction(async (tx) => {
+        await tx.exec('set local role supabase_auth_admin')
+        return run(sqlOf(tx))
+      }) as never,
     async deleteUser(id, role = 'supabase_auth_admin') {
       await pg.transaction(async (tx) => {
         await tx.exec(`set local role ${role}`)
