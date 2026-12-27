@@ -139,6 +139,30 @@ const billArb = fc.record({ dueDate: dateArb, repeat: fc.constantFrom(...REPEATS
 const rowsOf = (payments: { date: string; amount: number }[], sign: 1 | -1) =>
   payments.map((p) => jobTxn('checking', 'b', sign * p.amount, { date: p.date }))
 
+// What the database lets an AI do to a repeating bill's paid dates by themselves (check_ai_job in 0011).
+it('nothing looks more paid once the first due date is unpaid and more payments are used up', () => {
+  const state = fc.record({
+    dueDate: dateArb, repeat: fc.constantFrom(...REPEATS.filter((r) => r !== null)), target: fc.option(fc.constantFrom(200, 1000, 1600)),
+    paidThrough: fc.option(dateArb), paymentsAfter: fc.option(dateArb),
+  })
+  let less = 0
+  fc.assert(
+    fc.property(state, dateArb, rowsArb, fc.array(fc.record({ date: dateArb, amount: amountArb }), { maxLength: 2 }), (stored, date, payments, returns) => {
+      const txns = [...rowsOf(payments, -1), ...rowsOf(returns, 1)]
+      const paymentsAfter = stored.paymentsAfter !== null && stored.paymentsAfter > date ? stored.paymentsAfter : date
+      const was = status(bill(stored), ...txns)
+      for (const after of [paymentsAfter, stored.paymentsAfter]) {
+        const now = status(bill({ ...stored, paidThrough: addDays(stored.dueDate, -1), paymentsAfter: after }), ...txns)
+        expect(now.nextDue! <= was.nextDue!).toBe(true)
+        if (now.nextDue === was.nextDue) expect(now.paidToward).toBeLessThanOrEqual(was.paidToward)
+        if (now.nextDue !== was.nextDue) less++
+      }
+    }),
+    { seed: 20261227, numRuns: 20_000 },
+  )
+  expect(less).toBeGreaterThan(1000)
+})
+
 describe.each([1, 2, 3, 20261226])('random edits, seed %i', (seed) => {
   it('leave the next due date just as it was on screen', async () => {
     // Null leaves that field alone.

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { billStatus } from '../../core/src/shortfall.js'
 import type { Split } from '../../core/src/types.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { addJob } from '../../data/jobs.js'
@@ -265,6 +266,29 @@ describe('an AI never archives a job or marks a bill paid', () => {
     await updateJob(ai, id, { dueDate: null, repeat: null }, { today: TODAY })
     await undoAgentAction(me, await lastCall())
     expect(await job(id)).toMatchObject({ dueDate: '2026-01-08' })
+  })
+
+  it('and may make its first due date the next one again, which only leaves it less paid', async () => {
+    const id = await bill()
+    const next = async () => billStatus(await job(id), await loadLedger(me)).nextDue
+    await mine((sql) => addTxn(sql, w.checking, -6_000, { date: '2026-01-10' }, [[id, -6_000]]))
+    expect(await next()).toBe('2026-02-10')
+    await updateJob(ai, id, { dueDate: '2026-01-10' }, { today: TODAY })
+    expect(await job(id)).toMatchObject({ dueDate: '2026-01-10', paidThrough: '2026-01-09', paymentsAfter: '2026-01-10' })
+    expect(await next()).toBe('2026-01-10')
+    // The payment that is used up never counts again, by itself or along with anything else that may change.
+    for (const what of [
+      'payments_after = null', "payments_after = '2026-01-09'", "paid_through = '2026-01-09', payments_after = null",
+      "target = 5999, payments_after = null", "due_date = '2026-01-12', payments_after = '2026-01-09'", "paid_through = '2026-01-10'", "paid_through = '2026-01-08'",
+    ]) await denied(set(id, what))
+    // Using up more is what the same edit does after another payment. It leaves nothing paid either.
+    await set(id, "payments_after = '2026-01-20'")
+    expect(await next()).toBe('2026-01-10')
+  })
+
+  it('but not of a bill that comes once', async () => {
+    const id = await bill({ repeat: null, paid_through: '2026-01-10' })
+    await denied(set(id, "paid_through = '2026-01-09'"))
   })
 })
 

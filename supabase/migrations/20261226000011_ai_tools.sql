@@ -126,6 +126,10 @@ grant execute on function private.refuse_ai_confirming(), private.unconfirm_ai_s
 -- paid before (editBill in core), so they may change along with one of those. After a new schedule the due date is always
 -- unpaid, so one that is paid already is refused. With a new amount alone the dates can't be judged here: that would
 -- take the whole of billHistory in core.
+-- Without any of those they may change in one way: a repeating bill's first due date becomes the next one again, so
+-- paid_through goes to the day before it. That is before every due date, so it says that none is paid.
+-- payments_after never goes back, whatever else changes: payments that were used up would count again, and pay a date.
+-- Going forward it only leaves payments out, which never makes a bill look more paid.
 create function private.check_ai_job() returns trigger
 language plpgsql volatile set search_path = '' as $$
 declare
@@ -138,9 +142,11 @@ begin
   end if;
   reschedules := (new.due_date, new.repeat) is distinct from (old.due_date, old.repeat);
   if new.archived <> old.archived
+    or old.payments_after > coalesce(new.payments_after, '-infinity')
     or (reschedules and new.paid_through >= new.due_date)
     or (not reschedules and new.target is not distinct from old.target
-      and (new.paid_through, new.payments_after) is distinct from (old.paid_through, old.payments_after)) then
+      and (new.paid_through, new.payments_after) is distinct from (old.paid_through, old.payments_after)
+      and (new.repeat is null or new.paid_through is distinct from new.due_date - 1)) then
     raise exception 'not_allowed';
   end if;
   return new;
