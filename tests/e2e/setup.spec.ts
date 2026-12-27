@@ -40,7 +40,7 @@ test('from nothing to every dollar has a job', async ({ page, backend, person })
   const db = backend.db.client(person)
   const today = todayIn('America/Chicago', new Date())
   expect(summary(await loadLedger(db)).noJobYet).toBe(0)
-  expect(await loadProfile(db)).toEqual({ timezone: 'America/Chicago', checkinDay: 0 })
+  expect(await loadProfile(db)).toEqual({ timezone: 'America/Chicago', checkinDay: 0, calendarId: expect.any(String) })
   expect(await loadCheckins(db)).toMatchObject([{ dueDate: today, finishedOn: today }])
 
   await page.reload()
