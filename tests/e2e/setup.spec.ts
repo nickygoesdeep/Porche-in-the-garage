@@ -108,6 +108,7 @@ for (const how of ['refused', 'lost'] as const) {
 
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByRole('heading', { name: 'Everyday' })).toBeVisible()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('')
     await page.getByRole('button', { name: next }).click()
 
     network.fail('POST', '/jobs', how)

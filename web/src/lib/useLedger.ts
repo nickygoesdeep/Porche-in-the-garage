@@ -22,8 +22,9 @@ async function loadAll(db: SupabaseClient): Promise<AppData> {
 export function useLedger(db: SupabaseClient, userId: string): { state: LedgerState; refresh: () => Promise<void> } {
   const [state, setState] = useState<LedgerState>({ kind: 'loading' })
   const latest = useRef(0)
+  const newest = useRef<Promise<void>>(Promise.resolve())
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async () => {
     const turn = ++latest.current
     // Read first, so that anyone else's copy is gone before this person sees anything.
     const copy = readCopy(userId)
@@ -44,17 +45,34 @@ export function useLedger(db: SupabaseClient, userId: string): { state: LedgerSt
     }
   }, [db, userId])
 
+  const refresh = useCallback(async () => {
+    let awaited = load()
+    newest.current = awaited
+    await awaited
+    // A load that was overtaken shows nothing, so wait for the one that will.
+    while (newest.current !== awaited) {
+      awaited = newest.current
+      await awaited
+    }
+  }, [load])
+
   useEffect(() => {
     const goOffline = () => setState((now) => (now.kind === 'ready' ? { ...now, stale: 'offline' } : now))
     const goOnline = () => void refresh()
+    // Someone else, or another app of theirs, may have changed things while this was out of sight.
+    const comeBack = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
     void refresh()
     window.addEventListener('offline', goOffline)
     window.addEventListener('online', goOnline)
+    document.addEventListener('visibilitychange', comeBack)
     return () => {
       // Whatever is still loading belongs to someone who has gone.
       latest.current++
       window.removeEventListener('offline', goOffline)
       window.removeEventListener('online', goOnline)
+      document.removeEventListener('visibilitychange', comeBack)
     }
   }, [refresh])
 

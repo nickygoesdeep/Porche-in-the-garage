@@ -47,6 +47,9 @@ export function signedBalance({ kind, reversed }: Pick<AccountFields, 'kind' | '
   return isOwed(kind) !== flipped && cents !== 0 ? -cents : cents
 }
 
+/** Whether a signed balance runs the unusual way for its kind. */
+export const runsReversed = (kind: AccountKind, balance: Cents): boolean => balance !== 0 && balance < 0 !== isOwed(kind)
+
 /** Whether the form must ask how a card's balance is being paid off. */
 export function asksHowPaid(f: AccountFields): boolean {
   const amount = readMoney(f.amount)
@@ -93,7 +96,7 @@ export function fieldsOf({ kind, name, startBalance, startCarriedDebt }: Account
     kind,
     name,
     amount: moneyText(startBalance),
-    reversed: startBalance !== 0 && startBalance < 0 !== isOwed(kind),
+    reversed: runsReversed(kind, startBalance),
     paying: kind !== 'card' || owed <= 0 ? null : some ? 'some' : startCarriedDebt === 0 ? 'now' : 'over_time',
     payingNow: some ? moneyText(owed - startCarriedDebt) : '',
   }
