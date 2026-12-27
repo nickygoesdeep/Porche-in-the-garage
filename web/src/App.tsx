@@ -21,7 +21,7 @@ import { Home } from './screens/Home.js'
 import { JobPage } from './screens/JobPage.js'
 import { Imports } from './screens/Imports.js'
 import { Jobs } from './screens/Jobs.js'
-import { Landing } from './screens/Landing.js'
+import { Landing, type Deleted } from './screens/Landing.js'
 import { Rules } from './screens/Rules.js'
 import { Settings } from './screens/Settings.js'
 import { Setup } from './screens/Setup.js'
@@ -54,14 +54,14 @@ const Loading = () => (
 
 function WithDatabase({ db }: { db: SupabaseClient }) {
   const session = useSession(db.auth)
-  const [isDeleted, setDeleted] = useState(false)
+  const [deleted, setDeleted] = useState<Deleted | null>(null)
   if (session.kind === 'loading') return <Loading />
-  if (session.kind === 'signed-out') return <Landing db={db} error={session.error} isDeleted={isDeleted} />
+  if (session.kind === 'signed-out') return <Landing db={db} error={session.error} deleted={deleted} />
   // The key throws away everything held in memory when the person changes.
   const leaveDeleted = () => {
-    setDeleted(true)
+    setDeleted('clearing')
     goTo('/')
-    void forgetEverything(db.auth)
+    void forgetEverything(db.auth).then((ok) => setDeleted(ok ? 'cleared' : 'not_cleared'))
   }
   return <SignedIn key={session.userId} db={db} userId={session.userId} leaveDeleted={leaveDeleted} />
 }

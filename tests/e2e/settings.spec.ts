@@ -230,8 +230,9 @@ test.describe('what AIs have changed', () => {
 })
 
 test.describe('the export', () => {
+  // The test database is one small program shared with the rest of the page, so thousands of rows take it a while.
   const save = async (page: Page, name: string) => {
-    const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()])
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), button(page, name).click()])
     return { name: file.suggestedFilename(), text: readFileSync(await file.path(), 'utf8') }
   }
 
@@ -302,6 +303,20 @@ test.describe('deleting the account', () => {
     expect((await loadLedger(theirs.db)).accounts).toHaveLength(1)
     await page.reload()
     await expect(button(page, 'Continue with Google')).toBeVisible()
+  })
+
+  test("doesn't say this device is clear when it couldn't be cleared", async ({ page, backend, person }) => {
+    await world({ backend, person })
+    await open(page, '/settings/delete-account')
+    await page.evaluate(() => {
+      caches.keys = () => Promise.reject(new Error('refused'))
+    })
+    await type(page)
+    await press(page)
+    await expect(page.getByText('Your account is deleted')).toBeVisible()
+    await expect(page.getByText("This device couldn't be cleared")).toBeVisible()
+    await expect(page.getByText('has been cleared')).toHaveCount(0)
+    expect(await page.evaluate(() => localStorage.length)).toBe(0)
   })
 
   test('asks for a new sign-in first when the last one is old', async ({ page, backend, person }) => {

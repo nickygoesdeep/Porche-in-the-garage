@@ -75,15 +75,17 @@ export async function signOut(auth: SupabaseClient['auth']): Promise<void> {
 
 /**
  * After the account is deleted: signs out, and leaves nothing of the app on this device, not even what holds nothing about
- * anyone. The copy of the app itself comes back with the next visit.
+ * anyone. The copy of the app itself comes back with the next visit. The answer is whether all of it went.
  */
-export async function forgetEverything(auth: SupabaseClient['auth']): Promise<void> {
-  await signOut(auth)
+export async function forgetEverything(auth: SupabaseClient['auth']): Promise<boolean> {
   try {
+    await signOut(auth)
     localStorage.clear()
     sessionStorage.clear()
     if ('caches' in window) await Promise.all((await caches.keys()).map((name) => caches.delete(name)))
+    return true
   } catch (error) {
     console.warn('could not clear everything on this device', error instanceof Error ? error.name : 'unknown')
+    return false
   }
 }

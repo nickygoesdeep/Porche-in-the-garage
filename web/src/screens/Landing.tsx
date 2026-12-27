@@ -16,8 +16,17 @@ const EXAMPLE: BlockItem[] = [
   { id: 'free', label: 'No job yet', amount: 41_200, kind: 'free' },
 ]
 
+/** The account was just deleted, and this is how far clearing this device has come. */
+export type Deleted = 'clearing' | 'cleared' | 'not_cleared'
+
+const THIS_DEVICE: Record<Deleted, string> = {
+  clearing: '',
+  cleared: ' This device has been cleared too.',
+  not_cleared: " This device couldn't be cleared completely, so delete this site's data in your browser's settings.",
+}
+
 /** The public page. `db` is null on a site that has no database set up. */
-export function Landing({ db, error, isDeleted }: { db: SupabaseClient | null; error: string | null; isDeleted?: boolean }) {
+export function Landing({ db, error, deleted = null }: { db: SupabaseClient | null; error: string | null; deleted?: Deleted | null }) {
   const [failure, setFailure] = useState(error)
   const [leaving, setLeaving] = useState(false)
 
@@ -35,10 +44,13 @@ export function Landing({ db, error, isDeleted }: { db: SupabaseClient | null; e
     <main className="page landing">
       <div>
         <p className="brand">{APP_NAME}</p>
-        {isDeleted && (
+        {deleted && (
           <p role="alert" className="notice words good">
             <Icon name="check" />
-            <span>Your account is deleted, with everything in it. This device has been cleared too.</span>
+            <span>
+              Your account is deleted, with everything in it.
+              {THIS_DEVICE[deleted]}
+            </span>
           </p>
         )}
         <Title>Give every dollar a job</Title>

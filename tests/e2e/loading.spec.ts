@@ -122,6 +122,6 @@ test("one person's copy is never shown to the next", async ({ page, backend, net
 test('a sign-in that Google turns down says so', async ({ page, backend }) => {
   backend.signInAs(null)
   await signIn(page)
-  await expect(page.getByRole('alert')).toContainText('did not finish')
+  await expect(page.getByRole('alert')).toContainText("Google sign-in didn't finish")
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
 })
