@@ -110,12 +110,36 @@ export function summary(l: Ledger): {
 export const availableIn = (l: Ledger, jobId: string | null): Cents =>
   jobId === null ? summary(l).noJobYet : jobAvailable(l, jobId)
 
+export type Move = Pick<Assignment, 'fromJobId' | 'toJobId' | 'amount'>
+
+/** The ledger as it would be with this move made. */
+export const afterMove = (l: Ledger, { fromJobId, toJobId, amount }: Move, date = ''): Ledger => ({
+  ...l,
+  assignments: [...l.assignments, { id: '', fromJobId, toJobId, amount, date, createdAt: '' }],
+})
+
+/** The moves in order, each with what its two ends will hold once the ones before it are made. */
+export function withFigures(l: Ledger, moves: Move[]): (Move & { seen: { from: Cents; to: Cents } })[] {
+  let now = l
+  return moves.map(({ fromJobId, toJobId, amount }) => {
+    const seen = { from: availableIn(now, fromJobId), to: availableIn(now, toJobId) }
+    now = afterMove(now, { fromJobId, toJobId, amount })
+    return { fromJobId, toJobId, amount, seen }
+  })
+}
+
+/** The largest amount `canAssign` allows between these two, or 0. Covering overspending takes none of the free money. */
+export function mostToMove(l: Ledger, fromJobId: string | null, toJobId: string | null): Cents {
+  const there = Math.max(0, availableIn(l, fromJobId))
+  if (fromJobId !== null || toJobId === null) return there
+  return there + Math.max(0, 0 - jobAvailable(l, toJobId))
+}
+
 /** Whether money the user already has covers this move. Covering an overspent job is always free. */
-export function canAssign(l: Ledger, a: Pick<Assignment, 'fromJobId' | 'toJobId' | 'amount'>): boolean {
+export function canAssign(l: Ledger, a: Move): boolean {
   if (!Number.isSafeInteger(a.amount) || a.amount <= 0 || a.fromJobId === a.toJobId) return false
   if (a.fromJobId !== null && jobAvailable(l, a.fromJobId) < a.amount) return false
 
-  const proposed: Assignment = { ...a, id: '', date: '', createdAt: '' }
-  const after = summary({ ...l, assignments: [...l.assignments, proposed] }).noJobYet
+  const after = summary(afterMove(l, a)).noJobYet
   return after >= 0 || after >= summary(l).noJobYet
 }

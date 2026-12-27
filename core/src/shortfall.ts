@@ -121,7 +121,7 @@ function carriedIn(l: Ledger, jobId: string, today: string): Cents {
 }
 
 /** What a debt job is paying off: a card's carried debt, or all that is owed on a loan. */
-function outstanding(job: Job, l: Ledger): Cents {
+export function outstanding(job: Job, l: Ledger): Cents {
   const account = l.accounts.find((a) => a.id === job.accountId)
   if (!account) return 0
   return account.kind === 'card' ? carriedDebt(l, account.id) : Math.max(0, 0 - accountBalance(l, account.id))
@@ -139,7 +139,7 @@ function monthlyShare(needed: Cents, saved: Cents, assigned: Cents, today: strin
 }
 
 /** What was spent from a job, less refunds. Zero when more came in than went out. */
-const spentFrom = (l: Ledger, jobId: string): Cents => Math.max(0, 0 - jobAvailable({ ...l, assignments: [] }, jobId))
+export const spentFrom = (l: Ledger, jobId: string): Cents => Math.max(0, 0 - jobAvailable({ ...l, assignments: [] }, jobId))
 
 /** How much more a job needs now. Never negative. */
 export function shortfall(job: Job, l: Ledger, today: string): Cents {

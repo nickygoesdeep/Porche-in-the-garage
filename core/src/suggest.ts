@@ -1,5 +1,5 @@
 import { firstOfNextMonth, formatDay, monthName } from './dates.js'
-import { jobAvailable, summary } from './ledger.js'
+import { afterMove, jobAvailable, summary } from './ledger.js'
 import { formatCents } from './money.js'
 import { isDueSoon, isNextMonthSoon, isSpread, nextDue, nextMonthShortfall, shortfall } from './shortfall.js'
 import type { Cents, Job, Ledger } from './types.js'
@@ -24,11 +24,6 @@ const byName: Compare = (a, b) => compareText(a.name, b.name) || compareText(a.i
 
 /** Sorts by the given rule, then by name and id so the same jobs always come out the same way. */
 const ordered = (jobs: Job[], compare: Compare = () => 0): Job[] => jobs.toSorted((a, b) => compare(a, b) || byName(a, b))
-
-/** The ledger as it would be with the suggestion accepted. */
-function accept(l: Ledger, { fromJobId, toJobId, amount }: Suggestion, today: string): Ledger {
-  return { ...l, assignments: [...l.assignments, { id: '', fromJobId, toJobId, amount, date: today, createdAt: '' }] }
-}
 
 const aprOf = (job: Job, l: Ledger): number | null => l.accounts.find((a) => a.id === job.accountId)?.apr ?? null
 
@@ -140,7 +135,7 @@ export function suggest(l: Ledger, today: string): Suggestion[] {
   const add = (job: Job, amount: Cents, freeUsed: Cents, reason: string) => {
     const suggestion: Suggestion = { fromJobId: null, toJobId: job.id, amount, freeUsed, reason }
     suggestions.push(suggestion)
-    current = accept(current, suggestion, today)
+    current = afterMove(current, suggestion, today)
   }
 
   const gapOf = (j: Job): Cents => 0 - jobAvailable(l, j.id)
