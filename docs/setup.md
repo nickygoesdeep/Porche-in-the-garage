@@ -27,9 +27,13 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | 3. Sign-up check | Done and proven |
 | 4. Only Google | Done: every way in is off, and there are no users. Google comes in step 11 |
 | 5. Who may join | The owner's address is on the list |
-| 6 to 14 | Not done. Nothing is deployed, and the OAuth server is off |
+| 6. Signing key | Done: the project signs with ES256 |
+| 7. Audit logs | Not done |
+| 8. The two keys | The publishable key is in use. The secret key is not made or not yet in Vercel |
+| 9. The first deployment | The site is up at `https://porche-in-the-garage.vercel.app`, from `main`. `SUPABASE_SERVICE_KEY` is still missing, so deleting an account can't work yet |
+| 10 to 14 | Not done. Google and the OAuth server are off, so nobody can sign in |
 
-What to do next: go on from step 6.
+What to do next: step 7, then the secret key (steps 8 and 9), then step 10.
 
 Change this part when a step is done.
 
