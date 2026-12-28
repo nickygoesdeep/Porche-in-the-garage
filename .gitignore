@@ -1,0 +1,8 @@
+.env*
+!.env.example
+node_modules/
+dist/
+.vercel/
+.superpowers/
+test-results/
+playwright-report/

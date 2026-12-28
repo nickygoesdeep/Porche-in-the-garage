@@ -1,0 +1,11 @@
+import { BackLink } from '../ui/BackLink.js'
+import { Title } from '../ui/Title.js'
+import { ToCheck } from './check/ToCheck.js'
+
+export const Check = () => (
+  <>
+    <BackLink to="/activity">Activity</BackLink>
+    <Title>Things to check</Title>
+    <ToCheck />
+  </>
+)

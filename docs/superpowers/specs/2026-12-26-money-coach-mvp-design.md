@@ -76,7 +76,7 @@ no_job_yet  = spendable - sum(max(0, available)) over all jobs
 
 - **Card balances at setup [Call].** For each card, setup asks how much the user is paying off now and how much over time. The *over time* part is `carried_debt` and is left out of the equation, otherwise a new user with $5,000 of old card debt would start deep in the red. The *paying now* part counts immediately, so cash needed for this month's card bill is never called free.
 - A card purchase counts against its job immediately. Paying the card for it later changes nothing, because the money was already spent.
-- A card payment covers new charges first; anything beyond that reduces `carried_debt` and is spending from that card's `debt` job. The split is fixed when the payment is recorded, and the user can edit it.
+- A card payment covers new charges first; anything beyond that reduces `carried_debt` and is spending from that card's `debt` job. The split is fixed when the payment is recorded, and the user can edit it. `carried_debt` itself is never stored: it is worked out by replaying the card's transactions in date order (within a day: debt moved in, then charges, then credits) and keeping it between zero and what is owed after each one. The same transactions therefore always give the same answer, and undoing a mistake fully undoes it.
 - A card refund works the same way: it reduces new charges and goes back to its job; any part beyond new charges reduces `carried_debt` and does not add money to a job.
 - Moving a balance from one card to another moves `carried_debt` with it, carried debt first. Only the fee is spending.
 - An overspent job (`available < 0`) has already eaten into `no_job_yet`. That is why it is clipped at zero: the free number is never overstated. Covering it from another job gives that money back. Covering it from "no job yet" costs nothing further, because it has already been taken out.
@@ -91,17 +91,21 @@ Worked example, which must be a test: cash $1,000, Dining $100, so $900 free. Sp
 Other cases that must be tests: the setup card balance paid now and paid over time; a refund on a pre-setup purchase; a card-to-card balance transfer; importing history from before the start date; covering overspending when free money is zero.
 
 ### When a job is short [Call]
-- **Bill:** `short = max(0, amount - available)` for the next unpaid due date. A bill counts as paid once payments from its job in this cycle reach 90% of the amount, or the user marks it paid. The due date then moves to the next cycle, so rent paid on December 29 stops asking for January 1.
+- **Bill:** `short = max(0, amount - already paid toward it - available)` for the first unpaid due date. A due date counts as paid once it has received 90% of the amount, or the user marks it paid. An unpaid bill stays due and is shown as overdue. When a bill's due date or repeat is edited, the next due date left on screen is unpaid, and payments that went to earlier dates are used up: only later ones count from then on. Editing just the amount leaves the schedule and what is already paid as they are.
+  - Which due date a payment belongs to is worked out fresh each time: the nearest one, or an earlier one that is still unpaid, never a later one. So a late payment, a late bank entry or a deleted payment sorts itself out. A payment that was returned cancels out.
+  - If a past date is at least 75% paid and the next payment is clearly for the following one, the past date is closed. A single low electric bill doesn't make later months look overdue, and half-paid rent stays visible.
+  - Paying more than half a cycle early needs "mark paid".
 - **Spending with a monthly target:** `short = max(0, target - (carried in from last month + assigned this month))`. A job that was filled and spent is not refilled in the same month.
-- **Goal, debt or yearly bill with a date:** what's left, divided evenly over the months remaining, less what was assigned this month.
+- **Goal, debt or yearly bill with a date:** what's left, divided evenly over the months remaining, less what was assigned this month. Money already spent from a goal with a date counts toward it, so buying the flights doesn't raise the ask. A goal without a date, like an emergency fund, asks to be refilled.
 
 ### Suggestions (fixed rules)
 When there is money with no job, suggest in this order, stopping when it runs out:
 1. overspent jobs (this uses up none of the free money);
 2. bills due in the next 14 days that are short;
 3. spending jobs that are short this month;
-4. later bills, goals and debts with a date, earliest first;
-5. debts without a date, highest interest rate first if entered; then goals without a date.
+4. when next month starts within 14 days: bills due in its first two weeks, then next month's spending targets;
+5. later bills, goals and debts with a date, earliest first;
+6. debts without a date, highest interest rate first if entered; then goals without a date.
 
 If `no_job_yet` is negative, the app instead suggests which jobs to take money back from, starting with goals.
 
@@ -109,7 +113,7 @@ Every suggestion states its reason ("Rent is due Jan 1 and is $200 short"). The 
 
 ## 4. The weekly check-in
 
-The user picks a day at setup (default Sunday). It opens on that day and stays open until done. Doing it early is allowed; a missed week is skipped, not stacked up.
+The user picks a day at setup (default Sunday). It opens on that day and stays open until done. Doing it early is allowed; a missed week is skipped, not stacked up. A new user's first check-in is at least four days after setup.
 
 1. **Catch up.** Import or add what's new; confirm each spendable balance matches the bank.
 2. **Confirm purchases.** Swipe through transactions without a confirmed job; the likely job is preselected.
@@ -131,7 +135,13 @@ Steps with nothing to do are skipped. Progress is saved, so a user can leave and
 | Limit | "Dining under $80" | Spending from that job |
 | Own words | "Call about the insurance" | The user says yes or no |
 
-**Dates [Call].** A promise runs from the day it's made for seven days, or until the day before the next check-in if that comes sooner. Someone back after three weeks away is judged on that one week only.
+**Dates [Call].** A promise runs from the day it's made for seven days, or until the day before the next check-in if that comes sooner. Someone back after three weeks away is judged on that one week only, except for a save promise: it counts what was set aside for the job up to the review, however late that is. For debt payments the review day itself also counts, up to seven days after the promise, because payments often post late.
+
+A promise less than four days old isn't judged yet. If someone finishes a check-in late and the next one opens a day or two after, the promise carries over: that check-in skips both promise steps, and the promise gets its full seven days.
+
+A pay-debt promise is also kept if the user paid the full amount the app told them to pay, even if new purchases used part of it, or if the debt is now fully paid off. Moving debt between cards and loans never counts as paying it off.
+
+**The user has the last word [Call].** The app can't see a payment still in transit, or tell whether a purchase came before or after the promise that day. When it works out "missed", the user can answer "I did keep it". The result is then `kept`, marked as the user's answer, and the app's number is still shown.
 
 If a card has unpaid new charges, a pay-debt promise says so up front: "$150 off the old balance means paying $350, because $200 is this month's purchases."
 
@@ -165,13 +175,13 @@ PHONE: Home                         Tabs
 - **Setup**: add accounts, say how much of each card balance is being paid now or over time, pick from starter jobs, give every dollar a job.
 - **Public pages**: a short landing page, privacy policy, terms.
 
-Look: calm and confident, readable at a glance, one-thumb on a phone. Not SlipTrack's dark sports look, not a casino, not a spreadsheet. Light and dark. Status never by colour alone; 44pt touch targets; reduced motion respected. Visual detail is left to the builder, but Nicky sees Home, Jobs and the check-in before the rest is styled.
+Look: calm and confident, readable at a glance, one-thumb on a phone. Not SlipTrack's dark sports look, not a casino, not a spreadsheet. Light and dark. Status never by colour alone; 44pt touch targets; reduced motion respected. Nicky chose the *Blocks* look on 2026-12-26: see `docs/design/look.md`.
 
 ## 6. Getting data in
 
 - **By hand**: add, edit, split, transfer, refund.
-- **CSV**: pick the account, map columns (remembered per account), preview, import, undo the whole import. Supports a single signed amount or separate debit and credit columns.
-- **Duplicates**: matched by account, date, amount and tidied description, with a counter so two identical coffees on one day both survive. Re-importing the same file adds nothing.
+- **CSV**: pick the account, map columns (remembered per account), preview, import, undo the whole import. Supports a single signed amount, separate debit and credit columns, or an unsigned amount with a debit/credit type column. A row that can't be read is reported with its line number, never guessed or dropped.
+- **Duplicates**: matched by account, date, amount and the bank's own description (ignoring case and spacing, so later merchant clean-up changes can't double old rows), with a counter so two identical coffees on one day both survive. Re-importing the same file adds nothing.
 - **Transfers**: opposite amounts in two of the user's accounts within four days are suggested as a transfer, never merged silently.
 - **Merchant rules**: correcting a job offers "always do this for this merchant".
 - **Repeating bills**: three or more charges from one merchant at a steady interval and similar amount are suggested as a bill.
@@ -273,9 +283,7 @@ The MVP is done when all of these are shown working on the live site:
 
 ## 13. Needs Nicky
 
-- **Database location (proposed).** Nicky asked to avoid paying for another project by using an existing one. Proposal: a separate project in a new *Free* Supabase organization, which costs $0. Nicky creates the organization.
-  - Why not share a SlipTrack project: both apps would share one user list and one sign-in system. An AI connected to this app would hold a token SlipTrack's own access rules accept; SlipTrack's server key could read everyone's finances; and deleting a SlipTrack account deletes the shared login.
-  - Free limits: 500 MB database, 50,000 monthly users, no automatic backups, paused after a week without activity. Before opening to the public, move to a paid plan or add our own backups.
+- **Database location [Nicky, 2026-12-26].** A separate project in Nicky's existing paid Supabase organization, at $10 a month. It has its own users and keys, so SlipTrack stays separate, and it doesn't pause when idle.
 - A Google sign-in client, created in Nicky's own Google account (steps will be provided).
 - The app's public name. "Garage" is the working name, kept in one setting. **[Call]**
 
