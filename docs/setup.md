@@ -18,21 +18,18 @@ what it describes.
 
 Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it in and press **Run**.
 
-## Where the live project stands (27 December 2026)
+## Where the live project stands (28 December 2026)
 
 | Step | |
 | --- | --- |
 | 1. Sign-up closed while you set up | Past: step 3 is proven |
 | 2. Database changes | `0001` to `0011` done |
 | 3. Sign-up check | Done and proven |
-| 4. Only Google | **Next. Email is still on**, and the list of users has not been emptied since. Google is off |
+| 4. Only Google | Done: every way in is off, and there are no users. Google comes in step 11 |
 | 5. Who may join | The owner's address is on the list |
 | 6 to 14 | Not done. Nothing is deployed, and the OAuth server is off |
 
-What to do next, in this order:
-
-1. **Turn Email off, then empty the list of users** (step 4). This comes first: until then, someone could sign up in the owner's own name.
-2. Go on from step 6.
+What to do next: go on from step 6.
 
 Change this part when a step is done.
 
