@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { expect } from 'vitest'
 import { addDays } from '../../core/src/dates.js'
 import type { AccountKind, Cents } from '../../core/src/types.js'
@@ -10,6 +10,9 @@ export const daysAgo = (days: number): string => addDays(TODAY, -days)
 
 export const START = '2026-01-01'
 export const DAY = '2026-01-05'
+
+/** A key as the server makes them for an AI. `suggest` refuses a plain UUID that happens to hold a long number. */
+export const aiKey = (): string => `ai-${randomBytes(32).toString('hex')}`
 
 /** Inserts one row and returns it. */
 export async function insert(sql: Sql, table: string, row: Row): Promise<Row> {

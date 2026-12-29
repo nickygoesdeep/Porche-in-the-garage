@@ -4,7 +4,7 @@ import { EXPORTED, exportRows, MARKED } from '../../data/exportRows.js'
 import { WHAT_AN_AI_SEES } from '../../web/src/lib/accessWords.js'
 import { sendSuggestion } from '../../data/aiSuggestions.js'
 import { addTxns, finishCheckin } from '../../data/writes.js'
-import { addTxn, assign, DAY, daysAgo, insert, seed, TODAY, type World } from './fixtures.js'
+import { addTxn, aiKey, assign, DAY, daysAgo, insert, seed, TODAY, type World } from './fixtures.js'
 import { createDb, setRowCap, type Caller, type Row, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -14,7 +14,7 @@ const restore = setRowCap(1000)
 afterAll(restore)
 
 const suggestRent = (ai: Caller, w: World) =>
-  sendSuggestion(db.client(ai), { kind: 'plan', group: null, reason: null, changes: [{ type: 'move', to_job_id: w.rent, amount: 5 }] }, randomUUID())
+  sendSuggestion(db.client(ai), { kind: 'plan', group: null, reason: null, changes: [{ type: 'move', to_job_id: w.rent, amount: 5 }] }, aiKey())
 
 async function fill(w: World) {
   await db.as(w.me, async (sql) => {

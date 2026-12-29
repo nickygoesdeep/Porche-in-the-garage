@@ -9,7 +9,7 @@ import { addJob } from '../../data/jobs.js'
 import { addPromise } from '../../data/promises.js'
 import { settleWrite } from '../../data/settle.js'
 import { addTxns, assignMoney, WriteError, type WriteErrorCode } from '../../data/writes.js'
-import { DAY, seed, TODAY, type World } from './fixtures.js'
+import { aiKey, DAY, seed, TODAY, type World } from './fixtures.js'
 import { createDb, ROW_CAP, type Caller, type Row, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -32,7 +32,7 @@ const fails = (call: Promise<unknown>, code: WriteErrorCode, why?: string) =>
   expect(call, why).rejects.toSatisfy((e) => e instanceof WriteError && e.code === code)
 const move = (amount = 500, over: Row = {}) => ({ type: 'move', from_job_id: null, to_job_id: w.rent, amount, ...over })
 const plan = (over: Partial<NewSuggestion> = {}): NewSuggestion => ({ kind: 'plan', group: null, reason: null, changes: [move()], ...over })
-const send = (over: Partial<NewSuggestion> = {}, key: string = randomUUID(), as = ai) => sendSuggestion(as, plan(over), key)
+const send = (over: Partial<NewSuggestion> = {}, key: string = aiKey(), as = ai) => sendSuggestion(as, plan(over), key)
 const find = async (id: string) => (await loadSuggestions(me, [id]))[0]!
 /** The changes as they are kept. */
 const kept = async (over: Partial<NewSuggestion>) => (await find((await send(over)).id)).content as Row[]
@@ -71,12 +71,12 @@ describe('sending one', () => {
       ['reader', reader], ['disconnected', gone], ['the person', w.me],
       ["another person's", { ...w.me, client_id: (await db.connect(other.me, 'edit')).client_id! }], ['no client id', { ...w.me, client_id: null }],
     ]
-    for (const [name, who] of callers) await fails(send({}, randomUUID(), db.client(who)), 'not_allowed', name)
+    for (const [name, who] of callers) await fails(send({}, aiKey(), db.client(who)), 'not_allowed', name)
     expect(await loadWaiting(me)).toEqual([])
   })
 
   it('the same key gives the first one back, in whatever state it is by then', async () => {
-    const [waiting, declined, withdrawn] = [randomUUID(), randomUUID(), randomUUID()]
+    const [waiting, declined, withdrawn] = [aiKey(), aiKey(), aiKey()]
     const ids = [await send({}, waiting), await send({}, declined), await send({}, withdrawn)].map((s) => s.id)
     await declineSuggestion(me, ids[1]!)
     await withdrawSuggestion(ai, ids[2]!)
@@ -85,7 +85,7 @@ describe('sending one', () => {
       expect(await suggestionByKey(ai, key)).toMatchObject({ id: ids[i], state })
       for (const over of [{ changes: [move(501)] }, { reason: 'Another' }, { group: 'Another' }]) await fails(send(over, key), 'key_reused')
     }
-    expect(await suggestionByKey(ai, randomUUID())).toBeNull()
+    expect(await suggestionByKey(ai, aiKey())).toBeNull()
     // Another AI is not told what became of it.
     await fails(send({}, waiting, db.client(await db.connect(w.me, 'edit'))), 'key_reused')
   })
@@ -109,14 +109,14 @@ describe('sending one', () => {
     await fails(send({ changes: [job, { ...job, name: 'Rent' }] }), 'invalid')
     for (const kind of ['draft', 'account', null]) await fails(send({ kind: kind as never }), 'invalid')
     expect((await send({ changes: Array(100).fill(move()) })).isNew).toBe(true)
-    const key = randomUUID()
+    const key = aiKey()
     const first = await send({ changes: [job, move()] }, key)
     // Counted for the person, not for each AI.
     const other = await db.connect(w.me, 'edit')
     await db.as(other, (sql) =>
       sql(`select suggest('plan', null, null, $1, 'many ' || n) from generate_series(1, 198) n`, [JSON.stringify([move()])]))
     await fails(send(), 'too_many')
-    await fails(send({}, randomUUID(), db.client(other)), 'too_many')
+    await fails(send({}, aiKey(), db.client(other)), 'too_many')
     // One that is there already is still found.
     expect(await send({ changes: [job, move()] }, key)).toEqual({ id: first.id, state: 'waiting', isNew: false })
     await declineSuggestion(me, first.id)
@@ -126,6 +126,48 @@ describe('sending one', () => {
 })
 
 describe('what is kept', () => {
+  it('refuses more than 5 MB waiting for one person, whichever AIs sent it', async () => {
+    const change = purchase({ name: '😀'.repeat(100), description: '😀'.repeat(200), text: '😀'.repeat(500) })
+    const large = { kind: 'purchases', changes: Array(100).fill(change) } as const
+    const key = aiKey()
+    const first = await send(large, key)
+    const [{ size }] = (await db.owner('select octet_length(content::text) as size from ai_suggestions where id = $1', [first.id])) as [Row]
+    const fits = Math.floor(5_000_000 / size)
+    expect(fits).toBeGreaterThan(5)
+    expect(fits).toBeLessThan(100)
+    const other = db.client(await db.connect(w.me, 'edit'))
+    for (let n = 1; n < fits; n++) await send(large, aiKey(), n % 2 ? other : ai)
+    await fails(send(large), 'too_many')
+    await fails(send(large, aiKey(), other), 'too_many')
+    // A small one still fits, and one that is there already is still found.
+    expect((await send()).isNew).toBe(true)
+    expect(await send(large, key)).toEqual({ ...first, isNew: false })
+    // Neither what was turned down nor what another person has counts.
+    await declineSuggestion(me, first.id)
+    expect((await send(large)).isNew).toBe(true)
+    await fails(send(large), 'too_many')
+    const them = await seed(db)
+    expect((await send(large, aiKey(), db.client(await db.connect(them.me, 'edit')))).isNew).toBe(true)
+  }, 60_000)
+
+  it('refuses a key that holds a long number, unless it is one that our server made', async () => {
+    for (const key of ['4111111111111111', 'card 4111 1111 1111 1111', '4111\u200B1111', `ai-${'1'.repeat(63)}`, `ai-${'1'.repeat(64)}#1`, `x ai-${'1'.repeat(64)}`]) {
+      await fails(send({}, key), 'invalid', key)
+    }
+    for (const key of [`ai-${'1'.repeat(64)}`, 'tires 2026-12-29', 'order-12345678']) expect((await send({}, key)).isNew, key).toBe(true)
+  })
+
+  it('refuses a name, or the words of a promise, with nothing left once tidied', async () => {
+    for (const empty of ['', '  ', '\u200B', '\uE000\u00A0']) {
+      const what = JSON.stringify(empty)
+      await fails(send({ kind: 'promise', changes: [{ type: 'promise', kind: 'own_words', text: empty }] }), 'invalid', what)
+      await fails(send({ changes: [{ type: 'add_job', kind: 'goal', name: empty }] }), 'invalid', what)
+      await fails(send({ changes: [{ type: 'change_job', job_id: w.rent, name: empty, fields: ['name'] }] }), 'invalid', what)
+    }
+    expect((await send({ kind: 'promise', changes: [{ type: 'promise', kind: 'own_words', text: 'Cook at home' }] })).isNew).toBe(true)
+    expect((await send({ kind: 'promise', changes: [{ type: 'promise', kind: 'save', job_id: w.rent, amount: 5, text: '' }] })).isNew).toBe(true)
+  })
+
   it('keeps only fields it knows, and refuses the wrong type', async () => {
     const [stored] = await kept({ kind: 'purchases', changes: [purchase({ note: 'Extra', user_id: w.me.sub, in_start: false, job_id: w.dining })] })
     expect(Object.keys(stored!).toSorted()).toEqual([
@@ -176,7 +218,7 @@ describe('what is kept', () => {
   it('says nothing of what was sent when it refuses', async () => {
     const secret = '4111111111111111'
     for (const change of [purchase({ account_id: secret }), purchase({ amount: `${secret}x` }), purchase({ date: secret })]) {
-      const { error } = await ai.rpc('suggest', { p_kind: 'purchases', p_group: null, p_reason: null, p_changes: [change], p_key: randomUUID() })
+      const { error } = await ai.rpc('suggest', { p_kind: 'purchases', p_group: null, p_reason: null, p_changes: [change], p_key: aiKey() })
       expect(error).toMatchObject({ code: 'P0001', message: 'invalid' })
       expect(JSON.stringify(error)).not.toContain(secret)
     }
@@ -211,10 +253,18 @@ describe('what is kept', () => {
     ...['\uE000', '\u200B', '\u00A0', '\u2013'].map((between) => [CARD.join(between), '…1111']),
     ['4111\n1111\t1111\u202E1111', '…1111'],
     ['4111-2026-12-29-1111', '…1111'],
+    ['4111*1111*1111*1111', '…1111'],
+    ['4111·1111·1111·1111', '…1111'],
+    ['４１１１ １１１１ １１１１ １１１１', '…1111'],
+    ['4111\u28001111\u20431111\u20431111', '…1111'],
+    // A digit beside it, so it is no date.
+    ['41111111112/29/2026', '…1112/29/2026'],
+    ['12/29/2026111111111', '12/29/…1111'],
     ['Acct 000123456789 paid $45.10', 'Acct …6789 paid $45.10'],
     ['4111111111111234 and 4111111111115678', '…1234 and …5678'],
     ...[
       'Paid 2026-12-29 14 of 20', '12-29-2026 14 of 20', 'Transfer 2026-12-29 12345.67', '$1,234,567.89 on 2026-12-29', '$1234567.89', 'Order 12345678',
+      '12/29/2026 14:00', '12/29/2026 12/30/2026', '12/29/26 12345',
     ].map((same) => [same, same]),
   ])('cuts long numbers to their last four, and leaves dates and amounts alone: %j', async (sent, expected) => {
     const digits = '41111111-1111-4111-8111-111111111111'
@@ -236,7 +286,7 @@ describe('what is kept', () => {
 
 describe('groups', () => {
   const groupOf = async (over: Partial<NewSuggestion>, as = ai) => {
-    const { id } = await send(over, randomUUID(), as)
+    const { id } = await send(over, aiKey(), as)
     return { id, group: (await find(id)).groupId }
   }
 
@@ -260,14 +310,32 @@ describe('groups', () => {
   })
 })
 
+describe('when an AI is cut down while it waits for its turn', () => {
+  it('it can neither send nor take back', async () => {
+    const { id } = await send()
+    const [lock] = await db.owner("select pg_get_functiondef('private.lock_ledger()'::regprocedure) as text")
+    // Stands in for what the person did in the call that had its turn first.
+    await db.owner(`create or replace function private.lock_ledger() returns void language plpgsql security definer as $$
+      begin update public.agent_grants set access = 'read' where client_id = '${caller.client_id}'; end $$`)
+    try {
+      await fails(send(), 'not_allowed')
+      await fails(withdrawSuggestion(ai, id), 'not_allowed')
+    } finally {
+      await db.owner(lock!.text)
+    }
+    expect((await loadWaiting(me)).map((s) => s.id)).toEqual([id])
+    await withdrawSuggestion(ai, id)
+  })
+})
+
 describe('who sees and decides', () => {
   it('an AI sees only its own, and the person sees all of theirs', async () => {
     const other = db.client(await db.connect(w.me, 'edit'))
-    const key = randomUUID()
+    const key = aiKey()
     // More than a page.
     const mine: string[] = []
-    for (let i = 0; i < ROW_CAP + 2; i++) mine.push((await send({}, i === 0 ? key : randomUUID())).id)
-    const theirs = (await send({}, randomUUID(), other)).id
+    for (let i = 0; i < ROW_CAP + 2; i++) mine.push((await send({}, i === 0 ? key : aiKey())).id)
+    const theirs = (await send({}, aiKey(), other)).id
     const ids = async (as: SupabaseClient) => (await loadWaiting(as)).map((s) => s.id)
     expect(await ids(ai)).toEqual(mine)
     expect(await ids(other)).toEqual([theirs])

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { addAccount, addJob, addTransfer, addTxn, assign, DAY, DENIED, daysAgo, insert, refused, seed, TODAY, type World } from './fixtures.js'
+import { addAccount, addJob, addTransfer, addTxn, aiKey, assign, DAY, DENIED, daysAgo, insert, refused, seed, TODAY, type World } from './fixtures.js'
 import { createDb, type Caller, type Row, type Sql, type TestDb } from './harness.js'
 
 const TABLES = [
@@ -33,7 +33,7 @@ let editor: Caller
 let revoked: Caller
 
 const suggestMove = (w: World) =>
-  `suggest('plan', null, null, '[{"type": "move", "to_job_id": "${w.rent}", "amount": 5}]', 'k-${randomUUID()}')`
+  `suggest('plan', null, null, '[{"type": "move", "to_job_id": "${w.rent}", "amount": 5}]', '${aiKey()}')`
 
 /** At least one row in every table. */
 async function fill(w: World) {

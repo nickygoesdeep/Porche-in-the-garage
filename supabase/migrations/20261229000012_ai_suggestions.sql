@@ -49,23 +49,23 @@ $$;
 ------------------------------------------------------------------------------------------------------
 
 -- Cuts every number of nine digits or more, such as a card's, to its last four, however it is spaced. Whole dates and
--- amounts stay as they are. Numbers split by commas are not caught, because lists would be cut too.
+-- amounts stay as they are. Numbers split by commas or slashes are not caught, because lists and dates would be cut too.
 create function private.hide_numbers(p text) returns text
 language sql immutable set search_path = '' as $$
   with plain as (
     select
-      regexp_replace(regexp_replace(regexp_replace(p,
+      regexp_replace(regexp_replace(regexp_replace(translate(p, '０１２３４５６７８９', '0123456789'),
         -- Every kind of space, then every kind of dash.
-        '[\s\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]', ' ', 'g'),
-        '[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]', '-', 'g'),
+        '[\s\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u2800\u3000]', ' ', 'g'),
+        '[\u2010-\u2015\u2043\u2212\uFE58\uFE63\uFF0D]', '-', 'g'),
         -- What can't be seen: control, zero-width, direction and private-use characters.
         '[\u0001-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uE000-\uF8FF\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\U000E0000-\U000E0FFF\U000F0000-\U0010FFFF]',
         '', 'g') as words,
-      '(?<![\d.-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4}|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$?\d{1,9}\.\d{2}|\$\d{1,9})(?![\d-]|\.\d)' as date_or_amount
+      '(?<![\d.-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4}|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$?\d{1,9}\.\d{2}|\$\d{1,9})(?![\d-]|\.\d)|(?<![\d./-])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/-]|\.\d)' as date_or_amount
   )
   -- Each piece between two of those, and the one that follows it.
   select string_agg(
-    regexp_replace(x.piece, '\d(?:[ ./_-]{0,3}\d){4,}[ ./_-]{0,3}(\d)[ ./_-]{0,3}(\d)[ ./_-]{0,3}(\d)[ ./_-]{0,3}(\d)', '…\1\2\3\4', 'g')
+    regexp_replace(x.piece, '\d(?:[ .*·_-]{0,3}\d){4,}[ .*·_-]{0,3}(\d)[ .*·_-]{0,3}(\d)[ .*·_-]{0,3}(\d)[ .*·_-]{0,3}(\d)', '…\1\2\3\4', 'g')
       || coalesce(x.whole[1], ''), '' order by x.n)
   from plain, rows from (
     regexp_split_to_table(plain.words, plain.date_or_amount), regexp_matches(plain.words, plain.date_or_amount, 'g')
@@ -82,6 +82,8 @@ declare
   c record;
   parts jsonb;
   named jsonb;
+  label text;
+  words text;
   tidied jsonb := '[]';
 begin
   if jsonb_typeof(p) is distinct from 'array' then raise exception 'invalid'; end if;
@@ -100,14 +102,18 @@ begin
         else c.kind is null end) is not true
       or (c.repeat is null
         or c.type in ('add_job', 'change_job') and c.repeat in ('weekly', 'biweekly', 'monthly', 'quarterly', 'yearly')) is not true
-      -- The words of any other promise are worked out when it is approved.
-      or (c.kind = 'own_words' and c.text is null)
       or length(c.name) > 100 or length(c.description) > 200 or length(c.text) > 500
       -- As the tables have it. A card number would also fit in a bigint.
       or abs(c.amount) > most or abs(c.target) > most
       or c.date not between '1900-01-01' and '2200-01-01' or c.due_date not between '1900-01-01' and '2200-01-01' then
       raise exception 'invalid';
     end if;
+
+    -- Empty is judged by what is left: a name of hidden characters alone is no name.
+    label := private.hide_numbers(c.name);
+    words := private.hide_numbers(c.text);
+    -- The words of any other promise are worked out when it is approved.
+    if btrim(label) = '' or (c.kind = 'own_words' and btrim(coalesce(words, '')) = '') then raise exception 'invalid'; end if;
 
     named := null;
     if c.fields is not null or c.type = 'change_job' then
@@ -127,7 +133,7 @@ begin
     end if;
 
     tidied := tidied || jsonb_build_array(to_jsonb(c) - 'ordinality' || jsonb_build_object(
-      'name', private.hide_numbers(c.name), 'description', private.hide_numbers(c.description), 'text', private.hide_numbers(c.text),
+      'name', label, 'description', private.hide_numbers(c.description), 'text', words,
       'fields', named, 'splits', parts));
   end loop;
   return tidied;
@@ -160,6 +166,7 @@ declare
   hash text;
   earlier public.ai_suggestions;
   joined uuid;
+  waiting record;
   made public.ai_suggestions;
 begin
   if not private.can_suggest() then raise exception 'not_allowed'; end if;
@@ -170,6 +177,8 @@ begin
   if not found then raise exception 'not_allowed'; end if;
 
   perform private.check_key(p_key);
+  -- A key is kept as it is, so it can't hold a long number either. Those our server makes can, by chance.
+  if p_key !~ '^ai-[0-9a-f]{64}$' and p_key <> private.hide_numbers(p_key) then raise exception 'invalid'; end if;
   -- A hundred changes, each as long as it may be, are well under a million bytes.
   if fitting is null or length(p_group) > 100 or length(p_reason) > 200 or pg_column_size(p_changes) > 1000000 then
     raise exception 'invalid';
@@ -200,9 +209,10 @@ begin
     ) then
     raise exception 'key_reused';
   end if;
-  if (select count(*) from public.ai_suggestions s where s.user_id = auth.uid() and s.state = 'waiting') >= 200 then
-    raise exception 'too_many';
-  end if;
+  -- The app loads all that is waiting at once, so there is a limit to its size too: 5 MB, this one included.
+  select count(*) as suggestions, coalesce(sum(octet_length(s.content::text)), 0) as bytes into waiting
+  from public.ai_suggestions s where s.user_id = auth.uid() and s.state = 'waiting';
+  if waiting.suggestions >= 200 or waiting.bytes + octet_length(changes::text) > 5000000 then raise exception 'too_many'; end if;
 
   -- Without a title this finds none.
   select s.group_id into joined from public.ai_suggestions s
@@ -220,6 +230,8 @@ language plpgsql volatile security definer set search_path = '' as $$
 begin
   if not private.can_suggest() then raise exception 'not_allowed'; end if;
   perform private.lock_ledger();
+  -- Asked again, as above.
+  if not private.can_suggest() then raise exception 'not_allowed'; end if;
   update public.ai_suggestions s set state = 'withdrawn', content = null, decided_at = now()
   where s.user_id = auth.uid() and s.id = p_id and s.client_id = auth.jwt() ->> 'client_id' and s.state = 'waiting';
   if found then return; end if;
