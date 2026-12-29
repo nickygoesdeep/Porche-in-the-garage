@@ -11,7 +11,7 @@ const TABLES = [
 const FIXED_FORMATS =
   'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
-  'accept_bill', 'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'decline_suggestion', 'delete_transaction', 'finish_checkin',
+  'accept_bill', 'add_transactions', 'approve_suggestion', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'decline_suggestion', 'delete_transaction', 'finish_checkin',
   'give_jobs', 'import_transactions', 'keep_checkin_place', 'ledger_mark', 'link_transfer', 'my_access', 'propose_jobs', 'remove_transfer', 'save_splits', 'settle_write', 'suggest',
   'undo_agent_action', 'undo_import', 'update_job', 'update_transaction', 'update_transfer', 'withdraw_suggestion',
 ]
@@ -299,7 +299,9 @@ describe('a connected AI', () => {
     await refused(add({ fingerprint: 'x' }), 'not_allowed')
     await refused(add({ external_id: 'x' }), 'not_allowed')
     await refused(add({ import_batch_id: batch!.id }), 'not_allowed')
-    await refused(db.as(mine.me, (sql) => addTxn(sql, mine.checking, -1, { source: 'ai' })), 'not_allowed')
+    // A person can: approving what an AI suggested adds it with their rights.
+    expect((await db.as(mine.me, (sql) => addTxn(sql, mine.checking, -1, { source: 'ai' }))).source).toBe('ai')
+    expect((await db.as(mine.me, (sql) => addTxn(sql, mine.checking, -1))).source).toBe('manual')
   })
 
   it('cannot say how a promise turned out, or what it should have paid', async () => {
@@ -351,13 +353,13 @@ describe('functions', () => {
     )
   })
 
-  it('run with the owner’s rights only for the grant lookup and the log', async () => {
+  it('run with the owner’s rights only for the grant lookup, the log and marking a suggestion approved', async () => {
     const helpers = await db.owner(
       `select proname, prosecdef, array_to_string(proconfig, ',') as config,
          has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as signed_in
        from pg_proc where pronamespace = 'private'::regnamespace order by 1`,
     )
-    expect(helpers.filter((f) => f.prosecdef).map((f) => f.proname)).toEqual(['ai_access', 'log_ai_write'])
+    expect(helpers.filter((f) => f.prosecdef).map((f) => f.proname)).toEqual(['ai_access', 'log_ai_write', 'mark_approved'])
     expect(helpers.filter((f) => f.anon || f.config !== (f.proname === 'log_ai_write' ? FIXED_FORMATS : 'search_path=""'))).toEqual([])
     // Row policies call the lookup as the caller, so that one must stay callable. The rest need not.
     expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(
@@ -371,6 +373,7 @@ describe('functions', () => {
   const calls = (w: World, txn: string, transfer: string, batch: string, call: string, suggestion: string): Record<string, string> => ({
     accept_bill: `accept_bill('Gym', 5, null, 'monthly', 'monthly gym', 5, null, 'k-${randomUUID()}')`,
     add_transactions: `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'k-${randomUUID()}')`,
+    approve_suggestion: `approve_suggestion('${suggestion}', 'x', 'x', '{}')`,
     archive_job: `archive_job('${w.dining}', 0)`,
     assign_money: `assign_money(null, '${w.rent}', 1, '${DAY}', 'k-${randomUUID()}')`,
     correct_balance: `correct_balance('${w.checking}', 200000, '${DAY}', 'k-${randomUUID()}')`,

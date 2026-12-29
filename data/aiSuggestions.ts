@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Writes } from '../core/src/aiSuggestions.js'
 import { readAll, requireAccess, type Row } from './loadLedger.js'
 import { call } from './writes.js'
 
@@ -67,6 +68,17 @@ export async function withdrawSuggestion(db: SupabaseClient, id: string): Promis
 /** For the person. */
 export async function declineSuggestion(db: SupabaseClient, id: string): Promise<void> {
   await call(db, 'decline_suggestion', { p_id: id })
+}
+
+/**
+ * For the person: saves all of it or nothing. `mark` is `loadMark` from before the ledger that `writes` were worked out
+ * from was loaded, and `fingerprint` is that of the suggestion then. If either has changed, it is refused with
+ * `figures_changed` or `changed_since`. When no answer comes back it may have been saved: its state says which.
+ */
+export async function approveSuggestion(
+  db: SupabaseClient, a: { id: string; fingerprint: string; mark: string; writes: Writes },
+): Promise<void> {
+  await call(db, 'approve_suggestion', { p_id: a.id, p_fingerprint: a.fingerprint, p_mark: a.mark, p_writes: a.writes })
 }
 
 /** In no order. */
