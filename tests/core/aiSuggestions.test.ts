@@ -112,6 +112,45 @@ describe('reading what is stored', () => {
     expect(readChanges(content)).toBeNull()
   })
 
+  it("tidies an AI's words, and keeps the gaps a shop is told by", () => {
+    const [bought, added, changed, promised] = [
+      stored('add_transaction', { ...PURCHASE, description: ' OAK\u200B SHOP\u202E  AUSTIN TX\n' }),
+      stored('add_job', { name: `Ti\u200Bres\n\u202E  now${'\u0301'.repeat(9)}`, kind: 'goal' }),
+      stored('change_job', { job_id: 'j', fields: ['name'], name: 'Gym\u0000\tclub ' }),
+      stored('promise', { kind: 'own_words', text: 'Cook\r\n  at\u2028home' }),
+    ].map((row) => readChanges([row])?.[0])
+    expect(bought).toMatchObject({ description: 'OAK SHOP   AUSTIN TX' })
+    expect(added).toMatchObject({ name: 'Tires now\u0301\u0301'.normalize('NFC') })
+    expect(changed).toMatchObject({ patch: { name: 'Gym club' } })
+    expect(promised).toMatchObject({ text: 'Cook at home' })
+    expect(run(books({ accounts: [account('a', 'checking', usd(1000))] }), [bought!]).writes.transactions).toMatchObject([{ description: 'OAK SHOP AUSTIN TX', merchant: 'Oak Shop' }])
+  })
+
+  it.each([
+    ['a description', stored('add_transaction', { ...PURCHASE, description: '\u200B\u202E\n' })],
+    ['the name of a new job', stored('add_job', { name: '\u200B', kind: 'goal' })],
+    ['a new name', stored('change_job', { job_id: 'j', fields: ['name'], name: ' \u2060\u0007' })],
+    ['a promise', stored('promise', { kind: 'own_words', text: '\uFEFF' })],
+    ['a name that the database lets through', stored('add_job', { name: '\u{1D173}', kind: 'goal' })],
+  ])('gives null when nothing is left of %s', (_, row) => {
+    expect(readChanges([row])).toBeNull()
+  })
+
+  it('measures a text as it is shown, which can be longer than what was sent', () => {
+    // One character that is two once it is tidied.
+    const sent = (most: number, twice: number) => '\u0958'.repeat(twice) + 'a'.repeat(most - 2 * twice)
+    const rows: [number, (text: string) => object][] = [
+      [100, (name) => stored('add_job', { name, kind: 'goal' })],
+      [100, (name) => stored('change_job', { job_id: 'j', fields: ['name'], name })],
+      [1_000, (description) => stored('add_transaction', { ...PURCHASE, description })],
+      [500, (text) => stored('promise', { kind: 'own_words', text })],
+    ]
+    for (const [most, row] of rows) {
+      expect(readChanges([row(sent(most, 10))]), String(most)).not.toBeNull()
+      expect(readChanges([row(`${sent(most, 10)}a`)]), String(most)).toBeNull()
+    }
+  })
+
   it('never throws, whatever it is given', () => {
     const types = fc.constantFrom('add_transaction', 'give_jobs', 'add_job', 'change_job', 'move', 'promise')
     const value = fc.oneof(fc.jsonValue(), fc.constantFrom('goal', 'own_words', '2026-13-45', ['name'], [null]))

@@ -1,6 +1,8 @@
 import type { JobPatch } from './changeJob.js'
 import { addDays } from './dates.js'
+import { tidyText } from './dedupe.js'
 import { FIRST_DATE, LAST_DATE, lengthOf, MOST_CENTS, MOST_NAME, MOST_TEXT } from './limits.js'
+import { plainWords } from './plainWords.js'
 import type { Promise_ } from './promises.js'
 import type { Cents, Job, Repeat, Split } from './types.js'
 
@@ -68,27 +70,34 @@ export function isWhole(c: Change): boolean {
   }
 }
 
+/** An AI's own text as it is shown, so that nothing else is saved. Anything that isn't text stays as it is, to be refused. */
+const plain = (v: unknown): any => (typeof v === 'string' ? plainWords(v) : v)
+const onOneLine = (v: unknown): any => (typeof v === 'string' ? tidyText(plainWords(v)) : v)
+
 /** The fields that this type of change uses, still unchecked. Null for a type that isn't known, or lists that aren't lists. */
 function toChange(r: Row): Change | null {
   switch (r.type) {
     case 'add_transaction':
       return {
-        type: r.type, accountId: r.account_id, date: r.date, amount: r.amount, description: r.description, jobId: r.job_id ?? null, inStart: r.in_start ?? null,
+        type: r.type, accountId: r.account_id, date: r.date, amount: r.amount, description: plain(r.description), jobId: r.job_id ?? null, inStart: r.in_start ?? null,
       }
     case 'give_jobs':
       if (!Array.isArray(r.splits)) return null
       return { type: r.type, txnId: r.transaction_id, splits: r.splits.map((s: Row | null) => ({ jobId: s?.job_id ?? null, amount: s?.amount })) }
     case 'add_job':
       return {
-        type: r.type, name: r.name, kind: r.kind, target: r.target ?? null, dueDate: r.due_date ?? null, repeat: r.repeat ?? null, accountId: r.account_id ?? null,
+        type: r.type, name: onOneLine(r.name), kind: r.kind, target: r.target ?? null, dueDate: r.due_date ?? null, repeat: r.repeat ?? null, accountId: r.account_id ?? null,
       }
     case 'change_job':
       if (!Array.isArray(r.fields) || !r.fields.every((f) => typeof f === 'string' && Object.hasOwn(CHANGEABLE, f))) return null
-      return { type: r.type, jobId: r.job_id, patch: Object.fromEntries(r.fields.map((f: string) => [CHANGEABLE[f], r[f] ?? null])) }
+      return {
+        type: r.type, jobId: r.job_id,
+        patch: Object.fromEntries(r.fields.map((f: string) => [CHANGEABLE[f], f === 'name' ? onOneLine(r[f]) : (r[f] ?? null)])),
+      }
     case 'move':
       return { type: r.type, fromJobId: r.from_job_id ?? null, toJobId: r.to_job_id ?? null, amount: r.amount }
     case 'promise': {
-      if (r.kind === 'own_words') return { type: r.type, kind: r.kind, targetId: null, amount: null, text: r.text }
+      if (r.kind === 'own_words') return { type: r.type, kind: r.kind, targetId: null, amount: null, text: onOneLine(r.text) }
       return { type: r.type, kind: r.kind, targetId: r.kind === 'pay_debt' ? r.account_id : r.job_id, amount: r.amount, text: null }
     }
     default:

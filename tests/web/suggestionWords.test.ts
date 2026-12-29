@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { readChanges, workOut, type Change } from '../../core/src/aiSuggestions.js'
 import type { Job, Ledger } from '../../core/src/types.js'
@@ -166,6 +167,49 @@ describe('what an AI suggests, in words', () => {
     expect(words[1]!.title).toBe('Move $1 to Pay me now')
     expect(words[2]).toMatchObject({ title: 'Promise for this week', quote: `Pay me now ${'x'.repeat(400)}` })
     expect(readChanges([{ type: 'later' }])).toBeNull()
+  })
+})
+
+describe('what is shown and what is saved', () => {
+  it('is the same text, whatever an AI put in it', () => {
+    const piece = fc.constantFrom('Oak', 'e', ' ', '  ', '\n', '\t', '\u00A0', '\u200B', '\u200D', '\u202E', '\u2028', '\u0000', '\u0301', '\u0327', '\u0958', '\u09CB', '👩')
+    const words = fc.array(piece, { minLength: 1, maxLength: 14 }).map((all) => all.join(''))
+    let read = 0
+    fc.assert(fc.property(words, (text) => {
+      const rows = [
+        { type: 'add_transaction', account_id: 'Everyday', date: '2026-03-01', amount: -1, description: `Shop 1234 ${text}` },
+        { type: 'add_job', name: text, kind: 'goal' },
+        { type: 'change_job', job_id: 'Rent', fields: ['name'], name: text },
+        { type: 'promise', kind: 'own_words', text },
+      ]
+      const changes = readChanges(rows)
+      if (!changes) return
+      read++
+      const { writes } = workOut(changes, l, context)
+      const saved = (row: object | null | undefined, field: string): string => (row as Record<string, string>)[field]!
+      const [purchase, job, change] = [writes.transactions[0], writes.jobs[0], writes.job_changes[0]]
+      const [bought, added, renamed, promised] = say(changes)
+      const inFull = bought!.facts.find((f) => f.label === 'Description')?.after ?? saved(purchase, 'merchant')
+      expect(bought!.title).toBe(`Purchase: ${saved(purchase, 'merchant')}, $0.01`)
+      expect(inFull.toLowerCase()).toBe(saved(purchase, 'description').toLowerCase())
+      expect(added!.title).toBe(`New job: ${saved(job, 'name')}`)
+      expect(renamed!.facts[0]!.after).toBe((change as { patch: { name: string } }).patch.name)
+      expect(promised!.quote).toBe(saved(writes.promise, 'text'))
+    }), { seed: 20261229, numRuns: 1000 })
+    expect(read).toBeGreaterThan(500)
+  })
+
+  it('is all there on the card when it is as long as it can be', () => {
+    const long = (most: number) => '\u0958'.repeat(10) + 'a'.repeat(most - 20)
+    const inFull = (most: number) => long(most).normalize('NFC')
+    const words = say(readChanges([
+      { type: 'add_job', name: long(100), kind: 'goal' }, { type: 'change_job', job_id: 'Rent', fields: ['name'], name: long(100) },
+      { type: 'add_transaction', account_id: 'Everyday', date: '2026-03-01', amount: -1, description: long(1_000) }, { type: 'promise', kind: 'own_words', text: long(500) },
+    ])!)
+    expect(words[0]!.title).toBe(`New job: ${inFull(100)}`)
+    expect(words[1]!.facts[0]!.after).toBe(inFull(100))
+    expect(words[2]!.facts[0]!.after).toBe(inFull(1_000))
+    expect(words[3]!.quote).toBe(inFull(500))
   })
 })
 
