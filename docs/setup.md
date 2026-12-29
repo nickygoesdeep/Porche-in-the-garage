@@ -28,15 +28,15 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | 4. Only Google | Done: Google is the only way in |
 | 5. Who may join | The owner's address is on the list |
 | 6. Signing key | Done: the project signs with ES256 |
-| 7. Audit logs | Switched off and cleared. The next sign-in shows whether it stays empty |
+| 7. Audit logs | Done: off, cleared, and still empty after two deletions and new sign-ins |
 | 8. The two keys | Both are in Vercel |
 | 9. The first deployment | The site is up at `https://porche-in-the-garage.vercel.app`, from `main`, with all seven settings |
 | 10. Return addresses | Done, checked from outside |
 | 11. Google | Done, in Google's testing mode |
-| 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Not tried: a real Google account that isn't on the list, and deleting an account |
+| 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Deleting an empty account works. Not tried: deleting one with money in it, and a real Google account that isn't on the list |
 | 13 and 14 | Not done. The OAuth server is off |
 
-What to do next: the deletion check in step 12, then step 13.
+What to do next: step 13. Before other people join, the rest of step 12.
 
 Change this part when a step is done.
 
