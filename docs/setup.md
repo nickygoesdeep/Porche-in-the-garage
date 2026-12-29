@@ -28,15 +28,15 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | 4. Only Google | Done: Google is the only way in |
 | 5. Who may join | The owner's address is on the list |
 | 6. Signing key | Done: the project signs with ES256 |
-| 7. Audit logs | Not done: the first sign-in wrote two entries to the database |
-| 8. The two keys | The publishable key is in use. The secret key is not made or not yet in Vercel |
-| 9. The first deployment | The site is up at `https://porche-in-the-garage.vercel.app`, from `main`. `SUPABASE_SERVICE_KEY` is still missing, so deleting an account can't work yet |
+| 7. Audit logs | Switched off and cleared. The next sign-in shows whether it stays empty |
+| 8. The two keys | Both are in Vercel |
+| 9. The first deployment | The site is up at `https://porche-in-the-garage.vercel.app`, from `main`, with all seven settings |
 | 10. Return addresses | Done, checked from outside |
 | 11. Google | Done, in Google's testing mode |
 | 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Not tried: a real Google account that isn't on the list, and deleting an account |
 | 13 and 14 | Not done. The OAuth server is off |
 
-What to do next: step 7, then the secret key (steps 8 and 9), then the deletion check in step 12.
+What to do next: the deletion check in step 12, then step 13.
 
 Change this part when a step is done.
 
@@ -142,7 +142,7 @@ database after they leave.
 
 1. In **Authentication > Audit Logs** (under Configuration), turn off **Write audit logs to the database**.
 2. In the **SQL Editor**, clear what is there already. This can't be undone, and removes the log for everyone. Supabase's
-   [guide to these logs](https://supabase.com/docs/guides/auth/audit-logs) doesn't cover clearing them, and this hasn't been tried on the live project:
+   [guide to these logs](https://supabase.com/docs/guides/auth/audit-logs) doesn't cover clearing them, and removing entries this way worked on the live project:
 
    ```sql
    delete from auth.audit_log_entries;
