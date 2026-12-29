@@ -5,7 +5,7 @@ import { connectAgent, loadAgents, type Access } from '../../data/agents.js'
 import { EXPORTED } from '../../data/exportRows.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { sendSuggestion } from '../../data/aiSuggestions.js'
-import { undoCall } from '../../data/undo.js'
+import { loadConflicts, undoCall } from '../../data/undo.js'
 import { addTxns, saveTransfer, updateJob } from '../../data/writes.js'
 import { aiKey, approve, approved } from '../db/approved.js'
 import type { Caller } from '../db/harness.js'
@@ -421,9 +421,8 @@ test.describe('undoing from the log', () => {
     await button(page, 'Undo all 2').waitFor()
     const release = network.hold('/jobs', 'GET')
     await button(page, 'Undo all 2').click()
-    await expect.poll(() => undone(where)).toHaveLength(2)
-    await expect(button(page, 'Undoing 2 of 2...')).toBeDisabled()
-    await page.waitForTimeout(300)
+    await release.reached
+    expect(await undone(where)).toHaveLength(2)
     await expect(button(page, 'Undoing 2 of 2...')).toBeDisabled()
     release('sent')
     await expect(said(page, 'All 2 undone.')).toBeVisible()
@@ -441,8 +440,8 @@ test.describe('undoing from the log', () => {
       await button(page, 'Undo all 3').waitFor()
       const release = network.hold('/undo_agent_action')
       await button(page, 'Undo all 3').click()
-      await expect(button(page, 'Undoing 1 of 3...')).toBeDisabled()
-      // The first is on its way already, so this is about the second.
+      // Only once the first is on its way is this about the second.
+      await release.reached
       network.fail('POST', path, 'refused')
       release('sent')
       await expect(said(page, '1 of 3 undone.')).toBeVisible()
@@ -451,6 +450,49 @@ test.describe('undoing from the log', () => {
       expect(await undone(where)).toEqual([ids[2]])
     })
   }
+
+  test('says nothing of what they kept when another device had already put it back', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const ids = await plan(where, w, [move(w.jobs.Dining!, 5), change(w.jobs.Dining!, { name: 'Eating out' }), move(w.jobs.Dining!, 11)])
+    await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+    await open(page, LOG)
+    await button(page, 'Undo all 3').click()
+    await expect(about(page, 'The job "Food"').getByRole('radio', { name: 'Keep mine' })).toBeChecked()
+    await undoCall(w.db, ids[1]!, (await loadConflicts(w.db, ids[1]!)).map(({ table, id, now }) => ({ table, id, now, keep: false })))
+    await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(said(page, /^All 3 undone/)).toHaveText('All 3 undone.')
+    expect((await w.find('Dining')).name).toBe('Dining')
+  })
+
+  test('a name that looks like another fact stays on its own line', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await approved(backend.db, { me: person }, [change(w.jobs.Rent!, { name: 'Rent and water', target: usd(1500) })], who)
+    await updateJob(w.db, w.jobs.Rent!, { name: 'Home · Amount: $5' }, { today: w.today })
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    await expect(about(page, 'The job "Home · Amount: $5"').locator('.hint > span')).toHaveText([
+      'Name: Home · Amount: $5', 'Amount: $1,500', 'Name: Rent', 'Amount: $1,400',
+    ])
+  })
+
+  test("focus goes to the group's heading when the one left is not on the page", async ({ page, backend, person, network }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    // The first changes nothing, so the log has no card for it.
+    await plan(where, w, [change(w.jobs.Rent!, { target: usd(1400) }), move(w.jobs.Dining!, 5)])
+    await open(page, LOG)
+    await button(page, 'Undo all 2').waitFor()
+    const release = network.hold('/undo_agent_action')
+    await button(page, 'Undo all 2').click()
+    await release.reached
+    network.fail('POST', '/undo_conflicts', 'refused')
+    release('sent')
+    await expect(said(page, '1 of 2 undone.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'From Claude' })).toBeFocused()
+  })
 
   test('focus stays with the group when one of it is left', async ({ page, backend, person }) => {
     const where = { backend, person }
@@ -520,18 +562,21 @@ test.describe('undoing from the log', () => {
   })
 
   test('starts afresh when what became of it cannot be read', async ({ page, backend, person, network }) => {
-    // Everything it reads is tried several times.
-    test.setTimeout(90_000)
     const where = { backend, person }
     const w = await world(where)
     const { who } = await connected(where, 'Helper')
     await rename(backend, who, w)
+    await page.clock.install()
     await open(page, LOG)
     await button(page, /^Undo/).waitFor()
     network.fail('POST', '/undo_agent_action', 'lost')
     network.fail('GET', '/ai_suggestions', 'refused', TRIES * 20)
     await button(page, /^Undo/).click()
-    await expect(page.getByRole('alert').filter({ hasText: "This couldn't be loaded" })).toBeVisible({ timeout: 60_000 })
+    // Everything it reads is tried again several times, with longer and longer waits.
+    await expect(async () => {
+      await page.clock.runFor(5_000)
+      await expect(page.getByRole('alert').filter({ hasText: "This couldn't be loaded" })).toBeVisible({ timeout: 100 })
+    }).toPass({ intervals: [50] })
     await expect(page.getByText(/Undone/)).toHaveCount(0)
   })
 

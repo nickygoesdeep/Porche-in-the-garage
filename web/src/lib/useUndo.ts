@@ -65,6 +65,15 @@ async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null):
         return { wrong: isRefused ? error : new WriteError('cancelled') }
       }
     }
+    if (choices?.some((c) => c.keep)) {
+      // Their choices count for nothing if another device undid it while they were choosing.
+      try {
+        if (await isUndone(db, id)) return { hasKept: false }
+      } catch (error) {
+        record('could not check whether that is undone already', error)
+        return { wrong: new WriteError('cancelled') }
+      }
+    }
     try {
       await undoCall(db, id, choices ?? [])
       return undone()
