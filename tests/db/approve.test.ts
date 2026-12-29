@@ -292,7 +292,7 @@ describe('the log', () => {
       ['a job', ['jobs'], [{ type: 'add_job', name: 'Trip', kind: 'goal' }]],
       ['a changed job', ['jobs'], [{ type: 'change_job', job_id: w.rent, fields: ['name'], name: 'House' }]],
       ['a purchase', ['transactions', 'transaction_splits'], [purchase({ job_id: w.dining })]],
-      ['jobs for a purchase', ['transactions', 'transaction_splits', 'transaction_splits'], [{ type: 'give_jobs', transaction_id: txn!.id, splits: [{ job_id: w.rent, amount: -3_000 }] }]],
+      ['jobs for a purchase', ['transaction_splits', 'transactions', 'transaction_splits'], [{ type: 'give_jobs', transaction_id: txn!.id, splits: [{ job_id: w.rent, amount: -3_000 }] }]],
       ['a move', ['assignments'], [move()]],
       ['a promise', ['promises'], [promise()]],
     ]

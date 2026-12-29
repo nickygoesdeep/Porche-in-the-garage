@@ -137,7 +137,13 @@ begin
     perform private.put_splits(new_id, r.splits);
   end loop;
 
-  if p_writes -> 'given' <> '[]' then perform public.give_jobs(p_writes -> 'given', null); end if;
+  if p_writes -> 'given' <> '[]' then
+    -- give_jobs leaves parts alone that are the same already, and then the log would not have them. Undo needs them, to tell
+    -- whether the person has changed them since.
+    delete from public.transaction_splits p
+    where p.user_id = auth.uid() and p.transaction_id in (select x.id from jsonb_to_recordset(p_writes -> 'given') x(id uuid));
+    perform public.give_jobs(p_writes -> 'given', null);
+  end if;
 
   -- One at a time, because each may use what the one before it left.
   for r in select * from jsonb_to_recordset(p_writes -> 'moves') x(from_job_id uuid, to_job_id uuid, amount bigint, date date) loop

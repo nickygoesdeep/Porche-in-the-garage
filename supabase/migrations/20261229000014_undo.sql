@@ -31,15 +31,16 @@ language sql stable set search_path = '' as $$
       jsonb_agg(l.was) filter (where l.was is not null) as was,
       jsonb_agg(jsonb_build_object('job_id', l.left_as -> 'job_id', 'amount', l.left_as -> 'amount')
         order by l.left_as ->> 'job_id', (l.left_as ->> 'amount')::bigint) filter (where l.left_as is not null) as left_as,
-      -- The parts of a purchase always add up to it, so a call that wrote any money wrote all of them.
-      coalesce(sum((l.left_as ->> 'amount')::bigint), 0) <> 0 as are_all
+      coalesce(sum((l.was ->> 'amount')::bigint), 0) as total_was, coalesce(sum((l.left_as ->> 'amount')::bigint), 0) as total_left
     from logged l where l.table_name = 'transaction_splits' group by 1
   ), purchases as (
     select t.id, l.row_id is not null and l.was is null as is_new, coalesce(l.was, '{}') as was, l.left_as,
       to_jsonb(t) || jsonb_build_object('splits', n.parts) as now_is,
-      -- Parts that the call didn't write are taken to be as it left them.
-      case when p.are_all then p.left_as else coalesce(p.left_as, '[]') || n.others end as parts_left,
-      case when p.are_all then n.ids else coalesce(p.ids, '{}') end as parts_off, coalesce(p.was, '[]') as parts_back
+      coalesce(p.left_as, '[]') || case when k.keeps_others then n.others else '[]' end as parts_left,
+      case when k.keeps_others then coalesce(p.ids, '{}') else n.ids end as parts_off, coalesce(p.was, '[]') as parts_back,
+      -- Whether the old parts come to as much as those they would replace.
+      coalesce(p.total_was, 0) = n.total - case when k.keeps_others then n.total_others else 0 end as parts_fit,
+      (select a.archived from public.accounts a where a.user_id = auth.uid() and a.id = t.account_id) as is_closed
     from (
       select x.row_id from logged x where x.table_name = 'transactions' union select x.txn_id from parts x
     ) named
@@ -47,13 +48,20 @@ language sql stable set search_path = '' as $$
     left join logged l on l.table_name = 'transactions' and l.row_id = t.id
     left join parts p on p.txn_id = t.id
     cross join lateral (
-      select coalesce(jsonb_agg(s.part order by s.job_id, s.amount), '[]') as parts, coalesce(array_agg(s.id), '{}') as ids,
-        coalesce(jsonb_agg(s.part order by s.job_id, s.amount) filter (where s.id = any (p.ids) is not true), '[]') as others
+      select coalesce(jsonb_agg(s.part order by s.job_id, s.amount), '[]') as parts, coalesce(array_agg(s.id), '{}') as ids, coalesce(sum(s.amount), 0) as total,
+        coalesce(jsonb_agg(s.part order by s.job_id, s.amount) filter (where s.id = any (p.ids) is not true), '[]') as others,
+        coalesce(sum(s.amount) filter (where s.id = any (p.ids) is not true), 0) as total_others
       from (
         select o.id, o.job_id, o.amount, jsonb_build_object('job_id', o.job_id, 'amount', o.amount) as part
         from public.transaction_splits o where o.user_id = auth.uid() and o.transaction_id = t.id
       ) s
     ) n
+    -- The parts of a purchase add up to it. When those the call wrote don't, it left others alone, and they are taken to be
+    -- the ones it didn't write that make up the rest.
+    cross join lateral (
+      select p.txn_id is null or (p.total_left <> x.amount and p.total_left + n.total_others = x.amount) as keeps_others
+      from (select coalesce((l.left_as ->> 'amount')::bigint, t.amount) as amount) x
+    ) k
   ), judged as (
     select p.*,
       private.plain_parts(p.parts_left) <> private.plain_parts(p.now_is -> 'splits')
@@ -62,20 +70,20 @@ language sql stable set search_path = '' as $$
         as is_changed
     from purchases p
   ), decided as (
-    select j.*, j.is_new or (
+    select j.*, (
+      -- The balance of a closed account has to stay zero, so what counts in it has to stay too.
+      not j.is_closed or j.now_is -> 'counted' = case when j.is_new then 'false' else coalesce(j.was -> 'counted', j.now_is -> 'counted') end
+    ) and (j.is_new or (
       -- Its old parts would no longer fit it.
-      coalesce(j.left_as -> 'amount', j.now_is -> 'amount') = j.now_is -> 'amount'
-      and (j.parts_back = '[]' or (
-        (select sum(o.amount) from jsonb_to_recordset(j.parts_back) o(amount bigint)) in (0, (j.now_is ->> 'amount')::bigint)
-        and not exists (
-          select from jsonb_to_recordset(j.parts_back) o(job_id uuid)
-          where o.job_id is not null and not exists (select from public.jobs b where b.user_id = auth.uid() and b.id = o.job_id)
-        )
-      ))
+      j.parts_fit and coalesce(j.left_as -> 'amount', j.now_is -> 'amount') = j.now_is -> 'amount'
+      and not exists (
+        select from jsonb_to_recordset(j.parts_back) o(job_id uuid)
+        where o.job_id is not null and not exists (select from public.jobs b where b.user_id = auth.uid() and b.id = o.job_id)
+      )
       -- The log may have only its parts. Then it can't be told whether it was in this transfer already.
       and case when j.left_as ? 'transfer_id' then j.left_as -> 'transfer_id' = j.now_is -> 'transfer_id'
         else not j.is_changed or j.now_is -> 'transfer_id' = 'null' end
-    ) as can_put_back
+    )) as can_put_back
     from judged j
   ), promises as (
     select p.id, l.was, l.left_as, to_jsonb(p) as now_is, not to_jsonb(p) @> l.left_as as is_changed, p.result = 'open' as can_put_back

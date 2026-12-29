@@ -78,7 +78,7 @@ export function changeWords(call: AgentCall, l: Ledger, today: string): ChangeWo
   const jobsIn = (parts: (Row | null)[]): string => {
     const rows = parts.filter((r) => r !== null)
     const name = (r: Row) => jobName(r.job_id, 'No job yet', 'A removed job')
-    return rows.length === 0 ? 'No job yet' : rows.length === 1 ? name(rows[0]!) : rows.map((r) => `${name(r)} ${money(r.amount)}`).join(', ')
+    return rows.length === 0 ? 'No job yet' : rows.length === 1 ? name(rows[0]!) : rows.map((r) => `${name(r)} ${money(r.amount)}`).toSorted().join(', ')
   }
 
   const words: ChangeWords[] = []
@@ -108,8 +108,9 @@ export function changeWords(call: AgentCall, l: Ledger, today: string): ChangeWo
       told.add(id)
       const own = all.find((o) => o.table === 'transactions' && (o.after ?? o.before)!.id === id)
       const parts = splitsOf(id)
-      const jobs: Fact[] =
-        parts.length === 0 ? [] : [{ label: 'Job', before: own && !own.before ? null : jobsIn(parts.map((p) => p.before)), after: jobsIn(parts.map((p) => p.after)) }]
+      const job = { label: 'Job', before: own && !own.before ? null : jobsIn(parts.map((p) => p.before)), after: jobsIn(parts.map((p) => p.after)) }
+      // Approving writes the parts again even when they are the same.
+      const jobs: Fact[] = parts.length === 0 || job.before === job.after ? [] : [job]
       const known = own ? (own.before ?? own.after) : l.txns.find((t) => t.id === id)
       const name = known && (plainText(known.merchant, 60) || plainText(known.description, 60) || 'a transaction with no name')
       if (own && !own.before) {

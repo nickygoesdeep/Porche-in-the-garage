@@ -51,6 +51,24 @@ describe('what an AI changed', () => {
     expect(facts(l, debt).at(-1)).toEqual({ label: 'Pays off', before: null, after: 'A removed account' })
   })
 
+  it('says nothing of a job that a purchase had already', () => {
+    const part = (id: string, job_id: string) => ({ id, transaction_id: 't1', job_id, amount: -4_250 })
+    const give = (job_id: string) => say(
+      { table: 'transaction_splits', before: part('s1', 'dining'), after: null },
+      { table: 'transactions', before: TXN, after: { ...TXN, confirmed: true } },
+      { table: 'transaction_splits', before: null, after: part('s2', job_id) },
+    )[0]!.facts
+    const checked = { label: 'Checked', before: 'No', after: 'Yes' }
+    expect(give('dining')).toEqual([checked])
+    expect(give('rent')).toEqual([checked, { label: 'Job', before: 'Dining', after: 'Rent' }])
+    // Two parts, written again the other way round.
+    const [a, b] = [part('s1', 'dining'), { ...part('s2', 'rent'), amount: -1 }]
+    expect(say(
+      { table: 'transaction_splits', before: a, after: null }, { table: 'transaction_splits', before: b, after: null },
+      { table: 'transaction_splits', before: null, after: { ...b, id: 's3' } }, { table: 'transaction_splits', before: null, after: { ...a, id: 's4' } },
+    )[0]!.facts).toEqual([])
+  })
+
   it('names both ends of moved money', () => {
     const after = { id: 'a', from_job_id: null, to_job_id: 'rent', amount: 5_000, date: '2026-12-24' }
     expect(say({ table: 'assignments', before: null, after })).toEqual([

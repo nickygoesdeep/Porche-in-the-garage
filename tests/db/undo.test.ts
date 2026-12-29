@@ -375,6 +375,40 @@ describe('undoing what the person has changed since', () => {
     expect(await loadConflicts(me, call_id)).toMatchObject([{ id: own, canPutBack: true }])
   })
 
+  it('asks about one that was given the job it had, once they move it', async () => {
+    const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500, {}, [[w.dining, -500]]))).id as string
+    const before = await rows()
+    const id = await approve(sort(own, w.dining))
+    expect(await loadConflicts(me, id)).toEqual([])
+    await updateTxn(me, own, { confirmed: true, splits: [{ jobId: w.rent, amount: -500 }] })
+    expect(await loadConflicts(me, id)).toMatchObject([{
+      id: own, canPutBack: true, leftAs: { splits: [{ job_id: w.dining, amount: -500 }] }, now: { splits: [{ job_id: w.rent, amount: -500 }] },
+    }])
+    await changesNothing(() => undoCall(me, id, []), 'changed_since')
+    await undo(id, false)
+    expect(await rows()).toEqual(before)
+  })
+
+  it('asks nothing about a direct change to one of its parts, and puts only that one back', async () => {
+    const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500, {}, [[w.dining, -300], [null, -200]]))).id as string
+    const before = await rows()
+    const replace = async () => {
+      await db.as(caller, async (sql) => {
+        await sql('delete from transaction_splits where transaction_id = $1 and amount = -300', [own])
+        await insert(sql, 'transaction_splits', { transaction_id: own, job_id: w.rent, amount: -300 })
+      })
+      return (await log()).at(-1)!.call_id as string
+    }
+    const first = await replace()
+    expect(await loadConflicts(me, first)).toEqual([])
+    await undoCall(me, first, [])
+    expect(await rows()).toEqual(before)
+    // What the other part was is not in the log, so once they have given it new ones the old can't be made whole.
+    const second = await replace()
+    await saveSplits(me, { txnId: own, splits: [{ jobId: w.dining, amount: -500 }] })
+    expect(await loadConflicts(me, second)).toMatchObject([{ id: own, canPutBack: false }])
+  })
+
   it('giving it the same job again is no change', async () => {
     const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500))).id as string
     const before = await rows()
@@ -522,10 +556,34 @@ describe('what can only be kept', () => {
     }
   })
 
-  it('a purchase with another amount that was given the job it had', async () => {
-    const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500, {}, [[w.dining, -500]]))).id as string
+  it('a purchase with another amount that was only renamed', async () => {
+    const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500))).id as string
+    await db.as(caller, (sql) => sql("update transactions set merchant = 'Cafe' where id = $1", [own]))
+    const [{ call_id }] = (await log()) as [Row]
+    await updateTxn(me, own, { amount: -600, splits: [{ jobId: null, amount: -600 }] })
+    expect(await loadConflicts(me, call_id)).toMatchObject([{ id: own, canPutBack: false }])
+  })
+
+  it('an added purchase that counts in an account they have closed since', async () => {
+    const cash = (await db.as(w.me, (sql) => insert(sql, 'accounts', { name: 'Wallet', kind: 'cash', start_date: START, start_balance: 500 }))).id as string
+    const id = await approve(purchase({ accountId: cash }), purchase({ accountId: cash, date: '2025-12-31' }), purchase())
+    const [counted] = await added(id)
+    const before = await rows()
+    await db.as(w.me, (sql) => sql('update accounts set archived = true where id = $1', [cash]))
+    const conflicts = await loadConflicts(me, id)
+    expect(conflicts).toMatchObject([{ id: counted, canPutBack: false }])
+    await changesNothing(() => undoCall(me, id, []), 'changed_since')
+    await undoCall(me, id, choose(conflicts, true))
+    expect((await txns()).map((t) => t.id)).toEqual([counted])
+    expect((await rows()).jobs).toEqual(before.jobs)
+  })
+
+  it('a purchase that would count again in an account they have closed since', async () => {
+    const cash = (await db.as(w.me, (sql) => insert(sql, 'accounts', { name: 'Wallet', kind: 'cash', start_date: START, start_balance: 0 }))).id as string
+    const own = (await db.as(w.me, (sql) => addTxn(sql, cash, -500))).id as string
     const id = await approve(sort(own, w.dining))
-    await updateTxn(me, own, { amount: -600, splits: [{ jobId: w.dining, amount: -600 }] })
+    await updateTxn(me, own, { date: '2025-12-31' })
+    await db.as(w.me, (sql) => sql('update accounts set archived = true where id = $1', [cash]))
     expect(await loadConflicts(me, id)).toMatchObject([{ id: own, canPutBack: false }])
   })
 
