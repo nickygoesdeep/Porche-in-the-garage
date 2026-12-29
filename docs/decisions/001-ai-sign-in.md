@@ -1,6 +1,7 @@
 # 001: AI sign-in
 
-Status: the developer's part was run on the live project on 29 December 2026, and nothing got through. Claude and ChatGPT are not yet tried.
+Status: the developer's part was run on the live project on 29 December 2026, and nothing got through. Claude connected and read the
+money the same day. ChatGPT is not yet tried.
 
 ## What the test found
 
@@ -21,6 +22,15 @@ Status: the developer's part was run on the live project on 29 December 2026, an
 - One check was marked as failed: listing all users was refused, but for another reason than the script expected. The script is corrected.
 
 Not covered: two connections at the same moment, and text in the money data that tries to give an AI orders.
+
+## Claude, 29 December 2026
+
+- It registered itself (dynamic registration) under the name "Claude", with `https://claude.ai/api/mcp/auth_callback` as its return address, and was allowed to look.
+- `client_id`: `81ccdc7e-4b67-4388-b108-575e87119019`, read from the database. The token was accepted.
+- Asked for the overview, it called the tool, and its figures were what the database gives.
+- Its first answer about money came with no request for any in the logs, so check an AI's figures against the app before trusting a new connection.
+- While connecting, two of its requests were turned down as `Bad Request` (Vercel's log: `mcp protocol error`), and then it carried on. Which request is not known.
+- Not tried: letting it make changes, and renewing its access after an hour.
 
 ## How it was to be tested
 
