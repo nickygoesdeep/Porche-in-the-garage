@@ -18,6 +18,7 @@ const WHAT: Record<ExportedTable, string> = {
   promises: 'Your weekly promises',
   agent_grants: 'The AIs you connected, and what each may do',
   agent_actions: 'What connected AIs changed, with each row before and after',
+  ai_suggestions: 'What connected AIs suggested, and what became of it',
   settled_keys: 'Saves that lost their connection and were then looked up',
 }
 

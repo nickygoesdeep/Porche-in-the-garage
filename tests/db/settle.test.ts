@@ -82,8 +82,9 @@ describe('settling a write whose outcome is unknown', () => {
   })
 
   it('covers every table that has a key', async () => {
+    // Not suggestions: sending one again says what became of it, and `suggest` itself refuses a settled key.
     const keyed = await db.owner(
-      "select table_name as t from information_schema.columns where table_schema = 'public' and column_name = 'key' and table_name <> 'settled_keys' order by 1",
+      "select table_name as t from information_schema.columns where table_schema = 'public' and column_name = 'key' and table_name not in ('settled_keys', 'ai_suggestions') order by 1",
     )
     expect(keyed.map((r) => r.t)).toEqual([...new Set(DIRECT.map(([table]) => table))].toSorted())
   })

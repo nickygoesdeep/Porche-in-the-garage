@@ -2,15 +2,19 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EXPORTED, exportRows, MARKED } from '../../data/exportRows.js'
 import { WHAT_AN_AI_SEES } from '../../web/src/lib/accessWords.js'
+import { sendSuggestion } from '../../data/aiSuggestions.js'
 import { addTxns, finishCheckin } from '../../data/writes.js'
 import { addTxn, assign, DAY, daysAgo, insert, seed, TODAY, type World } from './fixtures.js'
-import { createDb, setRowCap, type Row, type TestDb } from './harness.js'
+import { createDb, setRowCap, type Caller, type Row, type TestDb } from './harness.js'
 
 let db: TestDb
 let mine: World
 let theirs: World
 const restore = setRowCap(1000)
 afterAll(restore)
+
+const suggestRent = (ai: Caller, w: World) =>
+  sendSuggestion(db.client(ai), { kind: 'plan', group: null, reason: null, changes: [{ type: 'move', to_job_id: w.rent, amount: 5 }] }, randomUUID())
 
 async function fill(w: World) {
   await db.as(w.me, async (sql) => {
@@ -24,7 +28,9 @@ async function fill(w: World) {
     await insert(sql, 'promises', { kind: 'own_words', text: 'Call about the insurance', made_on: TODAY })
     await assign(sql, null, w.rent, 1_000)
   })
-  await db.as(await db.connect(w.me, 'edit'), (sql) => addTxn(sql, w.checking, -500))
+  const ai = await db.connect(w.me, 'edit')
+  await db.as(ai, (sql) => addTxn(sql, w.checking, -500))
+  await suggestRent(ai, w)
 }
 
 beforeAll(async () => {
@@ -112,7 +118,8 @@ describe('the export', () => {
   })
 
   it('is told to people in full: everything an AI may read is named where they say yes to it', async () => {
-    const ai = await db.connect(mine.me, 'read')
+    const ai = await db.connect(mine.me, 'edit')
+    await suggestRent(ai, mine)
     const readable: string[] = []
     for (const table of Object.keys(EXPORTED)) {
       if ((await db.as(ai, (sql) => sql(`select 1 from ${table} limit 1`))).length > 0) readable.push(table)
@@ -121,7 +128,7 @@ describe('the export', () => {
     const words: Record<string, string> = {
       profiles: 'timezone and check-in day', accounts: 'accounts', balance_snapshots: 'balances', jobs: 'jobs', assignments: 'jobs', import_batches: 'imports',
       transactions: 'transactions', transaction_splits: 'transactions', merchant_rules: 'rules', dismissed_suggestions: 'suggestions you turned down',
-      checkins: 'check-ins', promises: 'promises', agent_grants: '', settled_keys: '',
+      checkins: 'check-ins', promises: 'promises', ai_suggestions: 'what it has suggested itself', agent_grants: '', settled_keys: '',
     }
     expect(readable.toSorted()).toEqual(Object.keys(words).toSorted())
     for (const word of Object.values(words)) expect(WHAT_AN_AI_SEES).toContain(word)

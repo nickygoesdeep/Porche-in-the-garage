@@ -15,18 +15,18 @@ export class LoadError extends Error {
 
 export type Row = Record<string, any>
 
-/** Every row the caller may see, or every one where `only.column` is `only.is`. `key` tells rows apart. */
+/** Every row the caller may see, or every one where `only.column` is `only.is`, or one of them. `key` tells rows apart. */
 export async function readAll(
   db: SupabaseClient,
   table: string,
   columns: string,
-  only?: { column: string; is: string },
+  only?: { column: string; is: string | string[] },
   key = 'id',
 ): Promise<Row[]> {
   const rows: Row[] = []
   for (;;) {
     let query = db.from(table).select(columns).order(key).limit(PAGE_SIZE)
-    if (only) query = query.eq(only.column, only.is)
+    if (only) query = Array.isArray(only.is) ? query.in(only.column, only.is) : query.eq(only.column, only.is)
     const last = rows.at(-1)
     if (last) query = query.gt(key, last[key])
     const { data, error } = await query

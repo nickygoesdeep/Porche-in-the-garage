@@ -30,6 +30,8 @@ const MESSAGES = {
   already_undone: 'That was already undone.',
   duplicate: 'That already exists.',
   already_answered: "You've already answered that one, here or on another device. Nothing was added.",
+  too_many: 'There are too many suggestions waiting. Decide on some first.',
+  already_decided: 'That was already decided, here or on another device.',
   invalid: "Some of those details aren't valid.",
   cancelled: 'Nothing was saved. Check the figures, then save it again.',
   partly_saved: "Only part of that was saved. What's left is still here.",

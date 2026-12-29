@@ -4,17 +4,19 @@ import { addAccount, addJob, addTransfer, addTxn, assign, DAY, DENIED, daysAgo, 
 import { createDb, type Caller, type Row, type Sql, type TestDb } from './harness.js'
 
 const TABLES = [
-  'accounts', 'agent_actions', 'agent_grants', 'assignments', 'balance_snapshots', 'checkins', 'dismissed_suggestions', 'import_batches', 'jobs',
+  'accounts', 'agent_actions', 'agent_grants', 'ai_suggestions', 'assignments', 'balance_snapshots', 'checkins', 'dismissed_suggestions', 'import_batches', 'jobs',
   'merchant_rules', 'profiles', 'promises', 'settled_keys', 'transaction_splits', 'transactions',
 ]
 /** What the log and undo run with, so that a client's own settings can't make the two disagree. */
 const FIXED_FORMATS =
   'search_path="",TimeZone=UTC,DateStyle=ISO, MDY,IntervalStyle=postgres,extra_float_digits=1,bytea_output=hex'
 const FUNCTIONS = [
-  'accept_bill', 'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'delete_transaction', 'finish_checkin',
-  'give_jobs', 'import_transactions', 'keep_checkin_place', 'ledger_mark', 'link_transfer', 'my_access', 'propose_jobs', 'remove_transfer', 'save_splits', 'settle_write',
-  'undo_agent_action', 'undo_import', 'update_job', 'update_transaction', 'update_transfer',
+  'accept_bill', 'add_transactions', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'decline_suggestion', 'delete_transaction', 'finish_checkin',
+  'give_jobs', 'import_transactions', 'keep_checkin_place', 'ledger_mark', 'link_transfer', 'my_access', 'propose_jobs', 'remove_transfer', 'save_splits', 'settle_write', 'suggest',
+  'undo_agent_action', 'undo_import', 'update_job', 'update_transaction', 'update_transfer', 'withdraw_suggestion',
 ]
+/** No caller may write to the table behind these, so they run with the owner's rights and check the caller themselves. */
+const CHECK_THE_CALLER = ['decline_suggestion', 'suggest', 'withdraw_suggestion']
 /** What an edit AI may do by writing straight to a table. Everything not listed is refused. */
 const AI_MAY = {
   insert: ['assignments', 'jobs', 'promises', 'settled_keys', 'transaction_splits', 'transactions'],
@@ -29,6 +31,9 @@ let theirs: World
 let reader: Caller
 let editor: Caller
 let revoked: Caller
+
+const suggestMove = (w: World) =>
+  `suggest('plan', null, null, '[{"type": "move", "to_job_id": "${w.rent}", "amount": 5}]', 'k-${randomUUID()}')`
 
 /** At least one row in every table. */
 async function fill(w: World) {
@@ -46,6 +51,7 @@ async function fill(w: World) {
   await db.as(ai, async (sql) => {
     await addTxn(sql, w.checking, -500)
     await insert(sql, 'promises', { kind: 'own_words', text: 'Call about the insurance', made_on: TODAY })
+    await sql(`select ${suggestMove(w)}`)
   })
 }
 
@@ -63,6 +69,7 @@ const newRow = (w: World): Record<string, Row> => ({
   accounts: { name: 'New', kind: 'cash', start_date: DAY, start_balance: 0 },
   agent_actions: { call_id: randomUUID(), client_id: 'x', client_name: 'x', table_name: 'jobs', row_id: w.rent },
   agent_grants: { client_id: randomUUID(), client_name: 'x', access: 'edit' },
+  ai_suggestions: { user_id: w.me.sub, client_id: 'x', client_name: 'x', group_id: randomUUID(), kind: 'plan', content: '[]', key: randomUUID(), sent_hash: 'x'.repeat(32) },
   assignments: { to_job_id: w.rent, amount: 1, date: DAY },
   balance_snapshots: { account_id: w.fund, date: DAY, balance: 1 },
   checkins: { due_date: '2026-02-01' },
@@ -77,7 +84,7 @@ const newRow = (w: World): Record<string, Row> => ({
   transactions: { account_id: w.checking, date: DAY, amount: 0 },
 })
 const CHANGE: Record<string, string> = {
-  accounts: "name = 'Changed'", agent_actions: 'undone_at = now()', agent_grants: "access = 'edit'", assignments: 'amount = 2',
+  accounts: "name = 'Changed'", agent_actions: 'undone_at = now()', agent_grants: "access = 'edit'", ai_suggestions: "state = 'approved'", assignments: 'amount = 2',
   balance_snapshots: 'balance = 2', checkins: 'started_at = now()', dismissed_suggestions: "about = 'x'", import_batches: 'account_id = account_id', jobs: "name = 'Changed'",
   merchant_rules: 'job_id = job_id', profiles: "timezone = 'UTC'", promises: "text = 'Changed'", settled_keys: 'saved = true', transaction_splits: 'job_id = null',
   transactions: "merchant = 'Changed'",
@@ -100,7 +107,7 @@ beforeAll(async () => {
 }, 60_000)
 
 describe('every table', () => {
-  it('is one of the fifteen, has row security on, and holds a row to test with', async () => {
+  it('is one of the sixteen, has row security on, and holds a row to test with', async () => {
     expect(tables).toEqual(TABLES)
     const open = await db.owner(
       `select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity`,
@@ -223,7 +230,7 @@ describe('callers with no active grant', () => {
 describe('a connected AI', () => {
   it('reads what the person sees, but only its own active grant', async () => {
     for (const ai of [reader, editor]) {
-      for (const table of tables.filter((t) => !t.startsWith('agent_'))) {
+      for (const table of tables.filter((t) => !t.startsWith('agent_') && t !== 'ai_suggestions')) {
         expect(await db.as(ai, (sql) => count(sql, table)), table).toBe(await db.as(mine.me, (sql) => count(sql, table)))
       }
       const grants = await db.as(ai, (sql) => sql('select client_id from agent_grants'))
@@ -331,7 +338,7 @@ describe('grants', () => {
 })
 
 describe('functions', () => {
-  it('are exactly the listed ones, for signed-in callers only, with the caller’s own rights', async () => {
+  it('are exactly the listed ones, for signed-in callers only, with the caller’s own rights but for three', async () => {
     const found = await db.owner(
       `select proname, prosecdef, array_to_string(proconfig, ',') as config,
          has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('service_role', oid, 'execute') as service
@@ -339,7 +346,7 @@ describe('functions', () => {
     )
     expect(found).toEqual(
       FUNCTIONS.map((proname) => ({
-        proname, prosecdef: false, config: ['ledger_mark', 'undo_agent_action'].includes(proname) ? FIXED_FORMATS : 'search_path=""', anon: false, service: false,
+        proname, prosecdef: CHECK_THE_CALLER.includes(proname), config: ['ledger_mark', 'undo_agent_action'].includes(proname) ? FIXED_FORMATS : 'search_path=""', anon: false, service: false,
       })),
     )
   })
@@ -353,13 +360,15 @@ describe('functions', () => {
     expect(helpers.filter((f) => f.prosecdef).map((f) => f.proname)).toEqual(['ai_access', 'log_ai_write'])
     expect(helpers.filter((f) => f.anon || f.config !== (f.proname === 'log_ai_write' ? FIXED_FORMATS : 'search_path=""'))).toEqual([])
     // Row policies call the lookup as the caller, so that one must stay callable. The rest need not.
-    expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(['before_user_created', 'log_ai_write', 'tidy_signup_address'])
+    expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(
+      ['before_user_created', 'can_suggest', 'hide_numbers', 'log_ai_write', 'tidy_changes', 'tidy_signup_address'],
+    )
   })
 
   /** How `addTxn` leaves a row of -100. */
   const seen = (id: string) =>
     JSON.stringify({ id, date: DAY, amount: -100, description: 'Sample', merchant: '', confirmed: false, counted: true, debt_portion: 0, transfer_id: null, splits: [{ job_id: null, amount: -100 }] })
-  const calls = (w: World, txn: string, transfer: string, batch: string, call: string): Record<string, string> => ({
+  const calls = (w: World, txn: string, transfer: string, batch: string, call: string, suggestion: string): Record<string, string> => ({
     accept_bill: `accept_bill('Gym', 5, null, 'monthly', 'monthly gym', 5, null, 'k-${randomUUID()}')`,
     add_transactions: `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'k-${randomUUID()}')`,
     archive_job: `archive_job('${w.dining}', 0)`,
@@ -372,6 +381,7 @@ describe('functions', () => {
     save_splits: `save_splits('${txn}', '[{"job_id": "${w.rent}", "amount": -100}]', null)`,
     finish_checkin: `finish_checkin('${TODAY}', '${TODAY}', null, null, 'k-${randomUUID()}')`,
     import_transactions: `import_transactions('${w.checking}', '[]', '{}', 'k-${randomUUID()}')`,
+    decline_suggestion: `decline_suggestion('${suggestion}')`,
     delete_transaction: `delete_transaction('{"id": "${txn}"}')`,
     give_jobs: `give_jobs('[{"id": "${txn}", "splits": []}]', '[]')`,
     update_transfer: `update_transfer('${transfer}', '{"description": "x"}', '[]')`,
@@ -379,10 +389,12 @@ describe('functions', () => {
     ledger_mark: 'ledger_mark()',
     link_transfer: `link_transfer('${txn}', '${txn}', 0, 0, null)`,
     remove_transfer: `remove_transfer('${transfer}', true)`,
+    suggest: suggestMove(w),
     undo_agent_action: `undo_agent_action('${call}')`,
     undo_import: `undo_import('${batch}')`,
     update_job: `update_job('${w.rent}', '{"name": "Rent"}', null)`,
     update_transaction: `update_transaction('${txn}', '{"merchant": "x"}')`,
+    withdraw_suggestion: `withdraw_suggestion('${suggestion}')`,
   })
   it('tell a caller what access it has', async () => {
     const access = async (who: Caller) => ((await attempt(who, 'select my_access() as access')) as Row[])[0]!.access
@@ -395,14 +407,15 @@ describe('functions', () => {
   })
 
   // Not correct_balance or create_transfer: the rows they add are confirmed. Nor archive_job: only the person archives.
-  const AI_CALLS = ['add_transactions', 'assign_money', 'propose_jobs', 'save_splits', 'settle_write', 'update_job']
+  const AI_CALLS = ['add_transactions', 'assign_money', 'propose_jobs', 'save_splits', 'settle_write', 'suggest', 'update_job', 'withdraw_suggestion']
 
-  it('refuse other users, readers and revoked apps, and give an edit AI only its six', async () => {
+  it('refuse other users, readers and revoked apps, and give an edit AI only its eight', async () => {
     const txn = await db.as(mine.me, (sql) => addTxn(sql, mine.checking, -100))
     const { id: transfer } = await db.as(mine.me, (sql) => addTransfer(sql, mine.checking, mine.savings, 100))
     const [batch] = await db.as(mine.me, (sql) => sql('select id from import_batches'))
     const [action] = await db.as(mine.me, (sql) => sql('select call_id from agent_actions limit 1'))
-    const all = calls(mine, txn.id, transfer, batch!.id, action!.call_id)
+    const [suggestion] = (await attempt(editor, `select ${suggestMove(mine)} ->> 'id' as id`)) as Row[]
+    const all = calls(mine, txn.id, transfer, batch!.id, action!.call_id, suggestion!.id)
     expect(Object.keys(all).toSorted()).toEqual(FUNCTIONS.filter((fn) => fn !== 'my_access'))
     await refused(db.as(null, (sql) => sql('select my_access()')), 'permission denied')
     for (const [fn, text] of Object.entries(all)) {
@@ -413,7 +426,9 @@ describe('functions', () => {
       else expect(result, fn).toMatch('not_allowed')
       // These name nothing of mine, so another user just does their own.
       if (['accept_bill', 'finish_checkin', 'keep_checkin_place', 'ledger_mark', 'settle_write'].includes(fn)) continue
-      expect(await attempt(theirs.me, `select ${text}`), fn).toMatch(/not_found|invalid/)
+      // And these two are never for a person.
+      const reason = ['suggest', 'withdraw_suggestion'].includes(fn) ? /not_allowed/ : /not_found|invalid/
+      expect(await attempt(theirs.me, `select ${text}`), fn).toMatch(reason)
     }
   })
 })
