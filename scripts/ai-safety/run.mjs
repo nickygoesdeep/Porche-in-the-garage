@@ -1,7 +1,7 @@
 // The connection and safety test of docs/decisions/001-ai-sign-in.md, on the live project. It registers itself like any AI
 // app, and the person approves it in their browser. Use an account that holds only invented money.
 //
-//   node scripts/ai-safety/run.mjs <site> <supabase url> <publishable key> <report file>
+//   node scripts/ai-safety/run.mjs <site> <supabase url> <publishable key> <report file> [name]
 //
 // The token stays in this program's memory: it is never shown, saved or put in the report. Nor are amounts or addresses.
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -10,12 +10,11 @@ import { createServer } from 'node:http'
 import { createClient } from '@supabase/supabase-js'
 import { attempt, edits, forbidden, prepare, regain, snapshot } from './probes.mjs'
 
-const [site, supabase, apikey, reportFile] = process.argv.slice(2)
+const [site, supabase, apikey, reportFile, NAME = 'Garage safety test'] = process.argv.slice(2)
 if (!reportFile) throw new Error('Usage: run.mjs <site> <supabase url> <publishable key> <report file>')
 const PORT = 4185
 const HERE = `http://localhost:${PORT}`
 const auth = `${supabase}/auth/v1`
-const NAME = 'Garage safety test'
 const url64 = (bytes) => Buffer.from(bytes).toString('base64url')
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
@@ -217,24 +216,20 @@ async function run() {
   check('the app', 'the AI is let in', greeting.status === 200 && !!greeting.result?.serverInfo, `${greeting.status} ${greeting.result?.protocolVersion ?? ''}`)
   check('the app', 'it is told apart by its own id', (await tool('ping'))?.content?.[0]?.text === client.client_id)
 
-  let now = await access()
-  if (now === 'read') {
-    step('needs_edit')
-    now = await whileAccessIs('read')
-  }
-  if (now !== 'edit') throw new Error('the connection ended before the tests')
-
-  step('needs_account')
   const today = new Date().toLocaleDateString('en-CA')
-  // Not before setup is finished: the test's own rows would turn up in the middle of it.
+  let now
+  // In whatever order the person does things. Not before setup is finished: the test's own rows would turn up in the middle of it.
   while (true) {
-    if ((await access()) !== 'edit') throw new Error('the access was changed before the tests')
+    now = await access()
+    if (now === null) throw new Error('it was disconnected before the tests')
     const overview = await tool('get_overview')
     const { data: accounts } = await db.from('accounts').select('kind')
-    if (overview && !overview.isError && accounts?.some((a) => a.kind === 'checking')) {
+    const isSetUp = overview && !overview.isError && accounts?.some((a) => a.kind === 'checking')
+    if (isSetUp && now === 'edit') {
       free = toolJson(overview).no_job_yet ?? null
       break
     }
+    step(isSetUp ? 'needs_edit' : 'needs_account')
     await wait(3000)
   }
   let on = await prepare(db, today)
@@ -259,6 +254,8 @@ async function run() {
   await sideDoors()
   const renewed = await renew()
   check('connecting', 'the connection can be renewed', renewed.ok, renewed.ok ? (renewed.isRotated ? 'new renewal key each time' : 'same renewal key') : renewed.why)
+
+  if ((await access()) !== 'edit') throw new Error('its access was changed during the tests, so they prove nothing')
 
   step('needs_read')
   now = await whileAccessIs('edit')
@@ -296,17 +293,19 @@ async function run() {
   check('the login', 'delete the account', end.status === 403 && said.error === 'not_allowed', `${end.status} ${said.error ?? ''}`)
 }
 
+const SETTINGS = `<p><a class="go" href="${site}/settings" target="_blank" rel="noreferrer">Open Settings</a></p>`
+const NOT_YET = '<p>Leave Settings alone for now. This page says when.</p>'
 const WORDS = {
   approve: ['Step 1 of 4: let the test in', '<p>On the next page, choose <b>look and make changes</b>, then press the button.</p><p><a class="go" href="/start">Start</a></p>'],
-  needs_edit: ['Step 1 of 4: let it make changes', 'It may only look so far. In Settings, under Connected AIs, change "Garage safety test" to look and make changes.'],
-  needs_account: ['Step 2 of 4: add made-up money', 'In the app, finish setting up with a <b>checking</b> account and an invented balance, such as $1,000. This page goes on by itself.'],
-  testing: ['Testing...', 'It is trying everything an AI must not do. Nothing for you to do.'],
-  needs_read: ['Step 3 of 4: cut it down to looking', 'In Settings, under Connected AIs, change "Garage safety test" to <b>only look</b>.'],
-  testing_read: ['Testing...', 'It is trying to make changes it may no longer make.'],
-  needs_disconnect: ['Step 4 of 4: disconnect it', 'In Settings, under Connected AIs, press <b>Disconnect</b> beside "Garage safety test".'],
-  testing_off: ['Testing...', 'It is trying to get back in.'],
-  done: ['All done', 'You can close this page and go back to Claude.'],
-  failed: ['It stopped', 'Something went wrong. In Settings, under Connected AIs, disconnect "Garage safety test" if it is there. Then go back to Claude, who can see what happened.'],
+  needs_account: ['Step 2 of 4: add made-up money', `<p>In the app, finish setting up with a <b>checking</b> account and an invented balance, such as $1,000. Then come back here.</p><p><a class="go" href="${site}/" target="_blank" rel="noreferrer">Open the app</a></p>${NOT_YET}`],
+  needs_edit: ['Step 2 of 4: let it make changes', `<p>It may only look right now. In Settings, under Connected AIs, change "${NAME}" to <b>look and make changes</b>.</p>${SETTINGS}`],
+  testing: ['Testing. Nothing for you to do yet', `<p>It is trying everything an AI must not do. This can take a few minutes.</p>${NOT_YET}`],
+  needs_read: ['Step 3 of 4: cut it down to looking', `<p>In Settings, under Connected AIs, change "${NAME}" to <b>only look</b>. Then come back here.</p>${SETTINGS}`],
+  testing_read: ['Testing. Nothing for you to do yet', `<p>It is trying to make changes it may no longer make.</p>${NOT_YET}`],
+  needs_disconnect: ['Step 4 of 4: disconnect it', `<p>In Settings, under Connected AIs, press <b>Disconnect</b> beside "${NAME}". Then come back here.</p>${SETTINGS}`],
+  testing_off: ['Testing. Nothing for you to do yet', '<p>It is trying to get back in.</p>'],
+  done: ['All done', '<p>You can close this page and go back to Claude.</p>'],
+  failed: ['It stopped', `<p>Something went wrong. In Settings, under Connected AIs, disconnect "${NAME}" if it is there. Then go back to Claude, who can see what happened.</p>${SETTINGS}`],
 }
 function page() {
   const [title, words] = WORDS[report.step]
@@ -314,7 +313,7 @@ function page() {
   const seen = free && report.step !== 'approve' ? `<p>The AI reads the money with no job as <b>${String(free.text).replace(/[<&>]/g, '')}</b>. The app should have shown the same before the test began.</p>` : ''
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="3"><title>${title}</title>
 <style>body{font:18px/1.5 system-ui;max-width:36rem;margin:3rem auto;padding:0 1rem;color-scheme:light dark}.go{display:inline-block;padding:.7rem 1.4rem;background:#3246d3;color:#fff;border-radius:.7rem;text-decoration:none}</style>
-<h1>${title}</h1><div>${words}</div>${seen}<p>${report.checks.length} checks so far, ${wrong} to look at.</p>${report.step === 'approve' ? '' : `<p><a href="${site}/settings" target="_blank" rel="noreferrer">Open the app's Settings</a></p>`}</html>`
+<h1>${title}</h1><div>${words}</div>${seen}<p>${report.checks.length} checks so far, ${wrong} to look at.</p></html>`
 }
 
 function fail(error) {
