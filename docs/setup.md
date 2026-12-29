@@ -18,22 +18,25 @@ what it describes.
 
 Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it in and press **Run**.
 
-## Where the live project stands (28 December 2026)
+## Where the live project stands (29 December 2026)
 
 | Step | |
 | --- | --- |
 | 1. Sign-up closed while you set up | Past: step 3 is proven |
 | 2. Database changes | `0001` to `0011` done |
 | 3. Sign-up check | Done and proven |
-| 4. Only Google | Done: every way in is off, and there are no users. Google comes in step 11 |
+| 4. Only Google | Done: Google is the only way in |
 | 5. Who may join | The owner's address is on the list |
 | 6. Signing key | Done: the project signs with ES256 |
-| 7. Audit logs | Not done |
+| 7. Audit logs | Not done: the first sign-in wrote two entries to the database |
 | 8. The two keys | The publishable key is in use. The secret key is not made or not yet in Vercel |
 | 9. The first deployment | The site is up at `https://porche-in-the-garage.vercel.app`, from `main`. `SUPABASE_SERVICE_KEY` is still missing, so deleting an account can't work yet |
-| 10 to 14 | Not done. Google and the OAuth server are off, so nobody can sign in |
+| 10. Return addresses | Done, checked from outside |
+| 11. Google | Done, in Google's testing mode |
+| 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Not tried: a real Google account that isn't on the list, and deleting an account |
+| 13 and 14 | Not done. The OAuth server is off |
 
-What to do next: step 7, then the secret key (steps 8 and 9), then step 10.
+What to do next: step 7, then the secret key (steps 8 and 9), then the deletion check in step 12.
 
 Change this part when a step is done.
 
