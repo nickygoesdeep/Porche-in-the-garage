@@ -174,7 +174,7 @@ describe('signing in from the consent page', () => {
     await expect(signInWithGoogle(db.auth, page, 'abc123')).resolves.toBeNull()
     expect(auth.signInWithOAuth).toHaveBeenCalledWith({
       provider: 'google',
-      options: { redirectTo: 'https://app.example.test/oauth/consent?authorization_id=abc123' },
+      options: { redirectTo: 'https://app.example.test/oauth/consent?authorization_id=abc123', queryParams: { prompt: 'select_account' } },
     })
   })
 

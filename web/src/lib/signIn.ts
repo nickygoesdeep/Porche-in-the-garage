@@ -5,7 +5,8 @@ import { APP_NAME, SIGNUPS_CLOSED } from '../../../core/src/config.js'
 export async function continueWithGoogle(auth: Pick<SupabaseClient['auth'], 'signInWithOAuth'>, redirectTo: string): Promise<string | null> {
   let failure: unknown
   try {
-    const { error } = await auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })
+    // Without this, Google passes someone it remembers straight through, as whichever account it likes. It asks for no password either way.
+    const { error } = await auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } })
     if (!error) return null
     failure = error
   } catch (error) {
