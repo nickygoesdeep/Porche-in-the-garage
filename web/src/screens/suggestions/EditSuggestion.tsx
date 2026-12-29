@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { workOut } from '../../../../core/src/aiSuggestions.js'
 import { useApp } from '../../lib/app.js'
-import { changed, type Part } from '../../lib/suggestionGroups.js'
-import { fieldsFor, readFields, type PartErrors, type PartFields } from '../../lib/suggestionFields.js'
-import { suggestionWords } from '../../lib/suggestionWords.js'
+import { changed, type Around, type Part } from '../../lib/suggestionGroups.js'
+import { fieldsFor, GONE, readFields, type PartErrors, type PartFields } from '../../lib/suggestionFields.js'
+import { changeWords, inLine } from '../../lib/suggestionWords.js'
 import { CheckField } from '../../ui/fields.js'
 import { Form } from '../../ui/Form.js'
 import { Problem } from '../../ui/Problem.js'
@@ -12,7 +12,7 @@ import { EditPart } from './EditPart.js'
 interface Props {
   parts: Part[]
   suggestionId: string
-  waitingJobs: ReadonlyMap<string, string>
+  ctx: Around
   onDone: (parts: Part[]) => void
   onCancel: () => void
 }
@@ -21,7 +21,7 @@ interface Props {
 const NO_SAVE = { busy: false, error: null, run: async () => true }
 
 /** Changes a suggestion before it is approved, one part at a time, or leaves parts out. */
-export function EditSuggestion({ parts, suggestionId, waitingJobs, onDone, onCancel }: Props) {
+export function EditSuggestion({ parts, suggestionId, ctx, onDone, onCancel }: Props) {
   const { data, today } = useApp()
   const { ledger } = data
   const isOne = parts.length === 1
@@ -32,19 +32,23 @@ export function EditSuggestion({ parts, suggestionId, waitingJobs, onDone, onCan
   const [isEmpty, setIsEmpty] = useState(false)
   const words = useMemo(() => {
     const changes = parts.map((p) => p.change)
-    const worked = workOut(changes, ledger, { today, suggestionId, hasOpenPromise: false, waitingJobs: new Map(waitingJobs) })
-    return suggestionWords(changes, worked, ledger, today)
-  }, [parts, ledger, today, suggestionId, waitingJobs])
+    const worked = workOut(changes, ledger, { ...ctx, suggestionId })
+    return changeWords(changes, worked, ledger, ctx.today, ctx.newJobs)
+  }, [parts, ledger, suggestionId, ctx])
 
-  const read = (at: number) => {
-    const fields = typed.get(at)
-    return fields ? readFields(parts[at]!.change, fields, ledger, today) : { change: parts[at]!.change }
+  /** A part that was never opened stays as it came. */
+  const read = (at: number): ReturnType<typeof readFields> => {
+    const { change } = parts[at]!
+    const fields = typed.get(at) ?? (at === open ? fieldsFor(change, ledger, today) : null)
+    if (fields) return readFields(change, fields, ledger, today, ctx.waitingJobs)
+    return at === open ? { errors: { gone: GONE } } : { change }
   }
   /** Leaves the one that is open, unless something in it needs correcting. */
   function goTo(next: number | null): boolean {
     const found = open === null || out.has(open) ? null : read(open)
-    setErrors(found && 'errors' in found ? found.errors : {})
-    if (found && 'errors' in found) return false
+    const wrong = found && 'errors' in found && !found.errors.gone ? found.errors : null
+    setErrors(wrong ?? {})
+    if (wrong) return false
     setOpen(next)
     return true
   }
@@ -61,7 +65,14 @@ export function EditSuggestion({ parts, suggestionId, waitingJobs, onDone, onCan
       setIsEmpty(true)
       return false
     }
-    if (!goTo(open)) return false
+    // One that was closed can need correcting too, when a job went since.
+    const wrong = [open, ...typed.keys()].find((at) => at !== null && !out.has(at) && 'errors' in read(at))
+    if (wrong !== undefined && wrong !== null) {
+      const found = read(wrong)
+      setOpen(wrong)
+      setErrors('errors' in found ? found.errors : {})
+      return false
+    }
     onDone(
       parts.map((part, at) => {
         const found = out.has(at) ? part : read(at)
@@ -84,15 +95,18 @@ export function EditSuggestion({ parts, suggestionId, waitingJobs, onDone, onCan
     >
       <ul className="edit-parts">
         {parts.map((part, at) => {
-          const { title, facts } = words[at]!
+          const { title, facts, quote } = words[at]!
           const isOpen = open === at
-          const fields = typed.get(at) ?? (isOpen ? fieldsFor(part.change, ledger, today) : null)
+          const start = isOpen ? fieldsFor(part.change, ledger, today) : null
+          // What was typed is no use once what it is about has gone.
+          const fields = start && (typed.get(at) ?? start)
           return (
             <li key={at}>
               {!isOne && (
                 <>
                   <h4>{title}</h4>
-                  {!isOpen && facts.length > 0 && <p className="hint">{facts.map((f) => `${f.label}: ${f.after}`).join(' · ')}</p>}
+                  {!isOpen && facts.length > 0 && <p className="hint">{inLine(facts)}</p>}
+                  {!isOpen && quote && <p className="says">“{quote}”</p>}
                   <CheckField label="Leave this out" name={`Leave this out: ${title}`} checked={out.has(at)} onChange={(isOut) => leaveOut(at, isOut)} />
                 </>
               )}
@@ -101,11 +115,13 @@ export function EditSuggestion({ parts, suggestionId, waitingJobs, onDone, onCan
                   change={part.change}
                   fields={fields}
                   errors={errors}
-                  waitingJobs={waitingJobs}
+                  waitingJobs={ctx.waitingJobs}
                   onChange={(now) => setTyped((all) => new Map([...all, [at, now]]))}
                 />
               )}
-              {isOpen && !fields && <p className="hint">What this is about has gone, so there is nothing to change. You can only leave it out.</p>}
+              {isOpen && !fields && (
+                <p role="status">{GONE} {isOne ? 'Cancel, then decline it.' : 'You can only leave it out.'}</p>
+              )}
               {!isOne && !out.has(at) && (
                 <button type="button" className="button text start-line" aria-expanded={isOpen} aria-label={`${isOpen ? 'Close' : 'Change'} ${title}`} onClick={() => goTo(isOpen ? null : at)}>
                   {isOpen ? 'Close' : typed.has(at) ? 'Change again' : 'Change'}

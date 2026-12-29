@@ -36,7 +36,7 @@ export function EditPart({ change, fields, errors, waitingJobs, onChange }: Prop
     return (
       <div className="picked">
         <div className="field-row">
-          <JobSelect label="From" value={now.from} onChange={(from) => set({ from })} waiting={waitingJobs} />
+          <JobSelect label="From" value={now.from} onChange={(from) => set({ from })} error={errors.from} waiting={waitingJobs} />
           <JobSelect label="To" value={now.to} onChange={(to) => set({ to })} error={errors.to} waiting={waitingJobs} />
         </div>
         <TextField label="Amount" type="money" value={now.amount} onChange={(amount) => set({ amount })} error={errors.amount} />

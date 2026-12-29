@@ -3,7 +3,7 @@ import { placeOf } from '../../../core/src/activity.js'
 import { NO_JOB } from '../../../core/src/activityList.js'
 import type { Ledger } from '../../../core/src/types.js'
 import { changesTo, fieldsOfJob, readJobFields, type JobErrors, type JobFields } from './jobFields.js'
-import { fieldsOfTxn, readTxnFields, type TxnErrors, type TxnFields } from './txnFields.js'
+import { CHOOSE_JOB, fieldsOfTxn, readTxnFields, type TxnErrors, type TxnFields } from './txnFields.js'
 import { moneyText, readMoney } from './typedMoney.js'
 
 /** What the form holds for one suggested change. */
@@ -15,9 +15,14 @@ export type PartFields =
   | { kind: 'promise'; now: { amount: string; text: string } }
 
 export interface PartErrors extends JobErrors, TxnErrors {
+  from?: string
   to?: string
   text?: string
+  /** What it is about was deleted meanwhile. */
+  gone?: string
 }
+
+export const GONE = 'What this is about has gone, so there is nothing to change.'
 
 const jobIdOf = (choice: string) => (choice === NO_JOB ? null : choice)
 /** The interest rate is kept on the card or loan, so no suggestion about a job has one. Without an account the form doesn't ask. */
@@ -66,10 +71,24 @@ const above = (typed: string): { cents: number } | { problem: string } => {
   return 'cents' in read && read.cents === 0 ? { problem: 'Type an amount above $0.' } : read
 }
 
-/** The change as typed, or what needs correcting. Whether it can be saved is worked out on the card, as for any other. */
-export function readFields(c: Change, f: PartFields, l: Ledger, today: string): { change: Change } | { errors: PartErrors } {
+/** Without the choice of a job that is no longer there, so that another has to be chosen. */
+function withoutGone(f: PartFields, isThere: (choice: string) => boolean): PartFields {
+  const known = (choice: string) => (isThere(choice) ? choice : '')
+  if (f.kind === 'move') return { ...f, now: { ...f.now, from: known(f.now.from), to: known(f.now.to) } }
+  if (f.kind === 'txn') return { ...f, now: { ...f.now, parts: f.now.parts.map((p) => ({ ...p, choice: known(p.choice) })) } }
+  return f
+}
+
+/**
+ * The change as typed, or what needs correcting. Whether it can be saved is worked out on the card, as for any other.
+ * `waiting` are the new jobs that others may be for, by id.
+ */
+export function readFields(c: Change, typed: PartFields, l: Ledger, today: string, waiting: ReadonlyMap<string, string>): { change: Change } | { errors: PartErrors } {
+  const start = fieldsFor(c, l, today)
+  if (!start) return { errors: { gone: GONE } }
+  const f = withoutGone(typed, (id) => id === NO_JOB || waiting.has(id) || l.jobs.some((j) => j.id === id))
   // One that was only looked at stays exactly as it came.
-  if (JSON.stringify(f) === JSON.stringify(fieldsFor(c, l, today))) return { change: c }
+  if (JSON.stringify(f) === JSON.stringify(start)) return { change: c }
   if (c.type === 'add_job' && f.kind === 'job') {
     const read = readJobFields(f.now)
     return 'errors' in read ? read : { change: { type: c.type, ...read.value, accountId: c.accountId } }
@@ -97,10 +116,11 @@ export function readFields(c: Change, f: PartFields, l: Ledger, today: string): 
   if (c.type === 'move' && f.kind === 'move') {
     const [read, fromJobId, toJobId] = [above(f.now.amount), jobIdOf(f.now.from), jobIdOf(f.now.to)]
     const errors: PartErrors = {
-      ...(fromJobId === toJobId && { to: 'Choose two different places for the money.' }),
+      ...(fromJobId === '' && { from: CHOOSE_JOB }),
+      ...(toJobId === '' ? { to: CHOOSE_JOB } : fromJobId === toJobId && { to: 'Choose two different places for the money.' }),
       ...('problem' in read && { amount: read.problem }),
     }
-    return 'cents' in read && !errors.to ? { change: { ...c, fromJobId, toJobId, amount: read.cents } } : { errors }
+    return 'cents' in read && !errors.from && !errors.to ? { change: { ...c, fromJobId, toJobId, amount: read.cents } } : { errors }
   }
   if (c.type === 'promise' && f.kind === 'promise') {
     if (c.kind === 'own_words') {

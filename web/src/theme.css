@@ -1502,7 +1502,9 @@ nav .rail-only {
 }
 .from > *,
 .says,
-.decide h4 {
+.decide h4,
+.decide p,
+.decide dd {
   overflow-wrap: anywhere;
 }
 .only {

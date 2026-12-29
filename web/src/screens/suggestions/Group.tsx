@@ -1,16 +1,17 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatDay, todayIn } from '../../../../core/src/dates.js'
 import type { Ledger } from '../../../../core/src/types.js'
 import { useApp } from '../../lib/app.js'
 import { agentName, plainText } from '../../lib/plainText.js'
 import { count } from '../../lib/signed.js'
-import { lookAtAll, lookAtEach, type Around, type Group as GroupOf, type Part } from '../../lib/suggestionGroups.js'
-import { figureFacts, headline, suggestionWords } from '../../lib/suggestionWords.js'
+import { lookAtAll, lookAtEach, type Around, type Group as GroupOf, type Look, type Part } from '../../lib/suggestionGroups.js'
+import { changeWords, differing, figureFacts, headline, isAllShown, suggestionWords } from '../../lib/suggestionWords.js'
 import type { Approving, Ended } from '../../lib/useApprove.js'
 import type { PanelState } from '../../lib/usePanel.js'
 import { WillDo } from '../../ui/EffectList.js'
 import { Facts } from '../../ui/Facts.js'
 import { Icon } from '../../ui/Icon.js'
+import { Panel } from '../../ui/Panel.js'
 import { SuggestionCard } from './SuggestionCard.js'
 
 export interface Pressed {
@@ -81,7 +82,7 @@ function Open({ group, ledger, ctx, approving, panel, decide, troubleAt, onEdit 
             item={item}
             look={looks.get(item.s.id) ?? null}
             today={today}
-            waitingJobs={ctx.waitingJobs}
+            ctx={ctx}
             approving={approving}
             panel={panel}
             decide={decide}
@@ -99,13 +100,24 @@ function Open({ group, ledger, ctx, approving, panel, decide, troubleAt, onEdit 
 type TogetherProps = Pick<Props, 'group' | 'ledger' | 'ctx' | 'approving' | 'panel' | 'decide'> & { looks: ReturnType<typeof lookAtEach>; trouble: ReactNode }
 
 /** What all of those shown come to, one after another. */
-function Together({ group: { id, items, shown }, ledger, ctx, approving, panel, decide, looks, trouble }: TogetherProps) {
+function Together({ group: { id, shown }, ledger, ctx, approving, panel, decide, looks, trouble }: TogetherProps) {
   const { readOnly, today } = useApp()
   const { each, total } = useMemo(() => lookAtAll(shown, ledger, ctx), [shown, ledger, ctx])
   const inTheWay = each.filter((e) => e.worked.problems.length > 0)
   // What is wrong with one by itself is on its own card already.
   const clash = inTheWay.find((e) => looks.get(e.s.id)!.worked.problems.length === 0)
-  const isOff = inTheWay.length > 0 || each.length < shown.length
+  const wordsOf = ({ changes, worked, on }: Look) => changeWords(changes, worked, on, today, ctx.newJobs)
+  const isOff = inTheWay.length > 0 || each.length < shown.length || each.some((e) => !isAllShown(e.changes, wordsOf(e)))
+  // What is approved is each as it is after the ones before it, which can say something else than its card.
+  const others = isOff ? [] : each.flatMap((e) => differing(wordsOf(looks.get(e.s.id)!), wordsOf(e)))
+  const [isAsking, setIsAsking] = useState(false)
+  const opener = useRef<HTMLButtonElement>(null)
+  async function declineAll() {
+    const ended = await approving.declineAll(shown.map((i) => i.s))
+    // The group may go on with those that weren't shown yet.
+    setIsAsking(false)
+    return ended
+  }
   const isChanging = shown.some(({ s }) => s.id === panel.open)
   const n = shown.length
   const first = shown[0]!.s.id
@@ -117,13 +129,20 @@ function Together({ group: { id, items, shown }, ledger, ctx, approving, panel, 
           <Icon name="warning" />
           <span>
             {clash
-              ? `Together these don't fit. ${headline(clash.changes, suggestionWords(clash.changes, clash.worked, clash.on, today))}: ${clash.worked.problems[0]!.text}`
+              ? `Together these don't fit. ${headline(clash.changes, suggestionWords(clash.changes, clash.worked, clash.on, today, ctx.newJobs))}: ${clash.worked.problems[0]!.text}`
               : "They can't be approved all at once until each one above can be."}
           </span>
         </p>
       ) : (
         <>
           <Facts facts={figureFacts(total)} />
+          {others.length > 0 && <p className="hint">Different from above, once the ones before it are saved:</p>}
+          {others.map(({ title, facts }, i) => (
+            <div key={i} className="change">
+              <h4>{title}</h4>
+              <Facts facts={facts} />
+            </div>
+          ))}
           <WillDo after={total.after} />
         </>
       )}
@@ -136,16 +155,29 @@ function Together({ group: { id, items, shown }, ledger, ctx, approving, panel, 
         >
           Approve all {n}
         </button>
-        <button
-          className="button text"
-          disabled={readOnly || isChanging}
-          onClick={() =>
-            void decide({ at: id, first, of: items.length, verb: 'declined', done: `All ${items.length} declined.` }, () => approving.declineAll(items.map((i) => i.s)))
-          }
-        >
-          Decline all {items.length}
+        <button ref={opener} className="button text" disabled={readOnly || isChanging} aria-expanded={isAsking} onClick={() => setIsAsking(!isAsking)}>
+          Decline all {n}
         </button>
       </div>
+      {isAsking && (
+        <Panel title={`Decline all ${n}?`}>
+          <p>Nothing in them happens, and they leave this page. This can't be undone.</p>
+          <div className="actions">
+            <button className="button" disabled={readOnly} onClick={() => void decide({ at: id, first, of: n, verb: 'declined', done: `All ${n} declined.` }, declineAll)}>
+              Decline all {n}
+            </button>
+            <button
+              className="button text"
+              onClick={() => {
+                setIsAsking(false)
+                opener.current?.focus()
+              }}
+            >
+              Keep them
+            </button>
+          </div>
+        </Panel>
+      )}
     </div>
   )
 }

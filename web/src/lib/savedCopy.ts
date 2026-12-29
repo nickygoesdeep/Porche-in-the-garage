@@ -15,8 +15,8 @@ export interface AppData {
   rules: Rule[]
   imports: ImportBatch[]
   dismissed: Dismissal[]
-  /** Those from connected AIs that the person has still to decide, oldest first. */
-  suggestions: AiSuggestion[]
+  /** Those from connected AIs that the person has still to decide, oldest first. Null in a copy that had no room for them. */
+  suggestions: AiSuggestion[] | null
   loadedAt: number
 }
 
@@ -27,6 +27,8 @@ export interface AppData {
 const KEY = 'saved-copy'
 /** Change this when the shape of the data changes, so an old copy is dropped instead of misread. */
 const VERSION = 8
+/** An AI can leave 5 MB of suggestions, which is all that a browser keeps for a site. Signing in and saving need room too. */
+const MOST_SUGGESTED = 1_000_000
 
 const record = (what: string, error: unknown) => console.warn(what, error instanceof Error ? error.name : 'unknown')
 
@@ -59,8 +61,17 @@ export function readCopy(userId: string): AppData | null {
 /** Replaces the copy, unless this person has signed out since the data was asked for. */
 export function writeCopy(userId: string, data: AppData): void {
   if (signedInUserId() !== userId) return
+  const keep = (kept: AppData) => localStorage.setItem(KEY, JSON.stringify({ version: VERSION, userId, data: kept }))
+  const without = { ...data, suggestions: null }
   try {
-    localStorage.setItem(KEY, JSON.stringify({ version: VERSION, userId, data }))
+    if (JSON.stringify(data.suggestions).length > MOST_SUGGESTED) return keep(without)
+    try {
+      return keep(data)
+    } catch (error) {
+      if (!data.suggestions?.length) throw error
+      record('no room to keep the suggestions', error)
+    }
+    keep(without)
   } catch (error) {
     // Full, or not allowed. An older copy would show older money, so none is kept.
     record('could not keep a copy', error)

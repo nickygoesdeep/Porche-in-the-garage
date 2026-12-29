@@ -64,6 +64,7 @@ describe('looking at suggestions', () => {
     // Typing another amount meanwhile doesn't lose it.
     const typed = changed(included, { ...included.change, amount: -200 } as typeof included.change)
     expect(typed.asks).toBe(true)
+    expect([part!.isMine, included.isMine, typed.isMine]).toEqual([false, false, true])
     expect(answered(typed, false).change).toMatchObject({ amount: -200, jobId: 'Rent' })
   })
 
@@ -71,6 +72,7 @@ describe('looking at suggestions', () => {
     const job = suggestion('g', [{ ...add, name: 'Ti\u202Eres' }])
     const items = toItems([job], new Map())
     expect(around(items, [], TODAY).waitingJobs).toEqual(new Map([[job.id, 'Ti res']]))
+    expect(around(items, [], TODAY).newJobs.get(job.id)).toMatchObject({ id: job.id, kind: 'goal', target: usd(600), archived: false })
     const out = toItems([job], new Map([[job.id, items[0]!.parts!.map((p) => ({ ...p, out: true }))]]))
     expect(around(out, [], TODAY).waitingJobs.size).toBe(0)
   })

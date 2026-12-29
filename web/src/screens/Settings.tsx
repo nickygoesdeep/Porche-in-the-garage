@@ -30,7 +30,7 @@ export function Settings({ tools }: { tools: AccountTools }) {
         </section>
       )}
       {/* Before setup is finished there is no page to look them over on. */}
-      <ConnectedAis tools={tools} loadedAt={data.loadedAt} waiting={isSetUp ? data.suggestions.length : 0} />
+      <ConnectedAis tools={tools} loadedAt={data.loadedAt} waiting={isSetUp ? (data.suggestions?.length ?? 0) : 0} />
       <DataAndAccount tools={tools} />
     </>
   )

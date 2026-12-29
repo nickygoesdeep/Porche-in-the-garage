@@ -26,7 +26,7 @@ export function AiSuggestions() {
   const [wrong, setWrong] = useState<WhatWentWrong | null>(null)
   const [hasApproved, setHasApproved] = useState(false)
 
-  const items = useMemo(() => toItems(suggestions, edits), [suggestions, edits])
+  const items = useMemo(() => toItems(suggestions ?? [], edits), [suggestions, edits])
   const groups = useMemo(() => toGroups(items, opened), [items, opened])
   const ctx = useMemo(() => around(items, promises, today), [items, promises, today])
 
@@ -38,21 +38,25 @@ export function AiSuggestions() {
     setWrong(null)
     // What was pressed may go, and then the next one stands in its place.
     const place = headings().findIndex(nameOf(what.first))
-    const { outcome, done } = await run()
+    const { outcome, done, reason } = await run()
     if (what.verb === 'saved' && done > 0) setHasApproved(true)
     if (outcome === 'saved') return say(what.done, () => headings()[place])
-    setWrong({ at: what.at, outcome, done, of: what.of, verb: what.verb })
+    setWrong({ at: what.at, outcome, reason, done, of: what.of, verb: what.verb })
     focusNext(() => headings()[place])
   }
 
   const isOnPage = wrong && groups.some((g) => g.isOpen && (g.id === wrong.at ? g.shown.length > 1 : g.shown.some((i) => i.s.id === wrong.at)))
-  const trouble = wrong && <Trouble wrong={wrong} save={approving.save} onLoad={() => setWrong(null)} />
+  const trouble = wrong && <Trouble wrong={wrong} onLoad={() => setWrong(null)} />
 
   return (
     <div ref={page} className="decide">
       <BackLink to="/">Home</BackLink>
       <Title>Suggestions from your AIs</Title>
-      <p className="lead">{suggestions.length === 0 ? 'Nothing is waiting for you.' : 'Nothing here has happened yet. You decide.'}</p>
+      <p className="lead">
+        {suggestions === null
+          ? "Suggestions can't be shown offline. They'll be here once you're connected again."
+          : suggestions.length === 0 ? 'Nothing is waiting for you.' : 'Nothing here has happened yet. You decide.'}
+      </p>
       <Said said={said} />
       {hasApproved && (
         <a {...linkTo('/settings/ai-log')} className="button text start-line">

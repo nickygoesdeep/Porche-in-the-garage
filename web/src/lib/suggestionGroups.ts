@@ -1,6 +1,7 @@
 import { inOrder, readChanges, workOut, workOutAll, type Change, type Worked } from '../../../core/src/aiSuggestions.js'
+import { MOST_NAME } from '../../../core/src/limits.js'
 import type { Promise_ } from '../../../core/src/promises.js'
-import type { Ledger } from '../../../core/src/types.js'
+import type { Job, Ledger } from '../../../core/src/types.js'
 import type { AiSuggestion } from '../../../data/aiSuggestions.js'
 import { plainText } from './plainText.js'
 
@@ -13,6 +14,8 @@ export interface Part {
   asks: boolean
   /** The job a purchase was to have. One already in the starting balance can't have any, so it waits here in case of a new answer. */
   jobId: string | null
+  /** The person typed something else than what was suggested. */
+  isMine: boolean
 }
 /** What the person changed, by suggestion. Only on this page: nothing of it is saved until they approve. */
 export type Edits = ReadonlyMap<string, Part[]>
@@ -39,14 +42,14 @@ export interface Group {
 const MOST_SUGGESTIONS = 20
 const MOST_CHANGES = 500
 
-const startOf = (change: Change): Part => ({ change, out: false, ...purchaseOf(change) })
+const startOf = (change: Change): Part => ({ change, out: false, isMine: false, ...purchaseOf(change) })
 const purchaseOf = (c: Change) => ({ asks: c.type === 'add_transaction' && c.inStart === null, jobId: c.type === 'add_transaction' ? c.jobId : null })
 
 /** The part with what the person typed in place of it. */
 export function changed(part: Part, change: Change): Part {
   const { asks, jobId } = purchaseOf(change)
   const isInStart = change.type === 'add_transaction' && change.inStart === true
-  return { ...part, change, asks: part.asks || asks, jobId: isInStart ? part.jobId : jobId }
+  return { ...part, change, isMine: part.isMine || change !== part.change, asks: part.asks || asks, jobId: isInStart ? part.jobId : jobId }
 }
 
 /** The part once the person said whether the starting balance already includes it. */
@@ -94,14 +97,26 @@ export interface Around {
   hasOpenPromise: boolean
   /** New jobs still waiting, by the suggestion that would add them. */
   waitingJobs: Map<string, string>
+  /** The same ones as they would be. */
+  newJobs: ReadonlyMap<string, Job>
+}
+
+/** The job that a suggestion would add, by the id it would have: the suggestion's own. */
+export function newJobsOf(id: string, changes: Change[]): Map<string, Job> {
+  return new Map(
+    changes.flatMap((c): [string, Job][] => {
+      if (c.type !== 'add_job') return []
+      const { type: _, ...job } = c
+      return [[id, { ...job, id, archived: false, paidThrough: null, paymentsAfter: null }]]
+    }),
+  )
 }
 
 /** What there is besides the ledger that a suggestion depends on. */
 export function around(items: Item[], promises: Promise_[], today: string): Around {
-  const jobs = items.flatMap(({ s, parts }) =>
-    keptOf(parts ?? []).flatMap((c): [string, string][] => (c.type === 'add_job' ? [[s.id, plainText(c.name, 60)]] : [])),
-  )
-  return { today, hasOpenPromise: promises.some((p) => p.result === 'open'), waitingJobs: new Map(jobs) }
+  const newJobs = new Map(items.flatMap(({ s, parts }) => [...newJobsOf(s.id, keptOf(parts ?? []))]))
+  const waitingJobs = new Map([...newJobs].map(([id, { name }]) => [id, plainText(name, MOST_NAME)]))
+  return { today, hasOpenPromise: promises.some((p) => p.result === 'open'), waitingJobs, newJobs }
 }
 
 /** One that can be read, with what approving it would do. */

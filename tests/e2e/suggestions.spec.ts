@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { addDays } from '../../core/src/dates.js'
 import { loadSuggestions, sendSuggestion, type SuggestionKind } from '../../data/aiSuggestions.js'
 import { connectAgent, disconnectAgent } from '../../data/agents.js'
-import { addTxns, updateJob } from '../../data/writes.js'
+import { addTxns, deleteTxn, updateJob } from '../../data/writes.js'
 import { aiKey } from '../db/approved.js'
 import { faint, faults } from './faults.js'
 import { expect, heading, notices, signIn, test } from './fixtures.js'
@@ -13,6 +13,7 @@ import { usd, World, type Where } from './world.js'
 const TRIES = 4
 const SLOW = { timeout: 15_000 }
 const CHANGED = 'Your figures have changed. Look again, then approve.'
+const ALREADY = 'That was already approved, so nothing was saved just now.'
 const TITLE = 'Suggestions from your AIs'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -147,6 +148,8 @@ test('changing a part, or leaving one out, saves only what is left', async ({ pa
   await button(page, 'Use these changes').click()
   await expect(it).toContainText('Purchase: Bakery, $9')
   await expect(it).toContainText('You left out 1 other change.')
+  await expect(it.locator('.change', { hasText: 'Bakery' })).toContainText('You changed this.')
+  await expect(it.locator('.change', { hasText: 'Corner Cafe' })).not.toContainText('You changed this.')
   await expect(it).toContainText(/Everyday balanceWas \$1,000\s*Now \$979/)
   await expect(button(page, 'Change it: 2 purchases')).toBeFocused()
   expect((await w.load()).txns).toEqual([])
@@ -265,11 +268,37 @@ test('one that never arrived is still there, and can be approved again', async (
   network.fail('POST', '/approve_suggestion', 'late')
   await button(page, /^Approve/).click()
   await expect(page.getByRole('alert')).toContainText('Nothing was saved.')
-  // The first press arrives after all, before the second.
+  // The first press arrives after all, before the second, which has another amount.
   await network.deliverLate()
+  await button(page, /^Change it/).click()
+  await page.getByLabel('Amount', { exact: true }).fill('9')
+  await button(page, 'Use these changes').click()
+  await button(page, 'Approve: Purchase: Corner Cafe, $9').click()
+  await expect(page.getByRole('alert')).toHaveText(ALREADY)
+  await expect(page.getByRole('main')).not.toContainText(/\$9|Saved/)
+  expect((await w.load()).txns.map((t) => t.amount)).toEqual([-usd(12)])
+  await page.getByRole('link', { name: 'See what was saved' }).click()
+  await expect(page.getByRole('main')).toContainText('$12')
+})
+
+test('a second press with other amounts, whose answer is lost, is not taken for the first', async ({ page, backend, person, network }) => {
+  const w = await world({ backend, person })
+  await (await helper({ backend, person })).suggest('purchases', [buy(w, 12)])
+  await open(page)
+  network.fail('POST', '/approve_suggestion', 'late')
   await button(page, /^Approve/).click()
-  await expect(said(page, 'Saved')).toBeVisible()
-  expect((await w.load()).txns).toHaveLength(1)
+  await expect(page.getByRole('alert')).toContainText('Nothing was saved.')
+  await button(page, /^Change it/).click()
+  await page.getByLabel('Amount', { exact: true }).fill('9')
+  await button(page, 'Use these changes').click()
+  const release = network.hold('/approve_suggestion')
+  const asked = page.waitForRequest((r) => r.url().endsWith('/approve_suggestion'))
+  await button(page, /^Approve/).click()
+  await asked
+  await network.deliverLate()
+  release('dropped')
+  await expect(page.getByRole('alert')).toHaveText(ALREADY)
+  expect((await w.load()).txns.map((t) => t.amount)).toEqual([-usd(12)])
 })
 
 test('says so when nothing can tell whether it was saved, and loads again', async ({ page, backend, person, network }) => {
@@ -297,7 +326,7 @@ test('one already approved on another device is not declined, and one taken back
   await backend.db.owner("update ai_suggestions set state = 'approved' where id = $1", [mine])
   await backend.db.owner("update ai_suggestions set state = 'withdrawn', content = null where id = $1", [theirs])
   await button(page, /^Decline: Purchase/).click()
-  await expect(page.getByRole('alert')).toHaveText('That was already decided, here or on another device.')
+  await expect(page.getByRole('alert')).toHaveText("That was already approved, so it couldn't be declined.")
   await expect(page.getByText('Nothing is waiting for you.')).toBeVisible()
   expect((await w.load()).assignments).toHaveLength(1)
 })
@@ -327,6 +356,14 @@ test('two that are too much together say so, and one by itself has nothing for a
   await expect(button(page, 'Approve all 2')).toBeDisabled()
   await expect(page.getByRole('heading', { name: /together$/ })).toHaveCount(1)
   await button(page, 'Decline all 2').click()
+  const ask = page.getByRole('region', { name: 'Decline all 2?' })
+  await expect(ask.getByRole('heading')).toBeFocused()
+  await ask.getByRole('button', { name: 'Keep them' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(button(page, 'Decline all 2')).toBeFocused()
+  await expect(page.locator('.decide li.card')).toHaveCount(3)
+  await button(page, 'Decline all 2').click()
+  await ask.getByRole('button', { name: 'Decline all 2' }).click()
   await expect(said(page, 'All 2 declined.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Move $1 to Rent' })).toBeFocused()
   await expect(page.getByRole('button', { name: / all / })).toHaveCount(0)
@@ -371,7 +408,7 @@ test("when one of them can't be saved, it says which were", async ({ page, backe
   await plan(await helper({ backend, person }), w)
   await open(page)
   await throughTwo(page, () => network.fail('POST', '/approve_suggestion', 'refused'))
-  await expect(page.getByRole('alert')).toHaveText('2 of 3 saved. The rest are still here.')
+  await expect(page.getByRole('alert')).toHaveText("2 of 3 saved. The rest are still here. The next one didn't get through.")
   await expect(page.locator('.decide h3')).toHaveText(['Move $150 to Tires'])
   await expect(page.getByRole('heading', { name: 'Move $150 to Tires' })).toBeFocused()
   expect(await w.free()).toBe(usd(700))
@@ -403,6 +440,101 @@ test('"Approve all" stops when something else changed meanwhile', async ({ page,
   await expect(together(page, 3).getByRole('alert')).toHaveText(CHANGED)
   await expect(together(page, 3)).toContainText(/Free moneyWas \$940\s*Now \$540/)
   expect((await w.load()).jobs.map((j) => j.name)).not.toContain('Tires')
+})
+
+test('a change to a job that is only suggested shows all of it, alone and together', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  const tires = await ai.suggest('plan', [{ type: 'add_job', name: 'Tires', kind: 'goal', target: usd(600) }], 'Plan')
+  await ai.suggest('plan', [{ type: 'change_job', job_id: tires, fields: ['name', 'target'], name: 'Boat', target: usd(9000) }], 'Plan')
+  await open(page)
+  const it = card(page, 'Change the job "Tires"')
+  await expect(it).toContainText(/NameWas Tires\s*Now Boat/)
+  await expect(it).toContainText(/AmountWas \$600\s*Now \$9,000/)
+  await expect(it.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
+  await button(page, 'Approve all 2').click()
+  await expect(said(page, 'All 2 saved.')).toBeVisible()
+  expect((await w.load()).jobs.find((j) => j.name === 'Boat')).toMatchObject({ target: usd(9000) })
+})
+
+test('a promise in a group shows all that must be paid once the rest is saved', async ({ page, backend, person }) => {
+  const w = new World({ backend, person })
+  await w.account('Everyday', 'checking', usd(1000))
+  await w.account('Visa', 'card', -usd(540), usd(500))
+  await w.ready()
+  const ai = await helper({ backend, person })
+  await ai.suggest('purchases', [buy(w, 25, 'Shop', { account_id: w.accounts.Visa!, job_id: null })], 'Plan')
+  await ai.suggest('promise', [{ type: 'promise', kind: 'pay_debt', account_id: w.accounts.Visa!, amount: usd(100) }], 'Plan')
+  await open(page)
+  await expect(card(page, 'Promise: $100 to Visa')).toContainText('To pay in all, with new charges$140')
+  await expect(together(page, 2)).toContainText('To pay in all, with new charges$165')
+  await button(page, 'Approve all 2').click()
+  await expect(said(page, 'All 2 saved.')).toBeVisible()
+  expect((await backend.db.owner('select pay_told from promises where user_id = $1', [person.sub])).map((r) => Number(r.pay_told))).toEqual([usd(165)])
+})
+
+test('a promise in its own words and a long name are there in full', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  const words = `Call the bank ${'and ask again '.repeat(30)}about the fee`
+  const name = `${'Winter '.repeat(13)}tires`
+  const description = `${'Corner Cafe by the '.repeat(9)}river`
+  await ai.suggest('promise', [{ type: 'promise', kind: 'own_words', text: words }])
+  await ai.suggest('plan', [{ type: 'add_job', name, kind: 'goal' }])
+  await ai.suggest('purchases', [buy(w, 12, description)])
+  await open(page)
+  await expect(card(page, 'Promise for this week')).toContainText(`“${words}”`)
+  await expect(page.getByRole('heading', { name: `New job: ${name}` })).toBeVisible()
+  await expect(page.locator('.decide li.card').last()).toContainText(description)
+})
+
+test('several purchases are a line each, with what is wrong below', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  await (await helper({ backend, person })).suggest('purchases', [buy(w, 12), buy(w, 20, 'Book Nook', { job_id: randomUUID() })])
+  await open(page)
+  const line = (text: string) => page.locator('.decide .change', { has: page.getByRole('heading', { name: text }) })
+  await expect(line('Purchase: Corner Cafe, $12').locator('p')).toHaveText([/^Date: .+ · Account: Everyday · Job: Dining$/])
+  await expect(line('Purchase: Book Nook, $20').locator('p')).toHaveText([/Job: A removed job$/, 'That job is gone. Choose another.'])
+
+  await button(page, /^Change it/).click()
+  await button(page, 'Change Purchase: Book Nook, $20').click()
+  const job = page.getByLabel('Which job is it for?')
+  await expect(job.locator('option:checked')).toHaveText('Choose a job')
+  await button(page, 'Use these changes').click()
+  await expect(job).toBeFocused()
+  await expect(job).toHaveAttribute('aria-invalid', 'true')
+  await job.selectOption({ label: 'Dining ($50)' })
+  await button(page, 'Use these changes').click()
+  await expect(button(page, 'Approve: 2 purchases')).toBeVisible()
+})
+
+test('what goes while it is being changed says so', async ({ page, backend, person, network }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  const [id] = await addTxns(w.db, [{ accountId: w.accounts.Everyday!, date: w.today, amount: -usd(10), description: 'Shop', merchant: 'Shop', confirmed: true, splits: [{ jobId: null, amount: -usd(10) }] }], randomUUID())
+  await ai.suggest('sorting', [{ type: 'give_jobs', transaction_id: id, splits: [{ job_id: w.jobs.Dining!, amount: -usd(10) }] }])
+  await open(page)
+  await button(page, /^Change it/).click()
+  await page.getByLabel('Which job is it for?').selectOption({ label: 'Rent ($0)' })
+  await deleteTxn(w.db, (await w.load()).txns[0]!)
+  // Coming back online loads everything again.
+  await network.setOffline(true)
+  await network.setOffline(false)
+  await expect(page.getByText('What this is about has gone')).toBeVisible()
+  await expect(page.getByLabel('Who did you pay?')).toHaveCount(0)
+  await button(page, 'Use these changes').click()
+  await expect(button(page, 'Use these changes')).toBeVisible()
+})
+
+test('a lost answer to declining has its own words', async ({ page, backend, person, network }) => {
+  test.setTimeout(60_000)
+  const w = await world({ backend, person })
+  await (await helper({ backend, person })).suggest('purchases', [buy(w, 12)])
+  await open(page)
+  network.fail('POST', '/decline_suggestion', 'lost')
+  network.fail('GET', '/ai_suggestions', 'refused', 2 * TRIES)
+  await button(page, /^Decline/).click()
+  await expect(page.getByRole('alert')).toHaveText("We couldn't check whether that was declined. Load again to see.", { timeout: 30_000 })
 })
 
 test("one that can't be read can only be declined, and the others still work", async ({ page, backend, person }) => {
@@ -507,8 +639,11 @@ test('opens at once with as much waiting as an AI can leave', async ({ page, bac
   await expect(link).toBeVisible(SLOW)
   const inOne = await showPage()
   await expect(page.locator('.decide li.card')).toHaveCount(5)
+  // Every one that approving would save is there to see.
+  await expect(page.locator('.decide li.card').first().getByRole('heading', { level: 4, name: /^Purchase/ })).toHaveCount(100)
   await expect(page.getByText('195 more suggestions from this piece of work.')).toBeVisible()
   await expect(button(page, 'Approve all 5')).toBeEnabled()
+  await expect(button(page, 'Decline all 5')).toBeEnabled()
 
   await backend.db.owner('update ai_suggestions set group_id = gen_random_uuid() where user_id = $1', [person.sub])
   await page.goto('/')
@@ -521,4 +656,30 @@ test('opens at once with as much waiting as an AI can leave', async ({ page, bac
   await button(page, 'Look at 1 suggestion').first().click()
   await expect(page.locator('.decide li.card')).toHaveCount(6)
   await expect(page.locator('.decide li.card h3').last()).toBeFocused()
+})
+
+test('more suggestions than this device can keep never cost the money that can be read offline', async ({ page, backend, person, network }) => {
+  test.setTimeout(90_000)
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  const id = await ai.suggest('purchases', Array.from({ length: 100 }, () => buy(w, 0.01, 'x'.repeat(200))))
+  await backend.db.owner(
+    `insert into ai_suggestions (user_id, client_id, client_name, group_id, group_title, kind, content, key, sent_hash)
+     select user_id, client_id, client_name, group_id, group_title, kind, content, key || n, sent_hash from ai_suggestions, generate_series(2, 130) n where id = $1`, [id])
+  await signIn(page)
+  await expect(page.getByRole('link', { name: 'Claude left 130 suggestions' })).toBeVisible(SLOW)
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Claude left 130 suggestions' })).toBeVisible(SLOW)
+  await network.setOffline(true)
+  await page.reload()
+  await expect(heading(page, '$950 has no job yet')).toBeVisible()
+  const link = page.getByRole('link', { name: 'Suggestions from your AIs' })
+  await expect(link).toContainText("They can't be shown offline.")
+  await link.click()
+  await expect(heading(page, TITLE)).toBeFocused()
+  await expect(page.getByText("Suggestions can't be shown offline.")).toBeVisible()
+  await expect(page.getByText('Nothing is waiting')).toHaveCount(0)
+  await network.setOffline(false)
+  await expect(page.locator('.decide li.card').first()).toBeVisible(SLOW)
 })

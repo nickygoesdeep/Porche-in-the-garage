@@ -21,10 +21,12 @@ interface Props {
 }
 
 /** Any job, with what it holds, or "No job yet". Nothing is chosen for them. */
-export function JobSelect({ label, value, onChange, error, mustChoose, first, waiting }: Props) {
+export function JobSelect({ label, value: chosen, onChange, error, mustChoose, first, waiting }: Props) {
   const { ledger } = useApp().data
   const jobs = jobsInOrder(ledger.jobs).filter((j) => !j.archived)
-  const other = value !== '' && value !== NO_JOB && !jobs.some((j) => j.id === value) && !waiting?.has(value)
+  // One that has been deleted can't be kept, so there is nothing chosen.
+  const value = chosen === NO_JOB || waiting?.has(chosen) || ledger.jobs.some((j) => j.id === chosen) ? chosen : ''
+  const archived = ledger.jobs.find((j) => j.id === value && j.archived)
   return (
     <SelectField label={label} value={value} onChange={onChange} error={error}>
       {value === '' && <option value="">Choose a job</option>}
@@ -57,7 +59,7 @@ export function JobSelect({ label, value, onChange, error, mustChoose, first, wa
           ))}
         </optgroup>
       )}
-      {other && <option value={value}>{ledger.jobs.find((j) => j.id === value)?.name ?? 'A removed job'} (archived)</option>}
+      {archived && <option value={value}>{archived.name} (archived)</option>}
     </SelectField>
   )
 }

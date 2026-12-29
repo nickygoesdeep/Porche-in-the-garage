@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { useRef } from 'react'
 import { workOut, type Change, type Worked } from '../../../core/src/aiSuggestions.js'
 import type { Ledger } from '../../../core/src/types.js'
 import { approveSuggestion, declineSuggestion, loadSuggestions, type AiSuggestion, type SuggestionState } from '../../../data/aiSuggestions.js'
@@ -6,28 +7,30 @@ import { loadMark } from '../../../data/checkins.js'
 import { LoadError, loadLedger } from '../../../data/loadLedger.js'
 import { WriteError } from '../../../data/writes.js'
 import { useApp } from './app.js'
-import type { Look } from './suggestionGroups.js'
-import { onScreen } from './suggestionWords.js'
-import { useSave, type Save } from './useSave.js'
+import { newJobsOf, type Look } from './suggestionGroups.js'
+import { isAllShown, onScreen, suggestionWords } from './suggestionWords.js'
+import { useSave } from './useSave.js'
 
 /**
- * `changed`: the figures are no longer the ones on screen, so nothing was sent. `decided`: someone or something else got
- * there first. `failed`: refused, and `save.error` says why. `unknown`: no answer came, and what became of it couldn't be read.
+ * `changed`: the figures are no longer the ones on screen, so nothing was sent. `already`: it was approved
+ * before this, so what was saved may not be what this screen said. `decided`: declined or taken back before this.
+ * `failed`: refused, and `reason` says why. `unknown`: no answer came, and what became of it couldn't be read.
  */
-export type Outcome = 'saved' | 'changed' | 'decided' | 'failed' | 'unknown'
+export type Outcome = 'saved' | 'changed' | 'already' | 'decided' | 'failed' | 'unknown'
 /** `done` are those that went through before it stopped, or all of them. */
 export interface Ended {
   outcome: Outcome
   done: number
+  /** Why it stopped. */
+  reason?: WriteError
 }
 
 export interface Approving {
   /** `shown` is what the screen said it would do. */
-  approve(s: AiSuggestion, changes: Change[], shown: Worked): Promise<Outcome>
+  approve(s: AiSuggestion, changes: Change[], shown: Worked): Promise<Ended>
   /** One at a time, in this order, up to the first that doesn't go through. */
   approveAll(all: Look[]): Promise<Ended>
   declineAll(all: AiSuggestion[]): Promise<Ended>
-  save: Save
 }
 
 class Stopped extends Error {
@@ -49,15 +52,21 @@ async function stateOf(db: SupabaseClient, id: string): Promise<SuggestionState 
   }
 }
 
-/** Sends one decision. Unless it went through, the suggestion itself says what happened: an earlier press may have arrived late. */
-async function decide(db: SupabaseClient, id: string, wanted: SuggestionState[], send: () => Promise<void>): Promise<void> {
+/**
+ * Sends one decision. Unless it went through, the suggestion itself says what happened. Only a request that got no answer
+ * can have been what approved it, and not even that when an earlier one, perhaps with other amounts, got none either.
+ */
+async function decide(db: SupabaseClient, id: string, wanted: SuggestionState[], unanswered: Set<string>, send: () => Promise<void>): Promise<void> {
   try {
     await send()
   } catch (error) {
     const reason = error instanceof WriteError ? error : new WriteError('failed')
     const isChanged = reason.code === 'figures_changed' || reason.code === 'changed_since'
     if (!isChanged && reason.code !== 'failed' && reason.code !== 'already_decided') throw new Stopped('failed', reason)
+    const isFirst = reason.code === 'failed' && !unanswered.has(id)
+    if (reason.code === 'failed') unanswered.add(id)
     const state = await stateOf(db, id)
+    if (state === 'approved' && !(isFirst && wanted.includes(state))) throw new Stopped('already', new WriteError('already_decided'))
     if (isChanged && (state === null || state === 'waiting')) throw new Stopped('changed', reason)
     if (state === null) throw new Stopped('unknown', new WriteError('unconfirmed', reason.dbCode))
     if (state === 'waiting') throw new Stopped('failed', new WriteError('cancelled', reason.dbCode))
@@ -69,6 +78,7 @@ async function decide(db: SupabaseClient, id: string, wanted: SuggestionState[],
 export function useApprove(): Approving {
   const { db, data, today } = useApp()
   const save = useSave()
+  const unanswered = useRef(new Set<string>())
   const hasOpenPromise = data.promises.some((p) => p.result === 'open')
 
   async function approveOne({ s, changes, worked: shown, on }: Look): Promise<void> {
@@ -85,8 +95,10 @@ export function useApprove(): Approving {
     }
     // One that can be approved waits for no other, so there are no waiting jobs to name.
     const now = workOut(changes, l, { today, suggestionId: s.id, hasOpenPromise, waitingJobs: new Map() })
-    const isSame = now.problems.length === 0 && onScreen(changes, now, l, today) === onScreen(changes, shown, on, today)
-    await decide(db, s.id, ['approved'], async () => {
+    const own = newJobsOf(s.id, changes)
+    if (!isAllShown(changes, suggestionWords(changes, shown, on, today, own))) throw new Stopped('failed', new WriteError('invalid'))
+    const isSame = now.problems.length === 0 && onScreen(changes, now, l, today, own) === onScreen(changes, shown, on, today, own)
+    await decide(db, s.id, ['approved'], unanswered.current, async () => {
       if (!isSame) throw new WriteError('figures_changed')
       await approveSuggestion(db, { id: s.id, fingerprint: s.fingerprint!, mark, writes: now.writes })
     })
@@ -94,7 +106,7 @@ export function useApprove(): Approving {
 
   async function runAll<T>(all: T[], one: (item: T) => Promise<void>): Promise<Ended> {
     let done = 0
-    let outcome: Outcome = 'failed'
+    let stopped: Omit<Ended, 'done'> = { outcome: 'failed' }
     const steps = all.map((item) => ({
       set: async () => {
         try {
@@ -102,20 +114,19 @@ export function useApprove(): Approving {
           done++
         } catch (error) {
           if (!(error instanceof Stopped)) throw error
-          outcome = error.outcome
+          stopped = { outcome: error.outcome, reason: error.reason }
           throw error.reason
         }
       },
     }))
-    return (await save.run(...steps)) ? { outcome: 'saved', done } : { outcome, done }
+    return (await save.run(...steps)) ? { outcome: 'saved', done } : { ...stopped, done }
   }
 
   const approveAll = (all: Look[]) => runAll(all, approveOne)
   return {
-    approve: async (s, changes, shown) => (await approveAll([{ s, changes, worked: shown, on: data.ledger }])).outcome,
+    approve: (s, changes, shown) => approveAll([{ s, changes, worked: shown, on: data.ledger }]),
     approveAll,
     // One that its AI took back meanwhile is gone too, and nothing in it happened.
-    declineAll: (all) => runAll(all, (s) => decide(db, s.id, ['declined', 'withdrawn'], () => declineSuggestion(db, s.id))),
-    save,
+    declineAll: (all) => runAll(all, (s) => decide(db, s.id, ['declined', 'withdrawn'], unanswered.current, () => declineSuggestion(db, s.id))),
   }
 }

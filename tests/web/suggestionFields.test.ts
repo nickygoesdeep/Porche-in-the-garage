@@ -13,7 +13,7 @@ type Now<K extends PartFields['kind']> = Partial<Extract<PartFields, { kind: K }
 /** Opens the form on a change, types these over it, and reads it back. */
 const typed = <K extends PartFields['kind']>(change: Change, over: Now<K>) => {
   const fields = fieldsFor(change, l, TODAY)!
-  return readFields(change, { ...fields, now: { ...fields.now, ...over } } as PartFields, l, TODAY)
+  return readFields(change, { ...fields, now: { ...fields.now, ...over } } as PartFields, l, TODAY, new Map([['waiting', 'Tires']]))
 }
 
 const buy: Change = { type: 'add_transaction', accountId: 'Everyday', date: '2026-03-01', amount: -1_250, description: 'CORNER CAFE', jobId: 'Dining', inStart: false }
@@ -59,6 +59,19 @@ describe('changing a part of a suggestion', () => {
     expect(typed<'txn'>(give, { parts: [{ choice: 'Rent', amount: '1' }, { choice: 'Dining', amount: '1' }] })).toHaveProperty('errors.total')
     expect(typed<'promise'>(pay, { amount: '' })).toHaveProperty('errors.amount')
     expect(typed<'promise'>(own, { text: ' ' })).toHaveProperty('errors.text')
+  })
+
+  it('needs another job chosen when the one it was for has gone', () => {
+    expect(typed<'txn'>({ ...buy, jobId: 'gone' }, {})).toHaveProperty('errors.parts')
+    expect(typed<'txn'>({ ...give, splits: [{ jobId: 'gone', amount: -4_250 }] }, {})).toHaveProperty('errors.parts')
+    expect(typed<'move'>({ ...move, fromJobId: 'gone' }, {})).toHaveProperty('errors.from')
+    expect(typed<'move'>({ ...move, toJobId: 'gone' }, {})).toHaveProperty('errors.to')
+    expect(typed<'move'>({ ...move, toJobId: 'gone' }, { to: 'Rent' })).toEqual({ change: { ...move, toJobId: 'Rent' } })
+  })
+
+  it('says so when what it is about went while it was typed in', () => {
+    const without = { ...l, jobs: l.jobs.filter((j) => j.id !== 'Rent'), txns: [] }
+    for (const change of [rent, give]) expect(readFields(change, fieldsFor(change, l, TODAY)!, without, TODAY, new Map())).toHaveProperty('errors.gone')
   })
 
   it('has nothing to fill in for something that is gone', () => {

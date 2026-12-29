@@ -1,12 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Change } from '../../../../core/src/aiSuggestions.js'
 import { placeOf } from '../../../../core/src/activity.js'
-import type { ChangeWords } from '../../lib/agentWords.js'
 import { useApp } from '../../lib/app.js'
 import { agentName, plainText } from '../../lib/plainText.js'
 import { count } from '../../lib/signed.js'
-import { answered, type Item, type Look, type Part } from '../../lib/suggestionGroups.js'
-import { headline, suggestionWords } from '../../lib/suggestionWords.js'
+import { answered, type Around, type Item, type Look, type Part } from '../../lib/suggestionGroups.js'
+import { headline, inLine, isAllShown, suggestionWords, type SuggestedWords } from '../../lib/suggestionWords.js'
 import type { Approving } from '../../lib/useApprove.js'
 import type { PanelState } from '../../lib/usePanel.js'
 import { WillDo } from '../../ui/EffectList.js'
@@ -16,15 +15,12 @@ import { Icon } from '../../ui/Icon.js'
 import { EditSuggestion } from './EditSuggestion.js'
 import type { Decide } from './Group.js'
 
-/** One suggestion can hold a hundred changes. */
-const FEW = 5
-
 interface Props {
   item: Item
   /** Null when this version of the app can't read it. */
   look: Look | null
   today: string
-  waitingJobs: ReadonlyMap<string, string>
+  ctx: Around
   approving: Approving
   panel: PanelState<string>
   decide: Decide
@@ -33,11 +29,13 @@ interface Props {
 }
 
 /** One suggestion: what it would change, what is in the way, and what to do with it. */
-export function SuggestionCard({ item: { s, parts }, look, today, waitingJobs, approving, panel, decide, trouble, onEdit }: Props) {
+export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving, panel, decide, trouble, onEdit }: Props) {
   const { readOnly } = useApp()
-  const words = look && suggestionWords(look.changes, look.worked, look.on, today)
+  const words = look && suggestionWords(look.changes, look.worked, look.on, today, ctx.newJobs)
   const title = look && words ? headline(look.changes, words) : "This version of the app can't show this one."
   const isChanging = panel.open === s.id
+  const isSound = look !== null && look.worked.problems.length === 0
+  const isShown = look !== null && words !== null && isAllShown(look.changes, words)
   const reason = plainText(s.reason, 200)
   const press = { at: s.id, first: s.id, of: 1 }
   const decline = (
@@ -66,7 +64,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, waitingJobs, a
             <EditSuggestion
               parts={parts}
               suggestionId={s.id}
-              waitingJobs={waitingJobs}
+              ctx={ctx}
               onDone={(changed) => {
                 onEdit(changed)
                 panel.show(null)
@@ -74,24 +72,25 @@ export function SuggestionCard({ item: { s, parts }, look, today, waitingJobs, a
               onCancel={() => panel.show(null)}
             />
           ) : (
-            <Changes look={look} words={words} parts={parts} onEdit={onEdit} />
+            <Changes look={look} words={words} parts={parts} agent={agentName(s.agent)} onEdit={onEdit} />
           )}
         </>
+      )}
+      {isSound && !isShown && !isChanging && (
+        <p className="warning">
+          <Icon name="warning" />
+          <span>There is nothing to show for part of this, so it can't be approved.</span>
+        </p>
       )}
       {trouble}
       {!isChanging && (
         <div className="actions">
-          {look && look.worked.problems.length === 0 && (
+          {isSound && isShown && (
             <button
               className="button"
               disabled={readOnly}
               aria-label={`Approve: ${title}`}
-              onClick={() =>
-                void decide({ ...press, verb: 'saved', done: `Saved: ${title}.` }, async () => {
-                  const outcome = await approving.approve(s, look.changes, look.worked)
-                  return { outcome, done: outcome === 'saved' ? 1 : 0 }
-                })
-              }
+              onClick={() => void decide({ ...press, verb: 'saved', done: `Saved: ${title}.` }, () => approving.approve(s, look.changes, look.worked))}
             >
               Approve
             </button>
@@ -108,25 +107,37 @@ export function SuggestionCard({ item: { s, parts }, look, today, waitingJobs, a
   )
 }
 
-/** Each change with what is wrong with it, and what all of them come to. */
-function Changes({ look, words, parts, onEdit }: { look: Look; words: ChangeWords[]; parts: Part[]; onEdit: (parts: Part[]) => void }) {
-  const [showsAll, setShowsAll] = useState(false)
+interface ChangesProps {
+  look: Look
+  words: SuggestedWords[]
+  parts: Part[]
+  agent: string
+  onEdit: (parts: Part[]) => void
+}
+
+/** Every change with what is wrong with it, and what all of them come to. None is folded away: approving saves them all. */
+function Changes({ look, words, parts, agent, onEdit }: ChangesProps) {
   const { changes, worked } = look
   const kept = parts.flatMap((part, at) => (part.out ? [] : [{ part, at }]))
-  const isWrong = new Set(worked.problems.map((p) => p.index))
-  // Whatever stops it from being approved has to be in sight.
-  const shown = changes.map((change, i) => ({ change, i })).filter(({ i }) => showsAll || i < FEW || isWrong.has(i))
   const isOne = changes.length === 1
   const total = words[changes.length]
   const answer = (at: number, inStart: boolean) => onEdit(parts.map((p, i) => (i === at ? answered(p, inStart) : p)))
 
   return (
     <>
-      {shown.map(({ change, i }) => {
+      {changes.map((change, i) => {
         const { part, at } = kept[i]!
+        const { title, facts, quote } = words[i]!
+        const isPurchase = change.type === 'add_transaction' || change.type === 'give_jobs'
         const inside = (
           <>
-            <Facts facts={words[i]!.facts} />
+            {quote && (
+              <p className="says">
+                <span className="hint">{part.isMine ? 'In your words' : `In ${agent}'s words`}</span>“{quote}”
+              </p>
+            )}
+            {!isOne && isPurchase ? <p className="hint">{inLine(facts)}</p> : <Facts facts={facts} />}
+            {part.isMine && <p className="hint">You changed this.</p>}
             {worked.problems.filter((p) => p.index === i).map((p, n) => (
               <p key={n} className="warning">
                 <Icon name="warning" />
@@ -139,16 +150,11 @@ function Changes({ look, words, parts, onEdit }: { look: Look; words: ChangeWord
         if (isOne) return <div key={at} className="only">{inside}</div>
         return (
           <div key={at} className="change">
-            <h4>{words[i]!.title}</h4>
+            <h4>{title}</h4>
             {inside}
           </div>
         )
       })}
-      {shown.length < changes.length && (
-        <button className="button text start-line" onClick={() => setShowsAll(true)}>
-          Show the other {changes.length - shown.length}
-        </button>
-      )}
       {total && (
         <div className="change">
           <h4>{total.title}</h4>

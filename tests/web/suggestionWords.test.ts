@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readChanges, workOut, type Change } from '../../core/src/aiSuggestions.js'
-import type { Ledger } from '../../core/src/types.js'
-import { headline, onScreen, suggestionWords } from '../../web/src/lib/suggestionWords.js'
+import type { Job, Ledger } from '../../core/src/types.js'
+import { changeWords, differing, headline, inLine, isAllShown, onScreen, suggestionWords } from '../../web/src/lib/suggestionWords.js'
 import { account, assign, job, jobTxn, ledger, usd } from '../core/build.js'
 
 const TODAY = '2026-03-10'
@@ -100,7 +100,54 @@ describe('what an AI suggests, in words', () => {
     expect(say([{ type: 'promise', kind: 'pay_debt', targetId: 'Visa', amount: usd(100), text: null }])).toEqual([
       { title: 'Promise: $100 to Visa', facts: [fact('To pay in all, with new charges', null, '$140')] },
     ])
-    expect(say([{ type: 'promise', kind: 'own_words', targetId: null, amount: null, text: 'Call the bank' }])).toEqual([{ title: 'Promise: Call the bank', facts: [] }])
+    expect(say([{ type: 'promise', kind: 'own_words', targetId: null, amount: null, text: 'Call the bank' }])).toEqual([
+      { title: 'Promise for this week', facts: [], quote: 'Call the bank' },
+    ])
+  })
+
+  it('shows in full whatever would be saved, however long it is', () => {
+    const [name, text, bank] = ['n'.repeat(100), 'w'.repeat(500), `SQ *CORNER CAFE ${'d'.repeat(180)}`]
+    expect(say([{ ...tires, name }])[0]!.title).toBe(`New job: ${name}`)
+    expect(say([{ type: 'change_job', jobId: 'Rent', patch: { name } }])[0]!.facts).toEqual([fact('Name', 'Rent', name)])
+    expect(say([{ type: 'promise', kind: 'own_words', targetId: null, amount: null, text }])[0]!.quote).toBe(text)
+    const long = say([{ ...buy, description: bank } as Change])[0]!
+    expect(long.title.length).toBeLessThan(100)
+    expect(long.facts).toContainEqual(fact('Description', null, bank))
+    // The same words in other letters need no line of their own.
+    expect(say([buy])[0]!.facts.map((f) => f.label)).not.toContain('Description')
+  })
+
+  it('shows what a new job that is only suggested would be, beside a change to it', () => {
+    const boat: Change = { type: 'change_job', jobId: 'tires', patch: { name: 'Boat', target: usd(9000), dueDate: null } }
+    const facts = [fact('Name', 'Tires', 'Boat'), fact('Amount', '$600', '$9,000'), fact('Due', 'Jun 1, 2027', 'None')]
+    const waiting: Job = { ...job('Tires', { kind: 'goal', target: usd(600), dueDate: '2027-06-01' }), id: 'tires' }
+    const worked = workOut([boat], l, context)
+    expect(suggestionWords([boat], worked, l, TODAY, new Map([['tires', waiting]]))).toEqual([{ title: 'Change the job "Tires"', facts }])
+    // And when both are in one suggestion.
+    const both: Change[] = [tires, { ...boat, jobId: NEW } as Change]
+    const words = suggestionWords(both, workOut(both, l, context), l, TODAY, new Map([[NEW, { ...waiting, id: NEW }]]))
+    expect(words[1]).toEqual({ title: 'Change the job "Tires"', facts })
+  })
+
+  it('says when there is nothing to show for a change', () => {
+    const shown = (...changes: Change[]) => isAllShown(changes, say(changes))
+    expect(shown(tires, buy, move(null, 'Rent', 100), { type: 'promise', kind: 'own_words', targetId: null, amount: null, text: 'Call' })).toBe(true)
+    expect(shown({ type: 'change_job', jobId: 'nowhere', patch: { target: 1 } })).toBe(false)
+    expect(shown(buy, { type: 'give_jobs', txnId: 'gone', splits: [{ jobId: null, amount: -1 }] })).toBe(false)
+  })
+
+  it('puts a purchase on one line with nothing left out', () => {
+    expect(inLine([fact('Date', null, 'Mar 1'), fact('Job', 'Rent', 'Dining $40, Rent $2.50'), fact('Counted', null, 'No, the starting balance already includes it')])).toBe(
+      'Date: Mar 1 · Job: Dining $40, Rent $2.50 (now Rent) · Counted: No, the starting balance already includes it',
+    )
+  })
+
+  it('finds what is different once others are saved first, but not the figures that the total adds up', () => {
+    const pay: Change = { type: 'promise', kind: 'pay_debt', targetId: 'Visa', amount: usd(100), text: null }
+    const each = (c: Change, on = l) => changeWords([c], workOut([c], on, context), on, TODAY)
+    const later = { ...l, txns: [...l.txns, jobTxn('Visa', null, -2_500)] }
+    expect(differing(each(pay), each(pay, later))).toEqual([{ title: 'Promise: $100 to Visa', facts: [fact('To pay in all, with new charges', null, '$165')] }])
+    expect(differing(each(move(null, 'Rent', 100)), each(move(null, 'Rent', 100), later))).toEqual([])
   })
 
   it('sums up several changes once, at the end', () => {
@@ -117,7 +164,7 @@ describe('what an AI suggests, in words', () => {
     expect(JSON.stringify(words)).not.toMatch(/\u202E|\u200B|\\n/)
     expect(words[0]!.title).toBe('New job: Pay me now')
     expect(words[1]!.title).toBe('Move $1 to Pay me now')
-    expect(words[2]!.title.length).toBeLessThan(140)
+    expect(words[2]).toMatchObject({ title: 'Promise for this week', quote: `Pay me now ${'x'.repeat(400)}` })
     expect(readChanges([{ type: 'later' }])).toBeNull()
   })
 })

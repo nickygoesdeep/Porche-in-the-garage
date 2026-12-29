@@ -4,18 +4,27 @@ import { effects } from '../../../core/src/changes.js'
 import { formatDay } from '../../../core/src/dates.js'
 import { tidyMerchant } from '../../../core/src/dedupe.js'
 import { accountsInOrder, jobsInOrder } from '../../../core/src/listOrder.js'
+import { MOST_NAME, MOST_TEXT } from '../../../core/src/limits.js'
 import { formatCents } from '../../../core/src/money.js'
 import { promiseTitle } from '../../../core/src/promises.js'
 import type { Of } from '../../../core/src/readChanges.js'
 import { billStatus } from '../../../core/src/shortfall.js'
-import type { Ledger, Split } from '../../../core/src/types.js'
+import type { Job, Ledger, Split } from '../../../core/src/types.js'
 import { KINDS, REPEATS, type ChangeWords, type Fact } from './agentWords.js'
 import { effectWords } from './effectWords.js'
 import { plainText } from './plainText.js'
 import { count } from './signed.js'
 
-const NAME = 60
-const PROMISE = 120
+/** Nothing that would be saved may be cut: a name as long as it can be, and a description in full on a line of its own. */
+const NAME = MOST_NAME
+const PAYEE = 60
+const PROMISE = 500
+type NewJobs = ReadonlyMap<string, Job>
+
+/** A change in words. `quote` is the AI's own text, in full, for a promise that is nothing else. */
+export interface SuggestedWords extends ChangeWords {
+  quote?: string
+}
 
 const isNew = (label: string, after: string): Fact => ({ label, before: null, after })
 /** What it is now beside what is suggested. When those are the same, that is worth saying too. */
@@ -33,15 +42,15 @@ export function figureFacts({ after, freeMoney, balances, jobs }: Pick<Worked, '
 }
 
 /**
- * What each suggested change would do, in the order they came. The figures that move are with the change when it is the
- * only one, and otherwise added up at the end. Names in it may be an AI's own, so all of it is plain text.
+ * What each suggested change would do, in the order they came, without the figures that move. `newJobs` are those only
+ * suggested so far, by id. Names in it may be an AI's own, so all of it is plain text.
  */
-export function suggestionWords(changes: Change[], w: Worked, l: Ledger, today: string): ChangeWords[] {
+export function changeWords(changes: Change[], w: Worked, l: Ledger, today: string, newJobs: NewJobs = new Map()): SuggestedWords[] {
   const money = (cents: number | null) => (cents === null ? 'None' : formatCents(cents))
   const day = (date: string | null) => (date === null ? 'None' : formatDay(date, today))
-  // One that is only suggested so far is in the ledger afterwards.
+  const jobOf = (id: string) => l.jobs.find((j) => j.id === id) ?? newJobs.get(id)
   const jobName = (id: string | null, none: string, gone = 'a removed job'): string =>
-    id === null ? none : plainText((l.jobs.find((j) => j.id === id) ?? w.after.jobs.find((j) => j.id === id))?.name ?? gone, NAME)
+    id === null ? none : plainText((jobOf(id) ?? w.after.jobs.find((j) => j.id === id))?.name ?? gone, NAME)
   const jobFact = (id: string | null) => jobName(id, 'No job yet', 'A removed job')
   const jobsIn = (splits: Split[]): string =>
     splits.length === 1 ? jobFact(splits[0]!.jobId) : splits.map((s) => `${jobFact(s.jobId)} ${money(Math.abs(s.amount))}`).toSorted().join(', ')
@@ -62,7 +71,7 @@ export function suggestionWords(changes: Change[], w: Worked, l: Ledger, today: 
 
   function jobChange({ jobId, patch }: Of<'change_job'>): ChangeWords {
     const title = `Change the job "${jobName(jobId, '')}"`
-    const job = l.jobs.find((j) => j.id === jobId)
+    const job = jobOf(jobId)
     if (!job) return { title, facts: [] }
     const { name, target, dueDate, repeat } = patch
     // A bill is known by when it is next due. The first time may be years ago.
@@ -87,9 +96,12 @@ export function suggestionWords(changes: Change[], w: Worked, l: Ledger, today: 
       : !isFirstDay || c.inStart === null ? null
       : c.inStart ? 'No, the starting balance already includes it'
       : "Yes, the starting balance doesn't include it"
+    const payee = plainText(tidyMerchant(c.description), PAYEE)
+    const inFull = plainText(c.description, MOST_TEXT)
     return {
-      title: `${c.amount < 0 ? 'Purchase' : 'Money in'}: ${plainText(tidyMerchant(c.description), NAME)}, ${money(Math.abs(c.amount))}`,
+      title: `${c.amount < 0 ? 'Purchase' : 'Money in'}: ${payee}, ${money(Math.abs(c.amount))}`,
       facts: [
+        ...(payee.toLowerCase() === inFull.toLowerCase() ? [] : [isNew('Description', inFull)]),
         isNew('Date', day(c.date)),
         isNew('Account', name),
         ...(c.amount > 0 && c.jobId === null ? [] : [isNew('Job', jobFact(c.jobId))]),
@@ -113,12 +125,15 @@ export function suggestionWords(changes: Change[], w: Worked, l: Ledger, today: 
     return { title: `Move ${money(amount)}${from} to ${jobName(toJobId, 'free money')}`, facts: [] }
   }
 
-  const promise = (c: Of<'promise'>): ChangeWords => ({
-    title: `Promise: ${plainText(promiseTitle({ ...c, text: c.text ?? '' }, w.after), PROMISE)}`,
-    facts: w.payTold === null || c.kind !== 'pay_debt' ? [] : [isNew('To pay in all, with new charges', money(w.payTold))],
-  })
+  function promise(c: Of<'promise'>): SuggestedWords {
+    if (c.kind === 'own_words') return { title: 'Promise for this week', facts: [], quote: plainText(c.text, PROMISE) }
+    return {
+      title: `Promise: ${plainText(promiseTitle({ ...c, text: '' }, w.after), PROMISE)}`,
+      facts: w.payTold === null || c.kind !== 'pay_debt' ? [] : [isNew('To pay in all, with new charges', money(w.payTold))],
+    }
+  }
 
-  const words = changes.map((c) => {
+  return changes.map((c) => {
     switch (c.type) {
       case 'add_job': return newJob(c)
       case 'change_job': return jobChange(c)
@@ -128,10 +143,31 @@ export function suggestionWords(changes: Change[], w: Worked, l: Ledger, today: 
       case 'promise': return promise(c)
     }
   })
+}
+
+/** The same with the figures that move: beside the change when it is the only one, and otherwise added up at the end. */
+export function suggestionWords(changes: Change[], w: Worked, l: Ledger, today: string, newJobs?: NewJobs): SuggestedWords[] {
+  const words = changeWords(changes, w, l, today, newJobs)
   const figures = figureFacts(w)
   if (words.length === 1) return [{ ...words[0]!, facts: [...words[0]!.facts, ...figures] }]
   return figures.length === 0 ? words : [...words, { title: 'Altogether', facts: figures }]
 }
+
+/** Whether each change says what it does. One that doesn't can't be approved: nothing is saved that wasn't on screen. */
+export const isAllShown = (changes: Change[], words: SuggestedWords[]): boolean =>
+  changes.every((c, i) => c.type === 'move' || (c.type === 'promise' && c.kind !== 'own_words') || words[i]!.facts.length > 0 || Boolean(words[i]!.quote))
+
+/** What a change says once others are saved before it, where that is not what its own card says. */
+export function differing(card: SuggestedWords[], later: SuggestedWords[]): ChangeWords[] {
+  return later.flatMap(({ title, facts }, i) => {
+    const known = new Set(card[i]!.facts.map((f) => JSON.stringify(f)))
+    const others = facts.filter((f) => !known.has(JSON.stringify(f)))
+    return others.length > 0 || title !== card[i]!.title ? [{ title, facts: others }] : []
+  })
+}
+
+/** Everything known about a purchase on one line. */
+export const inLine = (facts: Fact[]): string => facts.map((f) => `${f.label}: ${f.after}${f.before === null ? '' : ` (now ${f.before})`}`).join(' · ')
 
 /** What a whole suggestion is called: its one change, or how many there are. */
 export function headline(changes: Change[], words: ChangeWords[]): string {
@@ -142,9 +178,9 @@ export function headline(changes: Change[], words: ChangeWords[]): string {
 }
 
 /** Everything a card says and what approving it would save, to tell whether either is different by now. */
-export function onScreen(changes: Change[], w: Worked, l: Ledger, today: string): string {
+export function onScreen(changes: Change[], w: Worked, l: Ledger, today: string, newJobs?: NewJobs): string {
   // Two jobs with one name load in no useful order.
-  const words = suggestionWords(changes, w, l, today).map(({ title, facts }) => [title, facts.map((f) => JSON.stringify(f)).toSorted()])
+  const words = suggestionWords(changes, w, l, today, newJobs).map(({ title, facts, quote }) => [title, quote, facts.map((f) => JSON.stringify(f)).toSorted()])
   const elsewhere = effectWords(w.after, effects(l, w.after), today, 'will').map((line) => line.text).toSorted()
   return JSON.stringify([w.writes, w.problems, words, elsewhere])
 }
