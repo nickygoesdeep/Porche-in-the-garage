@@ -256,12 +256,18 @@ async function queryTable(sql: Sql, req: Request, table: string, url: URL, body:
     const limit = Math.min(Number(url.searchParams.get('limit') ?? rowCap), rowCap)
     return rows(`public.${table}`, `${filter} ${order ? `order by t.${name(order)} ${direction === 'desc' ? 'desc' : 'asc'}` : ''} limit ${limit}`)
   }
-  const changed = async (write: string) =>
-    (await sql(
+  const changed = async (write: string) => {
+    // Without being asked for the rows, Supabase doesn't read them back, so the rules on reading have no say.
+    if (!req.headers.get('prefer')?.includes('return=representation')) {
+      await sql(write, params)
+      return null
+    }
+    return (await sql(
       `with changed as (${write} returning *)
        select coalesce(json_agg(r), '[]') as result from (select ${columns.join(', ')} from changed t) r`,
       params,
     ))[0]!.result
+  }
   if (req.method === 'POST') {
     const names = Object.keys(JSON.parse(body!) as Row).map(name).join(', ')
     params.push(body)
