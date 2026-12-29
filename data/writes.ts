@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { changeJob, toJobRow, type JobPatch } from '../core/src/changeJob.js'
 import type { Checkin } from '../core/src/checkin.js'
 import type { CsvMap, DraftTxn } from '../core/src/csv.js'
 import type { Promise_ } from '../core/src/promises.js'
-import { editBill } from '../core/src/editBill.js'
 import { billStatus, dueDateAfter } from '../core/src/shortfall.js'
 import type { Assignment, Cents, Job, Split, Txn } from '../core/src/types.js'
 import { loadLedger, toAssignment, toCheckin, toJob } from './loadLedger.js'
@@ -397,19 +397,12 @@ export async function undoAgentAction(db: SupabaseClient, callId: string): Promi
   await call(db, 'undo_agent_action', { p_call_id: callId })
 }
 
-export type JobPatch = Partial<Pick<Job, 'name' | 'target' | 'dueDate' | 'repeat' | 'archived'>>
+export type { JobPatch }
 
 /** What a bill's schedule was worked out from. */
 const BILL_FIELDS = ['target', 'dueDate', 'repeat', 'paidThrough', 'paymentsAfter'] as const
 /** All that can ever change about a job. */
 const JOB_FIELDS = [...BILL_FIELDS, 'name', 'archived'] as const
-
-const toJobRow = ({ dueDate, paidThrough, paymentsAfter, ...rest }: Partial<Job>) => ({
-  ...rest,
-  ...(dueDate !== undefined && { due_date: dueDate }),
-  ...(paidThrough !== undefined && { paid_through: paidThrough }),
-  ...(paymentsAfter !== undefined && { payments_after: paymentsAfter }),
-})
 
 /**
  * Changes a job. `from` is the job that the change was worked out from: if any of `fields` is different by the
@@ -432,7 +425,7 @@ async function findJob(db: SupabaseClient, jobId: string) {
 }
 
 /**
- * Changes a job. For a bill, `dueDate` is its next due date; `editBill` says what else has to change with it.
+ * Changes a job, as `changeJob` in core has it.
  * `nextDue` is the next due date on screen: a new schedule decided from one that is no longer true is refused
  * with `figures_changed`. So is any change to a bill that another one overtakes, and with `seen`, the job as it was when
  * this was decided, any change at all.
@@ -445,16 +438,14 @@ export async function updateJob(
 ): Promise<Job> {
   const { job, ledger } = await findJob(db, jobId)
   if (seen && !isSameJob(seen, job, JOB_FIELDS)) throw new WriteError('figures_changed')
-  if (job.kind !== 'bill') return writeJob(db, jobId, patch, seen, JOB_FIELDS)
-  const { target, dueDate, repeat, ...rest } = patch
-  const bill = editBill(job, ledger, { target, dueDate, repeat }, today)
-  if (nextDue !== undefined && bill.dueDate !== undefined && billStatus(job, ledger).nextDue !== nextDue) {
+  const changes = changeJob(job, ledger, patch, today)
+  if (job.kind !== 'bill') return writeJob(db, jobId, changes, seen, JOB_FIELDS)
+  if (nextDue !== undefined && changes.dueDate !== undefined && billStatus(job, ledger).nextDue !== nextDue) {
     throw new WriteError('figures_changed')
   }
-  const changes = { ...rest, ...bill }
   if (Object.keys(changes).length === 0) return job
   if (seen) return writeJob(db, jobId, changes, seen, JOB_FIELDS)
-  return writeJob(db, jobId, changes, Object.keys(bill).length > 0 ? job : undefined)
+  return writeJob(db, jobId, changes, BILL_FIELDS.some((field) => field in changes) ? job : undefined)
 }
 
 /** Archives a job, only while it holds `available`, the amount on screen. Otherwise refused with `figures_changed`. */

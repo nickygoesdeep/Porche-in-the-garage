@@ -24,7 +24,7 @@ export function effects(before: Ledger, after: Ledger): Effects {
   return found
 }
 
-type Change = Partial<Pick<Txn, 'date' | 'amount' | 'counted' | 'splits' | 'debtPortion'>>
+type Change = Partial<Pick<Txn, 'date' | 'amount' | 'counted' | 'splits' | 'debtPortion' | 'confirmed'>>
 
 /** Whether a row counts, by the database's rule: after the account's first day always, on it only if the person says so. */
 function counted(l: Ledger, { accountId, date }: { accountId: string; date: string }, wanted: boolean): boolean {
@@ -42,7 +42,7 @@ export const withEdit = (l: Ledger, id: string, change: Change): Ledger => ({
   }),
 })
 
-type NewRow = Pick<Txn, 'accountId' | 'date' | 'amount'> & { counted?: boolean; splits?: Split[]; debtPortion?: Cents; transferId?: string }
+type NewRow = Pick<Txn, 'accountId' | 'date' | 'amount'> & Partial<Pick<Txn, 'id' | 'description' | 'merchant' | 'confirmed'>> & { counted?: boolean; splits?: Split[]; debtPortion?: Cents; transferId?: string }
 
 /** The ledger with rows added. */
 export const withNew = (l: Ledger, ...rows: NewRow[]): Ledger => ({
