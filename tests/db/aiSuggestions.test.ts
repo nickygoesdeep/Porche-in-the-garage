@@ -102,13 +102,14 @@ describe('sending one', () => {
     for (const key of ['purchase_', 'purch', '%']) expect((await send({}, key)).isNew, key).toBe(true)
   })
 
-  it('refuses the 201st open one, 101 changes, none at all, two new jobs in one, and a made-up kind', async () => {
+  it('refuses the 201st open one, 101 changes, 21 moves, none at all, two new jobs in one, and a made-up kind', async () => {
     const job = { type: 'add_job', name: 'Tires', kind: 'goal' }
-    await fails(send({ changes: Array(101).fill(move()) }), 'invalid')
+    await fails(send({ kind: 'purchases', changes: Array(101).fill(purchase()) }), 'invalid')
+    await fails(send({ changes: [job, ...Array(21).fill(move())] }), 'invalid')
     await fails(send({ changes: [] }), 'invalid')
     await fails(send({ changes: [job, { ...job, name: 'Rent' }] }), 'invalid')
     for (const kind of ['draft', 'account', null]) await fails(send({ kind: kind as never }), 'invalid')
-    expect((await send({ changes: Array(100).fill(move()) })).isNew).toBe(true)
+    expect((await send({ changes: [job, ...Array(20).fill(move())] })).isNew).toBe(true)
     const key = aiKey()
     const first = await send({ changes: [job, move()] }, key)
     // Counted for the person, not for each AI.

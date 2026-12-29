@@ -94,9 +94,10 @@ async function changesNothing(call: () => Promise<unknown>, code: WriteErrorCode
 
 describe('approving', () => {
   it('saves everything in it, and the figures are the ones worked out', async () => {
-    const { bill, txn } = await db.as(w.me, async (sql) => {
+    const { bill, txn, car } = await db.as(w.me, async (sql) => {
       await assign(sql, null, w.dining, 20_000)
       return {
+        car: (await addAccount(sql, 'loan', -300_000)).id as string,
         bill: (await addJob(sql, 'Power', { kind: 'bill', target: 9_000, due_date: daysAgo(40), repeat: 'monthly' })).id as string,
         txn: (await addTxn(sql, w.checking, -3_000)).id as string,
       }
@@ -110,6 +111,8 @@ describe('approving', () => {
       'jobs for a purchase': [{ type: 'give_jobs', transaction_id: txn, splits: [{ job_id: w.dining, amount: -1_000 }, { job_id: w.rent, amount: -2_000 }] }],
       'a new job': [{ type: 'add_job', name: 'Trip', kind: 'goal', target: 50_000, due_date: daysAgo(-90) }],
       'a new bill': [{ type: 'add_job', name: 'Water', kind: 'bill', target: 4_000, due_date: daysAgo(-9), repeat: 'quarterly' }],
+      'a new debt job': [{ type: 'add_job', name: 'Car', kind: 'debt', account_id: car }],
+      'a new spending job': [{ type: 'add_job', name: 'Fun', kind: 'spending', target: 6_000 }],
       'changed jobs': [
         { type: 'change_job', job_id: w.rent, fields: ['name', 'target'], name: 'House', target: 90_000 },
         { type: 'change_job', job_id: bill, fields: ['target', 'due_date'], target: 9_900, due_date: daysAgo(-5) },

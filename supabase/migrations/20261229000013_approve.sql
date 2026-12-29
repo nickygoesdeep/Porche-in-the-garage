@@ -103,7 +103,8 @@ begin
   if suggestion.state <> 'waiting' then raise exception 'already_decided'; end if;
   if suggestion.fingerprint is distinct from p_fingerprint then raise exception 'changed_since'; end if;
   if p_mark is distinct from public.ledger_mark() then raise exception 'figures_changed'; end if;
-  -- A part this doesn't know would be left out, and the suggestion approved without it.
+  -- A whole part this doesn't know would be left out, and the suggestion approved without it. This says nothing about
+  -- fields within a row: one that isn't known there is ignored.
   if jsonb_typeof(p_writes) is distinct from 'object' then raise exception 'invalid'; end if;
   if p_writes - lists - 'promise' <> '{}'
     or exists (select from unnest(lists) list where jsonb_typeof(p_writes -> list) is distinct from 'array') then

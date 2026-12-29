@@ -186,7 +186,9 @@ begin
   changes := private.tidy_changes(p_changes);
   -- A new job takes its suggestion's id, so there is room for one.
   if exists (select from jsonb_to_recordset(changes) c(type text) where c.type <> all (fitting))
-    or (select count(*) from jsonb_to_recordset(changes) c(type text) where c.type = 'add_job') > 1 then
+    or (select count(*) from jsonb_to_recordset(changes) c(type text) where c.type = 'add_job') > 1
+    -- Each move is checked against the whole ledger as it is saved, and many of them would outlast the time allowed.
+    or (select count(*) from jsonb_to_recordset(changes) c(type text) where c.type = 'move') > 20 then
     raise exception 'invalid';
   end if;
   title := nullif(btrim(private.hide_numbers(p_group)), '');
