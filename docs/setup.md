@@ -18,18 +18,25 @@ what it describes.
 
 Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it in and press **Run**.
 
-## Where the live project stands (28 December 2026)
+## Where the live project stands (29 December 2026)
 
 | Step | |
 | --- | --- |
 | 1. Sign-up closed while you set up | Past: step 3 is proven |
 | 2. Database changes | `0001` to `0011` done |
 | 3. Sign-up check | Done and proven |
-| 4. Only Google | Done: every way in is off, and there are no users. Google comes in step 11 |
+| 4. Only Google | Done: Google is the only way in |
 | 5. Who may join | The owner's address is on the list |
-| 6 to 14 | Not done. Nothing is deployed, and the OAuth server is off |
+| 6. Signing key | Done: the project signs with ES256 |
+| 7. Audit logs | Done: off, cleared, and still empty after two deletions and new sign-ins |
+| 8. The two keys | Both are in Vercel |
+| 9. The first deployment | The site is up at `https://porche-in-the-garage.vercel.app`, from `main`, with all seven settings |
+| 10. Return addresses | Done, checked from outside |
+| 11. Google | Done, in Google's testing mode |
+| 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Deleting an empty account works. Not tried: deleting one with money in it, and a real Google account that isn't on the list |
+| 13 and 14 | Not done. The OAuth server is off |
 
-What to do next: go on from step 6.
+What to do next: step 13. Before other people join, the rest of step 12.
 
 Change this part when a step is done.
 
@@ -135,7 +142,7 @@ database after they leave.
 
 1. In **Authentication > Audit Logs** (under Configuration), turn off **Write audit logs to the database**.
 2. In the **SQL Editor**, clear what is there already. This can't be undone, and removes the log for everyone. Supabase's
-   [guide to these logs](https://supabase.com/docs/guides/auth/audit-logs) doesn't cover clearing them, and this hasn't been tried on the live project:
+   [guide to these logs](https://supabase.com/docs/guides/auth/audit-logs) doesn't cover clearing them, and removing entries this way worked on the live project:
 
    ```sql
    delete from auth.audit_log_entries;
@@ -181,7 +188,8 @@ Nobody can sign in yet, so it is safe for the site to be public.
 6. Check: the site opens at that address and shows "Continue with Google". Don't press it yet. If the build stopped again, its log says which `VITE_`
    value is wrong, without showing it.
 
-A build for a branch (a "preview") has none of these values, so it fails. That is meant: it would otherwise use the real database.
+Only `main` is built (`git.deploymentEnabled` in `vercel.json`). A build for another branch (a "preview") would either have none of these values and fail, or
+have them and use the real database.
 
 ## 10. Addresses that sign-in may return to
 
