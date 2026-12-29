@@ -35,7 +35,7 @@ export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
       <h3>{name}</h3>
       <p>{ACCESS_NAMES[agent.access]}</p>
       <p className="hint">
-        Connected {day(agent.connectedAt)}. {agent.lastChangeAt ? `Last changed something ${day(agent.lastChangeAt)}.` : "It hasn't changed anything."}
+        Connected {day(agent.connectedAt)}. {agent.lastChangeAt ? `You last approved something from it ${day(agent.lastChangeAt)}.` : "You haven't approved anything from it."}
       </p>
       <div className="row-actions">
         <button {...panel.opener(change)} className="button text" disabled={readOnly} aria-label={`Change what ${name} may do`}>
@@ -64,7 +64,7 @@ type ChangeProps = Pick<Props, 'tools' | 'agent' | 'onDone'> & { readOnly: boole
 function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
   const { db } = tools
   const [access, setAccess] = useState<Access>(agent.access)
-  const isRaising = access === 'edit' && agent.access !== 'edit'
+  const isRaising = access === 'suggest' && agent.access !== 'suggest'
   const save = useSaveWith({ ...tools, isApart: !isRaising })
   const mustWait = isRaising && tools.writer.unconfirmed !== null
   return (
@@ -77,12 +77,12 @@ function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
       onSubmit={() =>
         void save
           .run({ set: () => changeAccess(db, agent.clientId, access) })
-          .then((ok) => onDone(ok ? { tone: 'good', text: access === 'read' ? `${name} can now only look.` : `${name} can now look and make changes.` } : null))
+          .then((ok) => onDone(ok ? { tone: 'good', text: access === 'read' ? `${name} can now only look.` : `${name} can now look and suggest.` } : null))
       }
     >
       <RadioField legend="What may it do?" hideLegend options={ACCESS_OPTIONS} value={access} onChange={setAccess} />
       <p>{NEVER}</p>
-      {mustWait && <p className="hint">Letting it make changes has to wait until we know whether your last change was saved.</p>}
+      {mustWait && <p className="hint">Letting it suggest has to wait until we know whether your last change was saved.</p>}
     </Form>
   )
 }
@@ -115,7 +115,7 @@ function Disconnect({ tools, readOnly, agent, name, onStart, onDone, onCancel }:
         </button>
       }
     >
-      <p>It loses its access to your money at once. What it changed stays, and so does your log of it. What it has already read stays with the company that runs it.</p>
+      <p>It loses its access to your money at once. What it changed stays, and so does your log of it. Anything it suggested stays for you to decide. What it has already read stays with the company that runs it.</p>
     </Form>
   )
 }

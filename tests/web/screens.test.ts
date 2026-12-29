@@ -5,9 +5,9 @@ import type { Ledger } from '../../core/src/types.js'
 import { emptyJobFields, readJobFields } from '../../web/src/lib/jobFields.js'
 import { freeMoneyTitle, moneyBlocks } from '../../web/src/lib/moneyBlocks.js'
 import { starterJobs } from '../../web/src/lib/starterJobs.js'
-import { ACCESS_OPTIONS } from '../../web/src/lib/accessWords.js'
+import { ACCESS_OPTIONS, NEVER } from '../../web/src/lib/accessWords.js'
 import { Landing } from '../../web/src/screens/Landing.js'
-import { Privacy } from '../../web/src/screens/Legal.js'
+import { Privacy, Terms } from '../../web/src/screens/Legal.js'
 import { account, assign, job, jobTxn, usd } from '../core/build.js'
 
 const ledger = (over: Partial<Ledger>): Ledger => ({ accounts: [], snapshots: [], txns: [], jobs: [], assignments: [], ...over })
@@ -32,12 +32,14 @@ it('the privacy policy names everything kept in the browser, and until when', ()
   expect(page).toMatch(/Your answer about this device&#x27;s timezone.+until you sign out/)
 })
 
-it('choosing to let an AI make changes says what it can do, and not what only the person can', () => {
-  const { hint } = ACCESS_OPTIONS.find((option) => option.value === 'edit')!
-  expect(hint).toContain('which job a transaction is for')
-  expect(hint).toContain('Only you can mark a transaction as checked or archive a job')
-  expect(hint).toContain('no tool for marking a bill paid')
-  expect(hint).not.toContain('correct or check')
+it('choosing to let an AI suggest says that nothing changes until they approve it, and nowhere that it makes changes', () => {
+  const option = ACCESS_OPTIONS.find(({ value }) => value === 'suggest')!
+  expect(option.label).toBe('Can look and suggest')
+  expect(option.hint).toBe(
+    'It can also suggest purchases, jobs, a promise, moving money between jobs, and which job a purchase was for. Nothing changes until you approve it here, and you can undo it afterwards.',
+  )
+  expect(NEVER).toContain("it can't change your money by itself, move real money, finish a check-in")
+  for (const screen of [Privacy, Terms]) expect(renderToStaticMarkup(createElement(screen))).not.toMatch(/make\s+changes/)
 })
 
 describe('where the money stands', () => {

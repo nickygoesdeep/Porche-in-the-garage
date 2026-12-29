@@ -109,3 +109,10 @@ export async function loadSuggestions(db: SupabaseClient, ids: string[]): Promis
   }
   return oldestFirst(found)
 }
+
+/** For an AI: its own latest, whatever became of them, newest first. */
+export async function loadNewest(db: SupabaseClient, most: number): Promise<AiSuggestion[]> {
+  const all = await readAll(db, 'ai_suggestions', 'id,created_at')
+  const newest = all.toSorted((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, most)
+  return (await loadSuggestions(db, newest.map((r) => r.id))).toReversed()
+}

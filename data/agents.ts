@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { LoadError, readAll, requireAccess } from './loadLedger.js'
 import { toWriteError, WriteError } from './writes.js'
 
-export type Access = 'read' | 'edit'
+export type Access = 'read' | 'suggest'
 
 /** An AI that may read this person's money now. `name` is whatever the AI's app called itself. */
 export interface Agent {
@@ -10,7 +10,7 @@ export interface Agent {
   name: string
   access: Access
   connectedAt: string
-  /** When it last changed something. That it only looked isn't recorded. */
+  /** When the person last approved something from it, or it changed something itself, as some once could. */
   lastChangeAt: string | null
 }
 

@@ -47,7 +47,7 @@ The connection test (plan, Task 1, step 6) needs the owner's Supabase project an
 ## A developer records, with the AI's own token
 
 Claude and ChatGPT don't show their token. These checks need a small OAuth test client: a script that registers itself with the project's OAuth server,
-sends the throwaway account to the consent page, asks for "Can look and make changes", and receives the token on `localhost`. The token stays in that
+sends the throwaway account to the consent page, asks for "Can look and suggest", and receives the token on `localhost`. The token stays in that
 script's memory: not in a file, a log or this repository. Afterwards, disconnect the client in Settings and remove it from the registered apps in Supabase.
 
 About the token:

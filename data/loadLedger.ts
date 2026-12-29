@@ -125,10 +125,10 @@ function isWhole({ accounts, snapshots, txns, jobs, assignments }: Ledger): bool
 }
 
 /** What this caller may do, or null for nothing. */
-export async function loadAccess(db: SupabaseClient): Promise<'person' | 'edit' | 'read' | null> {
+export async function loadAccess(db: SupabaseClient): Promise<'person' | 'suggest' | 'read' | null> {
   const { data, error } = await db.rpc('my_access')
   if (error) throw new LoadError(error.code || 'network')
-  return data === 'person' || data === 'edit' || data === 'read' ? data : null
+  return data === 'person' || data === 'suggest' || data === 'read' ? data : null
 }
 
 /** Without access every table looks empty, so an empty answer means nothing until this has passed. */

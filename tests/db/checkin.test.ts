@@ -7,7 +7,7 @@ import { loadMark, saveCheckinPlace } from '../../data/checkins.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { deleteTxn, finishCheckin, saveSplits, updateTxn, WriteError, type FinishCheckin, type WriteErrorCode } from '../../data/writes.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { addTxn, daysAgo, insert, refused, seed, TODAY, type World } from './fixtures.js'
+import { addTxn, approved, DAY, daysAgo, insert, refused, seed, TODAY, type World } from './fixtures.js'
 import { createDb, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -92,7 +92,7 @@ describe('where a check-in was left', () => {
     await fails(saveCheckinPlace(me, place({ step: 'dance' })), 'invalid')
     await fails(saveCheckinPlace(me, place(answer('maybe' as 'kept'))), 'invalid')
     await saveCheckinPlace(me, place())
-    const ai = await db.connect(w.me, 'edit')
+    const ai = await db.connect(w.me, 'suggest')
     await fails(saveCheckinPlace(db.client(ai), place({ step: 'assign' })), 'not_allowed')
     await fails(saveCheckinPlace(db.client(ai), { ...place(), dueDate: daysAgo(-7) }), 'not_allowed')
     const other = await db.person()
@@ -126,13 +126,12 @@ describe('finishing a check-in', () => {
     await db.owner(`update promises set made_on = made_on - 7, made_at = made_at - interval '7 days' where user_id = $1`, [w.me.sub])
     const { id: promiseId } = (await loadPromises(me))[0]!
     const settled = (mark: string) => finish({ settled: { promiseId, result: 'kept', actual: 0, decidedBy: 'app', mark } })
-    const ai = await db.connect(w.me, 'edit')
     const bought = async () => (await loadLedger(me)).txns.find((t) => t.amount === -9_500)!.id
 
-    // Every kind of change to the ledger, by the person or an AI, and each way a row can change.
+    // Every kind of change to the ledger, by the person or approved from an AI, and each way a row can change.
     const changes: [string, () => Promise<unknown>][] = [
       ['a purchase', () => mine((sql) => addTxn(sql, w.checking, -9_500, {}, [[w.dining, -9_500]]))],
-      ['an AI’s purchase', () => db.as(ai, (sql) => addTxn(sql, w.checking, -100))],
+      ['an AI’s purchase', () => approved(db, w, [{ type: 'add_transaction', account_id: w.checking, date: DAY, amount: -100, description: 'Books' }])],
       ['its job', async () => saveSplits(me, { txnId: await bought(), splits: [{ jobId: w.rent, amount: -9_500 }] })],
       ['its date', async () => updateTxn(me, await bought(), { date: daysAgo(1) })],
       ['its removal', async () => deleteTxn(me, (await loadLedger(me)).txns.find((t) => t.amount === -9_500)!)],

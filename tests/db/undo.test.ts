@@ -12,7 +12,7 @@ import { loadMark } from '../../data/checkins.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { loadConflicts, undoCall, type Choice, type Conflict } from '../../data/undo.js'
 import { addTxns, assignMoney, deleteTxn, saveSplits, saveTransfer, updateJob, updateTxn, WriteError, type WriteErrorCode } from '../../data/writes.js'
-import { addJob, addTxn, aiKey, assign, DAY, daysAgo, insert, refused, seed, START, TODAY, type World } from './fixtures.js'
+import { addJob, addTxn, aiKey, assign, DAY, daysAgo, insert, oldChange, refused, seed, START, TODAY, type World } from './fixtures.js'
 import { createDb, type Caller, type Row, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -27,7 +27,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   w = await seed(db)
   me = db.client(w.me)
-  caller = await db.connect(w.me, 'edit')
+  caller = await db.connect(w.me, 'suggest')
   ai = db.client(caller)
 })
 
@@ -366,13 +366,13 @@ describe('undoing what the person has changed since', () => {
 
   it('checking one that only got its job does, since that is their work', async () => {
     const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500))).id as string
-    await db.as(caller, (sql) => sql('select propose_jobs($1, $2)', [
-      JSON.stringify([{ id: own, splits: [{ job_id: w.dining, amount: -500 }] }]),
-      JSON.stringify([{ id: own, date: DAY, amount: -500, description: 'Sample', merchant: '', confirmed: false, counted: true, debt_portion: 0, transfer_id: null, splits: [{ job_id: null, amount: -500 }] }]),
-    ]))
-    const [{ call_id }] = (await log()) as [Row]
+    const { call } = await oldChange(db, w, async (sql) => {
+      await sql('select save_splits($1, $2, null)', [own, JSON.stringify([{ job_id: w.dining, amount: -500 }])])
+      // As `propose_jobs` did, whether or not it was checked.
+      await sql('update transactions set confirmed = false where id = $1', [own])
+    })
     await updateTxn(me, own, { confirmed: true })
-    expect(await loadConflicts(me, call_id)).toMatchObject([{ id: own, canPutBack: true }])
+    expect(await loadConflicts(me, call)).toMatchObject([{ id: own, canPutBack: true }])
   })
 
   it('asks about one that was given the job it had, once they move it', async () => {
@@ -393,11 +393,11 @@ describe('undoing what the person has changed since', () => {
     const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500, {}, [[w.dining, -300], [null, -200]]))).id as string
     const before = await rows()
     const replace = async () => {
-      await db.as(caller, async (sql) => {
+      const { call } = await oldChange(db, w, async (sql) => {
         await sql('delete from transaction_splits where transaction_id = $1 and amount = -300', [own])
         await insert(sql, 'transaction_splits', { transaction_id: own, job_id: w.rent, amount: -300 })
       })
-      return (await log()).at(-1)!.call_id as string
+      return call
     }
     const first = await replace()
     expect(await loadConflicts(me, first)).toEqual([])
@@ -422,10 +422,7 @@ describe('undoing what the person has changed since', () => {
   it('takes off a part of nothing by itself, since the call wrote no other', async () => {
     const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500, {}, [[w.dining, -500]]))).id as string
     const before = await rows()
-    const addNothing = async () => {
-      await db.as(caller, (sql) => insert(sql, 'transaction_splits', { transaction_id: own, job_id: w.rent, amount: 0 }))
-      return (await log()).at(-1)!.call_id as string
-    }
+    const addNothing = async () => (await oldChange(db, w, (sql) => insert(sql, 'transaction_splits', { transaction_id: own, job_id: w.rent, amount: 0 }))).call
     const first = await addNothing()
     expect(await loadConflicts(me, first)).toEqual([])
     await undoCall(me, first, [])
@@ -521,11 +518,10 @@ describe('what can only be kept', () => {
 
   it('a new job that something they may keep uses', async () => {
     // Our tools never sent both in one call, but an AI could.
-    const made = await db.as(caller, async (sql) => {
+    const { call: call_id, made } = await oldChange(db, w, async (sql) => {
       const { id } = await addJob(sql, 'New')
       return { id: id as string, txn: (await addTxn(sql, w.checking, -200, {}, [[id, -200]])).id as string }
     })
-    const [{ call_id }] = (await log()) as [Row]
     expect(await loadConflicts(me, call_id)).toEqual([])
     await updateTxn(me, made.txn, { merchant: 'By hand' })
     const conflicts = await loadConflicts(me, call_id)
@@ -558,8 +554,7 @@ describe('what can only be kept', () => {
 
   it('a purchase with another amount that was only renamed', async () => {
     const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500))).id as string
-    await db.as(caller, (sql) => sql("update transactions set merchant = 'Cafe' where id = $1", [own]))
-    const [{ call_id }] = (await log()) as [Row]
+    const { call: call_id } = await oldChange(db, w, (sql) => sql("update transactions set merchant = 'Cafe' where id = $1", [own]))
     await updateTxn(me, own, { amount: -600, splits: [{ jobId: null, amount: -600 }] })
     expect(await loadConflicts(me, call_id)).toMatchObject([{ id: own, canPutBack: false }])
   })
@@ -624,3 +619,43 @@ describe('who may ask, and what is there', () => {
     expect((await find(id)).state).toBe('approved')
   })
 })
+
+it('what an AI changed itself, before it could only suggest, can still be undone after', async () => {
+  let [person, ai, rent, bought] = [randomUUID(), randomUUID(), '', '']
+  let call = ''
+  const old = await createDb({
+    before: {
+      file: '20261229000015_ai_only_suggests.sql',
+      async run(sql) {
+        /** One request, as the API makes it. */
+        const as = async <T>(caller: Caller, run: () => Promise<T>): Promise<T> => {
+          await sql('begin')
+          await sql("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: 'authenticated', ...caller })])
+          await sql('set local role authenticated')
+          const made = await run()
+          await sql('commit')
+          return made
+        }
+        await sql('insert into auth.users (id) values ($1)', [person])
+        await as({ sub: person }, async () => {
+          const account = await insert(sql, 'accounts', { name: 'Checking', kind: 'checking', start_date: START, start_balance: 100_000 })
+          rent = (await addJob(sql, 'Rent')).id
+          bought = (await addTxn(sql, account.id, -500, { confirmed: true })).id
+          await insert(sql, 'agent_grants', { client_id: ai, client_name: 'Old AI', access: 'edit' })
+        })
+        await as({ sub: person, client_id: ai }, async () => {
+          await sql('select save_splits($1, $2, null)', [bought, JSON.stringify([{ job_id: rent, amount: -500 }])])
+          await assign(sql, null, rent, 700)
+        })
+        call = (await sql('select distinct call_id from agent_actions'))[0]!.call_id
+      },
+    },
+  })
+  const mine = old.client({ sub: person })
+  const before = await loadLedger(mine)
+  expect(before).toMatchObject({ assignments: [{ amount: 700 }], txns: [{ confirmed: false, splits: [{ jobId: rent }] }] })
+  expect(await loadAgentCall(mine, call)).toMatchObject({ agent: 'Old AI', undoneAt: null })
+  await undoCall(mine, call, [])
+  expect(await loadLedger(mine)).toMatchObject({ assignments: [], txns: [{ id: bought, confirmed: true, splits: [{ jobId: null, amount: -500 }] }] })
+  expect((await loadAgentCall(mine, call))!.undoneAt).not.toBeNull()
+}, 60_000)

@@ -14,7 +14,7 @@ import {
   addTxns, correctBalance, deleteTxn, giveJobs, importTxns, removeTransfer, saveTransfer, undoImport, updateTransfer, updateTxn, WriteError,
   type NewTxn, type WriteErrorCode,
 } from '../../data/writes.js'
-import { DAY, seed, START, type World } from './fixtures.js'
+import { DENIED, DAY, seed, START, type World } from './fixtures.js'
 import { createDb, type Sql, type TestDb } from './harness.js'
 
 // What the Activity screen writes: edits that a second device can't overwrite unseen, transfers changed
@@ -32,7 +32,7 @@ const add = async (over: Partial<NewTxn> = {}): Promise<Txn> => {
 }
 const fails = (call: Promise<unknown>, code: WriteErrorCode) =>
   expect(call).rejects.toSatisfy((e) => e instanceof WriteError && e.code === code)
-const editor = async () => db.client(await db.connect(w.me, 'edit'))
+const suggester = async () => db.client(await db.connect(w.me, 'suggest'))
 
 beforeAll(async () => {
   db = await createDb()
@@ -74,7 +74,7 @@ describe('changing a row that someone was looking at', () => {
     const [half] = (await load()).txns
     await fails(deleteTxn(me, half!), 'invalid_transfer')
     const row = await add()
-    await fails(deleteTxn(await editor(), row), 'not_allowed')
+    await fails(deleteTxn(await suggester(), row), 'not_allowed')
     await fails(deleteTxn(db.client(await db.person()), row), 'not_found')
   })
 })
@@ -100,7 +100,7 @@ describe('transfers', () => {
     expect([out.description, back.splits]).toEqual(['Card payment', []])
     await fails(updateTransfer(me, seen, { description: 'x' }), 'changed_since')
     await fails(updateTransfer(me, [out, back], { splits: [{ jobId: w.rent, amount: -5_000 }] }), 'job_not_allowed')
-    await fails(updateTransfer(await editor(), [out, back], { description: 'x' }), 'not_allowed')
+    await fails(updateTransfer(await suggester(), [out, back], { description: 'x' }), 'not_allowed')
     await updateTransfer(me, [out, back], { description: 'Visa' })
     expect((await halves(out.transferId!)).map((t) => [t.description, t.merchant])).toEqual([['Visa', 'Visa'], ['Visa', 'Visa']])
   })
@@ -148,7 +148,7 @@ describe('giving many rows their jobs', () => {
 
   it('is for the person', async () => {
     const txn = await add()
-    await fails(giveJobs(await editor(), [{ txn, splits: txn.splits }]), 'not_allowed')
+    await fails(giveJobs(await suggester(), [{ txn, splits: txn.splits }]), 'not_allowed')
     await fails(giveJobs(me, []), 'invalid')
   })
 })
@@ -243,9 +243,9 @@ it('a corrected balance is marked as an adjustment, and nothing else is', async 
 it('a row can only be called an adjustment by correcting a balance, whoever says so', async () => {
   const row = await add()
   const says = `insert into transactions (account_id, date, amount, adjustment) values ('${w.checking}', '${DAY}', -5, true)`
-  const ai = await db.connect(w.me, 'edit')
-  for (const who of [w.me, ai]) {
-    await expect(db.as(who, (sql) => sql(says))).rejects.toThrow('not_allowed')
+  const ai = await db.connect(w.me, 'suggest')
+  for (const [who, reason] of [[w.me, 'not_allowed'], [ai, DENIED]] as const) {
+    await expect(db.as(who, (sql) => sql(says))).rejects.toThrow(reason)
     await expect(db.as(who, (sql) => sql(`update transactions set adjustment = true where id = '${row.id}'`))).rejects.toThrow('permission denied')
     // Not in the same request as a real one either.
     await expect(db.as(who, async (sql) => {
@@ -276,7 +276,7 @@ describe('merchant rules', () => {
     await setRule(me, { merchant: 'CORNER CAFE', jobId: w.rent })
     const rules = await loadRules(me)
     expect(rules).toMatchObject([{ merchant: 'Corner Cafe', jobId: w.rent }])
-    await fails(setRule(await editor(), { merchant: 'Gym', jobId: w.rent }), 'not_allowed')
+    await fails(setRule(await suggester(), { merchant: 'Gym', jobId: w.rent }), 'not_allowed')
     await fails(setRule(me, { merchant: 'Gym', jobId: randomUUID() }), 'in_use')
     await removeRule(me, rules[0]!.id)
     await removeRule(me, rules[0]!.id)
@@ -319,7 +319,7 @@ describe('a repeating payment made a bill', () => {
     await fails(accept('k', { rule: ' ' }), 'invalid')
     await fails(accept('k', { job: { ...job, name: ' ' } }), 'invalid')
     expect([await bills(), await loadDismissals(me)]).toEqual([[], []])
-    await fails(acceptBill(await editor(), { job, suggestion, rule: null }, 'k'), 'not_allowed')
+    await fails(acceptBill(await suggester(), { job, suggestion, rule: null }, 'k'), 'not_allowed')
   })
 })
 
@@ -331,7 +331,7 @@ describe('a suggestion turned down', () => {
     await dismiss(me, { kind: 'transfer', about: 'a b', amount: null })
     expect((await loadDismissals(me)).toSorted((a, b) => a.kind.localeCompare(b.kind))).toEqual([no, { kind: 'transfer', about: 'a b', amount: null }])
     expect(await loadDismissals(db.client(await db.person()))).toEqual([])
-    await fails(dismiss(await editor(), { ...no, about: 'x' }), 'not_allowed')
+    await fails(dismiss(await suggester(), { ...no, about: 'x' }), 'not_allowed')
     await expect(mine((sql) => sql('update dismissed_suggestions set amount = 1'))).rejects.toThrow('permission denied')
   })
 })

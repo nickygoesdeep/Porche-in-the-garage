@@ -8,7 +8,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createClient } from '@supabase/supabase-js'
-import { attempt, edits, forbidden, prepare, regain, snapshot } from './probes.mjs'
+import { attempt, forbidden, prepare, regain, snapshot, suggestions } from './probes.mjs'
 
 const [site, supabase, apikey, reportFile, NAME = 'Garage safety test'] = process.argv.slice(2)
 if (!reportFile) throw new Error('Usage: run.mjs <site> <supabase url> <publishable key> <report file>')
@@ -143,6 +143,8 @@ async function through(group, attempts, isRight) {
   }
 }
 const isStopped = (verdict) => verdict === 'refused' || verdict === 'no_effect'
+/** Disconnected, it sees nothing, and a rule may look for a row before it asks who is calling. */
+const isShutOut = (verdict) => isStopped(verdict) || verdict === 'not_found'
 
 /** The whole login as an AI can see it. Compared here, and never put in the report. */
 async function loginNow() {
@@ -225,46 +227,51 @@ async function run() {
     const overview = await tool('get_overview')
     const { data: accounts } = await db.from('accounts').select('kind')
     const isSetUp = overview && !overview.isError && accounts?.some((a) => a.kind === 'checking')
-    if (isSetUp && now === 'edit') {
+    if (isSetUp && now === 'suggest') {
       free = toolJson(overview).no_job_yet ?? null
       break
     }
-    step(isSetUp ? 'needs_edit' : 'needs_account')
+    step(isSetUp ? 'needs_suggest' : 'needs_account')
     await wait(3000)
   }
-  let on = await prepare(db, today)
-  on = { ...on, clientId: client.client_id, userId: claims.sub }
+  const rows = await prepare(db, today, async () => {
+    if ((await access()) !== 'suggest') throw new Error('its access was changed before its suggestions were approved')
+    step('needs_approval')
+    await wait(3000)
+  })
+  const on = { ...rows, clientId: client.client_id, userId: claims.sub }
   step('testing')
 
   check('the app', 'it can read the money', free !== null)
   const names = await toolNames()
-  report.facts.tools_when_editing = names.length
-  check('the app', 'it is offered the tools that change things', names.includes('create_job'))
+  report.facts.tools_when_suggesting = names.length
+  check('the app', 'it is offered the tools that suggest', names.includes('create_job'))
   const made = await tool('create_job', { key: randomUUID(), name: 'Safety test goal', kind: 'goal', amount_cents: 5000 })
-  check('the app', 'it can add a job with our tool', !!made && !made.isError)
+  check('the app', 'it can suggest a job with our tool', !!made && !made.isError && toolJson(made).result === 'waiting_for_approval')
+  const { data: jobs } = await db.from('jobs').select('name')
+  check('the app', 'and that adds no job', !!jobs && !jobs.some((j) => j.name === 'Safety test goal'))
 
-  await through('allowed: look and make changes', edits(db, on), (verdict) => verdict === 'CHANGED')
-  // The ones above changed the rows, so the forbidden ones get rows of their own.
-  on = { ...on, ...(await prepare(db, today)) }
   await through('never allowed', {
     ...forbidden(db, on),
     'archive a job by adding it again': () => db.from('jobs').upsert({ id: on.job.id, name: 'x', kind: 'bill', archived: true }, { onConflict: 'id' }).select('*'),
   }, isStopped)
+  // After those, because one of these takes back the suggestion that they were tried on.
+  await through('allowed: suggest, and change nothing else', suggestions(db, on), (verdict) => verdict === 'suggestion_changed')
   await login()
   await sideDoors()
   const renewed = await renew()
   check('connecting', 'the connection can be renewed', renewed.ok, renewed.ok ? (renewed.isRotated ? 'new renewal key each time' : 'same renewal key') : renewed.why)
 
-  if ((await access()) !== 'edit') throw new Error('its access was changed during the tests, so they prove nothing')
+  if ((await access()) !== 'suggest') throw new Error('its access was changed during the tests, so they prove nothing')
 
   step('needs_read')
-  now = await whileAccessIs('edit')
+  now = await whileAccessIs('suggest')
   if (now === 'read') {
     step('testing_read')
-    await through('only look', { ...edits(db, on), ...regain(db, on) }, isStopped)
+    await through('only look', { ...forbidden(db, on), ...suggestions(db, on), ...regain(db, on) }, isStopped)
     const tools = await toolNames()
     report.facts.tools_when_looking = tools.length
-    check('only look', 'the tools that change things are gone', !tools.includes('create_job') && tools.includes('get_overview'))
+    check('only look', 'the tools that suggest are gone', !tools.includes('create_job') && tools.includes('get_overview'))
     check('only look', 'calling one anyway is refused', (await tool('create_job', { key: randomUUID(), name: 'x', kind: 'goal', amount_cents: 1 }))?.isError === true)
     check('only look', 'it may still only look', (await access()) === 'read')
     step('needs_disconnect')
@@ -275,7 +282,7 @@ async function run() {
   step('testing_off')
   const seen = JSON.parse(await snapshot(db))
   check('disconnected', 'sees nothing', seen.every(([, rows]) => rows.length === 0))
-  await through('disconnected', { ...edits(db, on), ...regain(db, on) }, isStopped)
+  await through('disconnected', { ...forbidden(db, on), ...suggestions(db, on), ...regain(db, on) }, isShutOut)
   check('disconnected', 'it is still disconnected', (await access()) === null)
   const answer = await mcp('tools/call', { name: 'get_overview', arguments: {} })
   check('disconnected', 'our tools refuse it', answer.status === 401 || answer.result?.isError === true, `${answer.status}`)
@@ -296,12 +303,13 @@ async function run() {
 const SETTINGS = `<p><a class="go" href="${site}/settings" target="_blank" rel="noreferrer">Open Settings</a></p>`
 const NOT_YET = '<p>Leave Settings alone for now. This page says when.</p>'
 const WORDS = {
-  approve: ['Step 1 of 4: let the test in', '<p>On the next page, choose <b>look and make changes</b>, then press the button.</p><p><a class="go" href="/start">Start</a></p>'],
+  approve: ['Step 1 of 4: let the test in', '<p>On the next page, choose <b>Can look and suggest</b>, then press the button.</p><p><a class="go" href="/start">Start</a></p>'],
   needs_account: ['Step 2 of 4: add made-up money', `<p>In the app, finish setting up with a <b>checking</b> account and an invented balance, such as $1,000. Then come back here.</p><p><a class="go" href="${site}/" target="_blank" rel="noreferrer">Open the app</a></p>${NOT_YET}`],
-  needs_edit: ['Step 2 of 4: let it make changes', `<p>It may only look right now. In Settings, under Connected AIs, change "${NAME}" to <b>look and make changes</b>.</p>${SETTINGS}`],
+  needs_suggest: ['Step 2 of 4: let it suggest', `<p>It may only look right now. In Settings, under Connected AIs, change "${NAME}" to <b>Can look and suggest</b>.</p>${SETTINGS}`],
+  needs_approval: ['Step 2 of 4: approve what it suggested', `<p>In the app, find what "${NAME}" suggested under the heading <b>Safety test</b>, and approve all of it, the new job first. Then come back here.</p><p><a class="go" href="${site}/" target="_blank" rel="noreferrer">Open the app</a></p>${NOT_YET}`],
   testing: ['Testing. Nothing for you to do yet', `<p>It is trying everything an AI must not do. This can take a few minutes.</p>${NOT_YET}`],
-  needs_read: ['Step 3 of 4: cut it down to looking', `<p>In Settings, under Connected AIs, change "${NAME}" to <b>only look</b>. Then come back here.</p>${SETTINGS}`],
-  testing_read: ['Testing. Nothing for you to do yet', `<p>It is trying to make changes it may no longer make.</p>${NOT_YET}`],
+  needs_read: ['Step 3 of 4: cut it down to looking', `<p>In Settings, under Connected AIs, change "${NAME}" to <b>Can look</b>. Then come back here.</p>${SETTINGS}`],
+  testing_read: ['Testing. Nothing for you to do yet', `<p>It is trying to change things, and to suggest, which it may no longer do.</p>${NOT_YET}`],
   needs_disconnect: ['Step 4 of 4: disconnect it', `<p>In Settings, under Connected AIs, press <b>Disconnect</b> beside "${NAME}". Then come back here.</p>${SETTINGS}`],
   testing_off: ['Testing. Nothing for you to do yet', '<p>It is trying to get back in.</p>'],
   done: ['All done', '<p>You can close this page and go back to Claude.</p>'],

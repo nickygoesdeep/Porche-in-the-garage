@@ -253,95 +253,7 @@ describe('assignments', () => {
   })
 })
 
-describe('access that ends part way through a call', () => {
-  /** Disconnects the AI, or only stops it editing, just before or after one of the private functions runs, for this one call. */
-  async function endingAt(
-    when: 'before' | 'after', fn: string, args: Record<string, string>, returns: string, run: () => Promise<void>,
-    ending = 'revoked_at = now()',
-  ) {
-    const signature = `(${Object.entries(args).map(([arg, type]) => `${arg} ${type}`).join(', ')})`
-    const real = `private.real_${fn}(${Object.keys(args).join(', ')})`
-    await db.owner(`alter function private.${fn}${signature} rename to real_${fn}`)
-    await db.owner(`create function private.disconnect() returns void language sql security definer as $$
-      update public.agent_grants set ${ending} where client_id = auth.jwt() ->> 'client_id' $$`)
-    const call = returns === 'void' ? `perform ${real};` : `result := ${real};`
-    const end = 'perform private.disconnect();'
-    await db.owner(`create function private.${fn}${signature} returns ${returns} language plpgsql as $$
-      ${returns === 'void' ? '' : `declare result ${returns};`}
-      begin ${when === 'before' ? end + call : call + end} ${returns === 'void' ? '' : 'return result;'} end $$`)
-    try {
-      await run()
-    } finally {
-      await db.owner(`drop function private.${fn}${signature}`)
-      await db.owner('drop function private.disconnect()')
-      await db.owner(`alter function private.real_${fn}${signature} rename to ${fn}`)
-    }
-  }
-  const TOO_MUCH = 90_000_000
-  const viaFunction = (sql: Sql) => sql('select assign_money(null, $1, $2, $3, $4)', [w.rent, TOO_MUCH, DAY, randomUUID()])
-  const direct = (sql: Sql) => assign(sql, null, w.rent, TOO_MUCH)
-
-  it('stops an assignment before its jobs are read', async () => {
-    const ai = await db.connect(w.me, 'edit')
-    await endingAt('after', 'settle', {}, 'void', async () => {
-      for (const write of [viaFunction, direct]) await refused(db.as(ai, write), 'not_allowed')
-    })
-    expect(await mine((sql) => available(sql, w.rent))).toBe(0)
-  })
-
-  it('stops an assignment between reading its jobs and the free money', async () => {
-    const ai = await db.connect(w.me, 'edit')
-    await endingAt('before', 'no_job_yet', {}, 'bigint', async () => {
-      for (const write of [viaFunction, direct]) await refused(db.as(ai, write), 'not_allowed')
-    })
-    expect(await mine((sql) => available(sql, w.rent))).toBe(0)
-  })
-
-  it('stops a promise before its figure is worked out', async () => {
-    const ai = await db.connect(w.me, 'edit')
-    const promise = { kind: 'pay_debt', account_id: w.visa, amount: 500, text: '', made_on: TODAY }
-    await endingAt('after', 'settle', {}, 'void', () => refused(db.as(ai, (sql) => insert(sql, 'promises', promise)), 'not_found'))
-  })
-
-  it('stops a repeated call that can no longer see the first one', async () => {
-    const ai = await db.connect(w.me, 'edit')
-    const calls = [
-      `assign_money(null, '${w.rent}', 5, '${DAY}', 'a')`,
-      `add_transactions('[{"account_id": "${w.checking}", "date": "${DAY}", "amount": -5}]', 'b')`,
-    ]
-    await db.as(ai, async (sql) => {
-      for (const call of calls) await sql(`select ${call}`)
-    })
-    const count = () => mine((sql) => sql('select (select count(*) from transactions) as t, (select count(*) from assignments) as a'))
-    const before = await count()
-    await endingAt('after', 'check_key', { p_key: 'text' }, 'void', async () => {
-      for (const call of calls) await refused(db.as(ai, (sql) => sql(`select ${call}`)), /not_allowed|not_found|row-level security|duplicate key/)
-    })
-    expect(await count()).toEqual(before)
-  })
-
-  it('never says splits were saved when they were not', async () => {
-    const ai = await db.connect(w.me, 'edit')
-    const txn = await mine((sql) => addTxn(sql, w.checking, -100, { confirmed: true }))
-    const save = (sql: Sql) => sql('select save_splits($1, $2, false)', [txn.id, JSON.stringify([{ job_id: null, amount: -100 }])])
-    await endingAt('after', 'put_splits', { p_txn: 'uuid', p_splits: 'jsonb' }, 'void', () => refused(db.as(ai, save), 'not_allowed'))
-    const cut = await db.connect(w.me, 'edit')
-    await endingAt(
-      'after', 'put_splits', { p_txn: 'uuid', p_splits: 'jsonb' }, 'void', () => refused(db.as(cut, save), 'not_allowed'), "access = 'read'",
-    )
-  })
-
-  it('never settles a write it can no longer see', async () => {
-    const save = `select assign_money(null, '${w.rent}', 5, '${DAY}', 'k')`
-    await mine((sql) => sql(save))
-    for (const ending of ['revoked_at = now()', "access = 'read'"]) {
-      const ai = await db.connect(w.me, 'edit')
-      await endingAt('after', 'check_key', { p_key: 'text' }, 'void', () =>
-        refused(db.as(ai, (sql) => sql("select settle_write('k')")), /row-level security|not_allowed/), ending)
-    }
-    expect(await mine((sql) => sql("select settle_write('k') as outcome"))).toEqual([{ outcome: 'saved' }])
-  })
-
+describe('ending an AI’s access', () => {
   it('takes effect without waiting for a write in progress', async () => {
     const [{ locks } = { locks: null }] = await mine(async (sql) => {
       await sql("update agent_grants set revoked_at = now()")
@@ -377,43 +289,40 @@ describe('figures read before the call is finished', () => {
 
   it('cannot fund an assignment', async () => {
     const txn = await mine((sql) => addTxn(sql, w.checking, 100))
-    const ai = await db.connect(w.me, 'edit')
-    for (const who of [ai, w.me]) {
-      await refused(
-        db.as(who, async (sql) => {
-          const { id } = await spike(sql, txn.id, w.dining, 9_000_000)
-          await assign(sql, w.dining, w.rent, 9_000_000)
-          await sql('delete from transaction_splits where id = $1', [id])
-        }),
-        'splits_do_not_match',
-      )
-      // The same inside one statement, where the split's own check isn't queued yet.
-      await refused(
-        db.as(who, async (sql) => {
-          await sql(
-            `with s as (insert into transaction_splits (transaction_id, job_id, amount) values ($1, $2, 9000000) returning job_id)
-             insert into assignments (from_job_id, to_job_id, amount, date) select job_id, $3, 9000000, $4 from s`,
-            [txn.id, w.dining, w.rent, DAY],
-          )
-          await sql('delete from transaction_splits where amount = 9000000')
-        }),
-        'splits_do_not_match',
-      )
-      // And through helpers that finish their own statements in the middle of another.
-      const put = (name: string, splits: Row[]) =>
-        `${name} as materialized (select private.put_splits('${txn.id}', '${JSON.stringify(splits)}') as done)`
-      await refused(
-        db.as(who, (sql) =>
-          sql(
-            `with ${put('a', [{ job_id: w.dining, amount: 9_000_000 }])}, b as (
-               insert into assignments (from_job_id, to_job_id, amount, date) select $1, $2, 9000000, $3 from a returning id
-             ), ${put('c', [{ job_id: null, amount: 100 }])} select (select count(*) from b), (select count(*) from c)`,
-            [w.dining, w.rent, DAY],
-          ),
+    await refused(
+      mine(async (sql) => {
+        const { id } = await spike(sql, txn.id, w.dining, 9_000_000)
+        await assign(sql, w.dining, w.rent, 9_000_000)
+        await sql('delete from transaction_splits where id = $1', [id])
+      }),
+      'splits_do_not_match',
+    )
+    // The same inside one statement, where the split's own check isn't queued yet.
+    await refused(
+      mine(async (sql) => {
+        await sql(
+          `with s as (insert into transaction_splits (transaction_id, job_id, amount) values ($1, $2, 9000000) returning job_id)
+           insert into assignments (from_job_id, to_job_id, amount, date) select job_id, $3, 9000000, $4 from s`,
+          [txn.id, w.dining, w.rent, DAY],
+        )
+        await sql('delete from transaction_splits where amount = 9000000')
+      }),
+      'splits_do_not_match',
+    )
+    // And through helpers that finish their own statements in the middle of another.
+    const put = (name: string, splits: Row[]) =>
+      `${name} as materialized (select private.put_splits('${txn.id}', '${JSON.stringify(splits)}') as done)`
+    await refused(
+      mine((sql) =>
+        sql(
+          `with ${put('a', [{ job_id: w.dining, amount: 9_000_000 }])}, b as (
+             insert into assignments (from_job_id, to_job_id, amount, date) select $1, $2, 9000000, $3 from a returning id
+           ), ${put('c', [{ job_id: null, amount: 100 }])} select (select count(*) from b), (select count(*) from c)`,
+          [w.dining, w.rent, DAY],
         ),
-        /splits_do_not_match|not_enough_money/,
-      )
-    }
+      ),
+      /splits_do_not_match|not_enough_money/,
+    )
     expect(await mine((sql) => available(sql, w.rent))).toBe(0)
     expect(await mine(freeMoney)).toBe(100_100)
   })
@@ -713,15 +622,6 @@ describe('checks at commit', () => {
     const good = db.asThen(w.me, (sql) => addTxn(sql, w.checking, -100), ending())
     if (sees) await good
     else await refused(good, /not_allowed|permission denied/)
-  })
-
-  it('refuse what an AI wrote if its access ends before the commit', async () => {
-    for (const parts of [[[null, -1]], [[null, -100]]] as [null, Cents][][]) {
-      const ai = await db.connect(w.me, 'edit')
-      const revoke = `update agent_grants set revoked_at = now() where client_id = '${ai.client_id}'; set local role authenticated`
-      await refused(db.asThen(ai, (sql) => addTxn(sql, w.checking, -100, {}, parts), revoke), 'not_allowed')
-    }
-    expect(await mine((sql) => sql('select 1 from transactions'))).toEqual([])
   })
 
   it('cannot be put off past the commit by the caller', async () => {

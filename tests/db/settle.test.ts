@@ -154,14 +154,12 @@ describe('settling a write whose outcome is unknown', () => {
     expect((await mine((sql) => insert(sql, 'settled_keys', { key: 'j' }))).saved).toBe(false)
   })
 
-  it('is for an AI that may edit, and no other', async () => {
-    const [reader, editor] = [await db.connect(w.me, 'read'), await db.connect(w.me, 'edit')]
-    const strangers: Caller[] = [reader, { ...w.me, client_id: 'never-connected' }]
+  it('is for the person, and no AI', async () => {
+    const strangers: Caller[] = [await db.connect(w.me, 'read'), await db.connect(w.me, 'suggest'), { ...w.me, client_id: 'never-connected' }]
     for (const who of strangers) {
       await fails(settleWrite(db.client(who), 'k'), 'not_allowed')
       await fails(correctBalance(db.client(who), { accountId: w.checking, balance: 1, date: DAY, key: 'k' }), 'not_allowed')
     }
-    expect(await settleWrite(db.client(editor), 'k')).toBe('cancelled')
     expect(await settleWrite(me, 'k')).toBe('cancelled')
   })
 })
@@ -201,9 +199,9 @@ describe('correcting a balance', () => {
     }
   })
 
-  it('is not for an AI, because the row it adds is confirmed', async () => {
-    const editor = await db.connect(w.me, 'edit')
-    await fails(correctBalance(db.client(editor), { accountId: w.checking, balance: 5, date: DAY, key: 'k' }), 'not_allowed')
+  it('is not for an AI, whatever it may do', async () => {
+    const ai = await db.connect(w.me, 'suggest')
+    await fails(correctBalance(db.client(ai), { accountId: w.checking, balance: 5, date: DAY, key: 'k' }), 'not_allowed')
     expect(await txns()).toEqual([])
   })
 

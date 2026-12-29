@@ -6,10 +6,9 @@ import {
 } from '../../data/aiSuggestions.js'
 import { disconnectAgent } from '../../data/agents.js'
 import { addJob } from '../../data/jobs.js'
-import { addPromise } from '../../data/promises.js'
 import { settleWrite } from '../../data/settle.js'
 import { addTxns, assignMoney, WriteError, type WriteErrorCode } from '../../data/writes.js'
-import { aiKey, DAY, seed, TODAY, type World } from './fixtures.js'
+import { aiKey, DAY, insert, seed, TODAY, type World } from './fixtures.js'
 import { createDb, ROW_CAP, type Caller, type Row, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -24,7 +23,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   w = await seed(db)
   me = db.client(w.me)
-  caller = await db.connect(w.me, 'edit')
+  caller = await db.connect(w.me, 'suggest')
   ai = db.client(caller)
 })
 
@@ -65,11 +64,11 @@ describe('sending one', () => {
 
   it("one that may only look, one disconnected, and another person's AI cannot", async () => {
     const other = await seed(db)
-    const [reader, gone] = [await db.connect(w.me, 'read'), await db.connect(w.me, 'edit')]
+    const [reader, gone] = [await db.connect(w.me, 'read'), await db.connect(w.me, 'suggest')]
     await disconnectAgent(me, gone.client_id!)
     const callers: [string, Caller][] = [
       ['reader', reader], ['disconnected', gone], ['the person', w.me],
-      ["another person's", { ...w.me, client_id: (await db.connect(other.me, 'edit')).client_id! }], ['no client id', { ...w.me, client_id: null }],
+      ["another person's", { ...w.me, client_id: (await db.connect(other.me, 'suggest')).client_id! }], ['no client id', { ...w.me, client_id: null }],
     ]
     for (const [name, who] of callers) await fails(send({}, aiKey(), db.client(who)), 'not_allowed', name)
     expect(await loadWaiting(me)).toEqual([])
@@ -87,16 +86,16 @@ describe('sending one', () => {
     }
     expect(await suggestionByKey(ai, aiKey())).toBeNull()
     // Another AI is not told what became of it.
-    await fails(send({}, waiting, db.client(await db.connect(w.me, 'edit'))), 'key_reused')
+    await fails(send({}, waiting, db.client(await db.connect(w.me, 'suggest'))), 'key_reused')
   })
 
   it('a key from before suggestions existed is not taken again', async () => {
     await settleWrite(me, 'lost')
     await fails(send({}, 'lost'), 'cancelled')
-    await addJob(ai, { name: 'New', kind: 'goal', target: null, dueDate: null, repeat: null, accountId: null }, 'a job')
-    await assignMoney(ai, { fromJobId: null, toJobId: w.rent, amount: 5, date: DAY, key: 'money' })
-    await addPromise(ai, { kind: 'own_words', targetId: null, amount: null, text: 'Cook at home', madeOn: TODAY }, 'a promise')
-    await addTxns(ai, [{ accountId: w.checking, date: DAY, amount: -5, description: 'Sample', merchant: 'Sample' }], 'purchases')
+    await addJob(me, { name: 'New', kind: 'goal', target: null, dueDate: null, repeat: null, accountId: null }, 'a job')
+    await assignMoney(me, { fromJobId: null, toJobId: w.rent, amount: 5, date: DAY, key: 'money' })
+    await db.as(w.me, (sql) => insert(sql, 'promises', { kind: 'own_words', text: 'Cook at home', made_on: TODAY, key: 'a promise' }))
+    await addTxns(me, [{ accountId: w.checking, date: DAY, amount: -5, description: 'Sample', merchant: 'Sample' }], 'purchases')
     for (const key of ['a job', 'money', 'a promise', 'purchases']) await fails(send({}, key), 'key_reused', key)
     // Neither a wildcard nor the start of one.
     for (const key of ['purchase_', 'purch', '%']) expect((await send({}, key)).isNew, key).toBe(true)
@@ -113,7 +112,7 @@ describe('sending one', () => {
     const key = aiKey()
     const first = await send({ changes: [job, move()] }, key)
     // Counted for the person, not for each AI.
-    const other = await db.connect(w.me, 'edit')
+    const other = await db.connect(w.me, 'suggest')
     await db.as(other, (sql) =>
       sql(`select suggest('plan', null, null, $1, 'many ' || n) from generate_series(1, 198) n`, [JSON.stringify([move()])]))
     await fails(send(), 'too_many')
@@ -136,7 +135,7 @@ describe('what is kept', () => {
     const fits = Math.floor(5_000_000 / size)
     expect(fits).toBeGreaterThan(5)
     expect(fits).toBeLessThan(100)
-    const other = db.client(await db.connect(w.me, 'edit'))
+    const other = db.client(await db.connect(w.me, 'suggest'))
     for (let n = 1; n < fits; n++) await send(large, aiKey(), n % 2 ? other : ai)
     await fails(send(large), 'too_many')
     await fails(send(large, aiKey(), other), 'too_many')
@@ -148,7 +147,7 @@ describe('what is kept', () => {
     expect((await send(large)).isNew).toBe(true)
     await fails(send(large), 'too_many')
     const them = await seed(db)
-    expect((await send(large, aiKey(), db.client(await db.connect(them.me, 'edit')))).isNew).toBe(true)
+    expect((await send(large, aiKey(), db.client(await db.connect(them.me, 'suggest')))).isNew).toBe(true)
   }, 60_000)
 
   it('refuses a key that holds a long number, unless it is one that our server made', async () => {
@@ -295,7 +294,7 @@ describe('groups', () => {
     const [one, two] = [await groupOf({ group: 'June' }), await groupOf({ group: ' June\u200B ' })]
     expect(two.group).toBe(one.group)
     expect((await groupOf({ group: 'July' })).group).not.toBe(one.group)
-    expect((await groupOf({ group: 'June' }, db.client(await db.connect(w.me, 'edit')))).group).not.toBe(one.group)
+    expect((await groupOf({ group: 'June' }, db.client(await db.connect(w.me, 'suggest')))).group).not.toBe(one.group)
     await declineSuggestion(me, one.id)
     const three = await groupOf({ group: 'June' })
     expect(three.group).toBe(one.group)
@@ -331,7 +330,7 @@ describe('when an AI is cut down while it waits for its turn', () => {
 
 describe('who sees and decides', () => {
   it('an AI sees only its own, and the person sees all of theirs', async () => {
-    const other = db.client(await db.connect(w.me, 'edit'))
+    const other = db.client(await db.connect(w.me, 'suggest'))
     const key = aiKey()
     // More than a page.
     const mine: string[] = []
@@ -368,12 +367,12 @@ describe('who sees and decides', () => {
   it("an AI cannot decline, nor withdraw another AI's or one already decided", async () => {
     const { id } = await send()
     await fails(declineSuggestion(ai, id), 'not_allowed')
-    await fails(withdrawSuggestion(db.client(await db.connect(w.me, 'edit')), id), 'not_found')
+    await fails(withdrawSuggestion(db.client(await db.connect(w.me, 'suggest')), id), 'not_found')
     await fails(withdrawSuggestion(db.client(await db.connect(w.me, 'read')), id), 'not_allowed')
     await fails(withdrawSuggestion(me, id), 'not_allowed')
     const other = await seed(db)
     await fails(declineSuggestion(db.client(other.me), id), 'not_found')
-    await fails(withdrawSuggestion(db.client(await db.connect(other.me, 'edit')), id), 'not_found')
+    await fails(withdrawSuggestion(db.client(await db.connect(other.me, 'suggest')), id), 'not_found')
     expect((await find(id)).state).toBe('waiting')
 
     await declineSuggestion(me, id)

@@ -84,17 +84,21 @@ export interface TestDb {
   api(caller: Caller | null, request: Request): Promise<Response>
   person(): Promise<Caller>
   /** An AI connected to this person. */
-  connect(person: Caller, access: 'read' | 'edit'): Promise<Caller>
+  connect(person: Caller, access: 'read' | 'suggest'): Promise<Caller>
 }
 
-export async function createDb(): Promise<TestDb> {
+/** `before` puts rows there ahead of one migration, as they are in a database that has been in use. It runs as the owner. */
+export async function createDb({ before }: { before?: { file: string; run: (sql: Sql) => Promise<void> } } = {}): Promise<TestDb> {
   const pg = new PGlite()
   // Supabase runs 17. From 18 on, queued triggers run as a different role, which our rules depend on.
   const [server] = (await pg.query<{ version: string }>("select current_setting('server_version_num') as version")).rows
   if (!/^17\d{4}$/.test(server!.version)) throw new Error(`These tests must run on Postgres 17, not ${server!.version}`)
   await pg.exec(SUPABASE)
   await pg.exec('set role app_owner')
-  for (const file of readdirSync(MIGRATIONS).sort()) {
+  const files = readdirSync(MIGRATIONS).sort()
+  if (before && !files.includes(before.file)) throw new Error(`There is no migration ${before.file}`)
+  for (const file of files) {
+    if (file === before?.file) await before.run(sqlOf(pg))
     await pg.transaction((tx) => tx.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8')))
   }
 

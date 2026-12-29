@@ -102,10 +102,3 @@ export async function loadLatestEntries(db: SupabaseClient, rowIds: string[]): P
   await requireAccess(db)
   return latest
 }
-
-/** A row as an AI first added it, whatever has been changed since, or null if the caller's log doesn't have that. */
-export async function loadAsAdded(db: SupabaseClient, rowId: string): Promise<Row | null> {
-  const { data, error } = await db.from('agent_actions').select('after').eq('row_id', rowId).is('before', null).order('id').limit(1)
-  if (error) throw new LoadError(error.code || 'network')
-  return data[0]?.after ?? null
-}

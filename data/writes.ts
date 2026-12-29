@@ -206,17 +206,6 @@ export async function giveJobs(db: SupabaseClient, rows: GivenJobs[]): Promise<v
   })
 }
 
-/**
- * Gives rows their jobs for the person to look over, so none of them is confirmed after it: all of them, or none if
- * any is no longer as it was seen. At most 100.
- */
-export async function proposeJobs(db: SupabaseClient, rows: Omit<GivenJobs, 'debtPortion'>[]): Promise<void> {
-  await call(db, 'propose_jobs', {
-    p_rows: rows.map((r) => ({ id: r.txn.id, splits: toSplitRows(r.splits) })),
-    p_seen: rows.map((r) => toSeen(r.txn)),
-  })
-}
-
 /** Gives a transaction its jobs. `confirmed` is left alone unless given. */
 export async function saveSplits(
   db: SupabaseClient,
@@ -396,21 +385,15 @@ export type { JobPatch }
 
 /** What a bill's schedule was worked out from. */
 const BILL_FIELDS = ['target', 'dueDate', 'repeat', 'paidThrough', 'paymentsAfter'] as const
-/** All that can ever change about a job. */
-const JOB_FIELDS = [...BILL_FIELDS, 'name', 'archived'] as const
 
 /**
- * Changes a job. `from` is the job that the change was worked out from: if any of `fields` is different by the
+ * Changes a job. `from` is the bill that the change was worked out from: if its amount or schedule is different by the
  * time this arrives, it is refused with `figures_changed`.
  */
-async function writeJob(
-  db: SupabaseClient, id: string, patch: Partial<Job>, from?: Job, fields: readonly (keyof Job)[] = BILL_FIELDS,
-): Promise<Job> {
-  const seen = from && toJobRow(Object.fromEntries(fields.map((field) => [field, from[field]])))
+async function writeJob(db: SupabaseClient, id: string, patch: Partial<Job>, from?: Job): Promise<Job> {
+  const seen = from && toJobRow(Object.fromEntries(BILL_FIELDS.map((field) => [field, from[field]])))
   return toJob(await call(db, 'update_job', { p_id: id, p_patch: toJobRow(patch), ...(seen && { p_seen: seen }) }))
 }
-
-const isSameJob = (a: Job, b: Job, fields: readonly (keyof Job)[]): boolean => fields.every((field) => a[field] === b[field])
 
 async function findJob(db: SupabaseClient, jobId: string) {
   const ledger = await loadLedger(db)
@@ -422,24 +405,21 @@ async function findJob(db: SupabaseClient, jobId: string) {
 /**
  * Changes a job, as `changeJob` in core has it.
  * `nextDue` is the next due date on screen: a new schedule decided from one that is no longer true is refused
- * with `figures_changed`. So is any change to a bill that another one overtakes, and with `seen`, the job as it was when
- * this was decided, any change at all.
+ * with `figures_changed`. So is any change to a bill that another one overtakes.
  */
 export async function updateJob(
   db: SupabaseClient,
   jobId: string,
   patch: JobPatch,
-  { today, nextDue, seen }: { today: string; nextDue?: string | null; seen?: Job },
+  { today, nextDue }: { today: string; nextDue?: string | null },
 ): Promise<Job> {
   const { job, ledger } = await findJob(db, jobId)
-  if (seen && !isSameJob(seen, job, JOB_FIELDS)) throw new WriteError('figures_changed')
   const changes = changeJob(job, ledger, patch, today)
-  if (job.kind !== 'bill') return writeJob(db, jobId, changes, seen, JOB_FIELDS)
+  if (job.kind !== 'bill') return writeJob(db, jobId, changes)
   if (nextDue !== undefined && changes.dueDate !== undefined && billStatus(job, ledger).nextDue !== nextDue) {
     throw new WriteError('figures_changed')
   }
   if (Object.keys(changes).length === 0) return job
-  if (seen) return writeJob(db, jobId, changes, seen, JOB_FIELDS)
   return writeJob(db, jobId, changes, BILL_FIELDS.some((field) => field in changes) ? job : undefined)
 }
 

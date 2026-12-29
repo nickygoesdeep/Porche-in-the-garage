@@ -1,18 +1,17 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { expect } from 'vitest'
 import { addDays } from '../../core/src/dates.js'
 import type { AccountKind, Cents } from '../../core/src/types.js'
+import { sendSuggestion } from '../../data/aiSuggestions.js'
+import { aiKey, TODAY } from './approved.js'
 import type { Caller, Row, Sql, TestDb } from './harness.js'
 
-/** Check-in and promise dates must be within a day of the database's clock. */
-export const TODAY = new Date().toISOString().slice(0, 10)
+export { aiKey, approve, approved, TODAY } from './approved.js'
+
 export const daysAgo = (days: number): string => addDays(TODAY, -days)
 
 export const START = '2026-01-01'
 export const DAY = '2026-01-05'
-
-/** A key as the server makes them for an AI. `suggest` refuses a plain UUID that happens to hold a long number. */
-export const aiKey = (): string => `ai-${randomBytes(32).toString('hex')}`
 
 /** Inserts one row and returns it. */
 export async function insert(sql: Sql, table: string, row: Row): Promise<Row> {
@@ -103,6 +102,27 @@ export const assign = (sql: Sql, from: string | null, to: string | null, amount:
 export const freeMoney = async (sql: Sql): Promise<Cents> => Number((await sql('select private.no_job_yet() as free'))[0]!.free)
 export const available = async (sql: Sql, jobId: string): Promise<Cents> =>
   Number((await sql('select available as n from private.jobs_available() where job_id = $1', [jobId]))[0]!.n)
+
+/**
+ * What an AI could write itself before migration 0015, with the log entry it left then: no suggestion behind it, and
+ * a call id of its own, which this returns. `run` writes as the person, since no AI can now.
+ */
+export async function oldChange<T>(db: TestDb, w: { me: Caller }, run: (sql: Sql) => Promise<T>): Promise<{ call: string; made: T }> {
+  const ai = await db.connect(w.me, 'suggest')
+  const { id } = await sendSuggestion(db.client(ai), { kind: 'promise', group: null, reason: null, changes: [{ type: 'promise', kind: 'own_words', text: 'x' }] }, aiKey())
+  const made = await db.as(w.me, async (sql) => {
+    await sql("select set_config('app.suggestion', $1, true)", [id])
+    return run(sql)
+  })
+  const call = randomUUID()
+  // Not an update, which would mark it as undone.
+  await db.owner(
+    `insert into agent_actions (user_id, call_id, client_id, client_name, table_name, row_id, before, after)
+     select user_id, $2, client_id, client_name, table_name, row_id, before, after from agent_actions where call_id = $1 order by id`, [id, call])
+  await db.owner('delete from agent_actions where call_id = $1', [id])
+  await db.owner('delete from ai_suggestions where id = $1', [id])
+  return { call, made }
+}
 
 export const DENIED = /permission denied|row-level security|not_allowed/
 

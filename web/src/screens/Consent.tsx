@@ -135,7 +135,7 @@ function Ask({ request }: { request: ConsentRequest }) {
     return (
       <Outcome>
         <p>
-          {sent.choice === 'none' ? `You turned ${name} down.` : sent.choice === 'read' ? `You let ${name} look.` : `You let ${name} look and make changes.`} Settings
+          {sent.choice === 'none' ? `You turned ${name} down.` : sent.choice === 'read' ? `You let ${name} look.` : `You let ${name} look and suggest.`} Settings
           shows what it may do now.
         </p>
         <p>
@@ -162,7 +162,7 @@ function Ask({ request }: { request: ConsentRequest }) {
       </div>
       <div className="actions">
         <button className="button" disabled={busy} onClick={() => void decide(access)}>
-          {access === 'read' ? 'Let it look' : 'Let it look and make changes'}
+          {access === 'read' ? 'Let it look' : 'Let it look and suggest'}
         </button>
         <button className="button outline" disabled={busy} onClick={() => void decide('none')}>
           Don't connect

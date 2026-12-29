@@ -91,9 +91,10 @@ export const Privacy = () => (
     </Part>
     <Part title="If you connect an AI">
       <p>
-        Nothing is shared with an AI unless you connect one and say yes. Then it can see {WHAT_AN_AI_SEES}. {WHO_YOU_ARE} It can make
-        changes only if you allowed that. What it reads goes to the company that runs it, and from then on that company's own terms and privacy policy apply. We
-        can't take back what it has already read. You can change what it may do, or disconnect it, in Settings, and that counts from its next request.
+        Nothing is shared with an AI unless you connect one and say yes. Then it can see {WHAT_AN_AI_SEES}. {WHO_YOU_ARE} It can suggest changes only if you
+        allowed that, and nothing changes until you approve it here. What it reads goes to the company that runs it, and from then on that company's own
+        terms and privacy policy apply. We can't take back what it has already read. You can change what it may do, or disconnect it, in Settings, and that
+        counts from its next request.
       </p>
     </Part>
     <Part title="Who else can see it">
@@ -157,8 +158,8 @@ export const Terms = () => (
     </Part>
     <Part title="AIs you connect">
       <p>
-        An AI you connect is made by another company, under its own terms. It can misunderstand you. If you let one make changes, look at what it did: each
-        change is listed in Settings, and can be undone there unless something has changed since.
+        An AI you connect is made by another company, under its own terms. It can misunderstand you. If you let one suggest changes, look at each one before
+        you approve it. What you approved is listed in Settings, and can be undone there unless something has changed since.
       </p>
     </Part>
     <Part title="No promises about being perfect">

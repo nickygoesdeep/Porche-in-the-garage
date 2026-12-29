@@ -4,7 +4,7 @@ import { EXPORTED, exportRows, MARKED } from '../../data/exportRows.js'
 import { WHAT_AN_AI_SEES } from '../../web/src/lib/accessWords.js'
 import { sendSuggestion } from '../../data/aiSuggestions.js'
 import { addTxns, finishCheckin } from '../../data/writes.js'
-import { addTxn, aiKey, assign, DAY, daysAgo, insert, seed, TODAY, type World } from './fixtures.js'
+import { addTxn, aiKey, approved, assign, DAY, daysAgo, insert, seed, TODAY, type World } from './fixtures.js'
 import { createDb, setRowCap, type Caller, type Row, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -28,8 +28,8 @@ async function fill(w: World) {
     await insert(sql, 'promises', { kind: 'own_words', text: 'Call about the insurance', made_on: TODAY })
     await assign(sql, null, w.rent, 1_000)
   })
-  const ai = await db.connect(w.me, 'edit')
-  await db.as(ai, (sql) => addTxn(sql, w.checking, -500))
+  const ai = await db.connect(w.me, 'suggest')
+  await approved(db, w, [{ type: 'add_transaction', account_id: w.checking, date: DAY, amount: -500, description: 'Books' }], ai)
   await suggestRent(ai, w)
 }
 
@@ -118,7 +118,7 @@ describe('the export', () => {
   })
 
   it('is told to people in full: everything an AI may read is named where they say yes to it', async () => {
-    const ai = await db.connect(mine.me, 'edit')
+    const ai = await db.connect(mine.me, 'suggest')
     await suggestRent(ai, mine)
     const readable: string[] = []
     for (const table of Object.keys(EXPORTED)) {
@@ -141,7 +141,7 @@ describe('the export', () => {
   })
 
   it('is not for an AI, nor for someone whose access has ended', async () => {
-    await expect(exportRows(db.client(await db.connect(mine.me, 'edit')))).rejects.toMatchObject({ name: 'LoadError' })
+    await expect(exportRows(db.client(await db.connect(mine.me, 'suggest')))).rejects.toMatchObject({ name: 'LoadError' })
     await expect(exportRows(db.client({ sub: undefined as never }))).rejects.toMatchObject({ name: 'LoadError' })
   })
 })

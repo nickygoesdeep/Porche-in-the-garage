@@ -45,9 +45,9 @@ it('must be told what the job holds', async () => {
   expect(await isArchived()).toBe(false)
 })
 
-it('is only for the owner and an AI that may edit', async () => {
+it('is only for the owner', async () => {
   await fails(archiveJob(db.client(await db.connect(w.me, 'read')), w.rent, 0), 'not_allowed')
-  const gone = await db.connect(w.me, 'edit')
+  const gone = await db.connect(w.me, 'suggest')
   await mine((sql) => sql('update agent_grants set revoked_at = now() where client_id = $1', [gone.client_id]))
   await fails(archiveJob(db.client(gone), w.rent, 0), 'not_allowed')
   await fails(archiveJob(db.client(await db.person()), w.rent, 0), 'not_found')
@@ -56,6 +56,6 @@ it('is only for the owner and an AI that may edit', async () => {
 })
 
 it('is not for an AI', async () => {
-  await fails(archiveJob(db.client(await db.connect(w.me, 'edit')), w.rent, 0), 'not_allowed')
+  await fails(archiveJob(db.client(await db.connect(w.me, 'suggest')), w.rent, 0), 'not_allowed')
   expect(await isArchived()).toBe(false)
 })

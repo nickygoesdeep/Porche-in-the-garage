@@ -10,9 +10,9 @@ import {
 } from '../../data/aiSuggestions.js'
 import { loadMark } from '../../data/checkins.js'
 import { loadLedger } from '../../data/loadLedger.js'
-import { addPromise, loadPromises } from '../../data/promises.js'
+import { loadPromises } from '../../data/promises.js'
 import { updateJob, updateTxn, WriteError, type WriteErrorCode } from '../../data/writes.js'
-import { addAccount, addJob, addTxn, aiKey, assign, daysAgo, refused, seed, START, TODAY, type World } from './fixtures.js'
+import { addAccount, addJob, addTxn, aiKey, assign, daysAgo, insert, refused, seed, START, TODAY, type World } from './fixtures.js'
 import { createDb, setRowCap, type Caller, type Row, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -27,7 +27,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   w = await seed(db)
   me = db.client(w.me)
-  caller = await db.connect(w.me, 'edit')
+  caller = await db.connect(w.me, 'suggest')
   ai = db.client(caller)
 })
 
@@ -229,7 +229,7 @@ describe('approving', () => {
 
   it('says there is a promise already when one was made on another device', async () => {
     const screen = await look(await send(promise()))
-    await addPromise(me, { kind: 'own_words', targetId: null, amount: null, text: 'Call about the insurance', madeOn: TODAY }, randomUUID())
+    await db.as(w.me, (sql) => insert(sql, 'promises', { kind: 'own_words', text: 'Call about the insurance', made_on: TODAY }))
     await changesNothing(() => press(screen), 'promise_open')
   })
 

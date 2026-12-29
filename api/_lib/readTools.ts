@@ -3,7 +3,7 @@ import { compareNewest, filterRows, inNewestOrder, NO_FILTERS, NO_JOB, type Plac
 import { netWorthHistory } from '../../core/src/balances.js'
 import { cashFlow, pairsInFlow } from '../../core/src/cashflow.js'
 import { currentDue, isUnderway, neighboursOf, reviewedIn, steps } from '../../core/src/checkin.js'
-import { summary, withFigures } from '../../core/src/ledger.js'
+import { availableIn, summary } from '../../core/src/ledger.js'
 import { accountsInOrder, jobsInOrder } from '../../core/src/listOrder.js'
 import { changedSince } from '../../core/src/promises.js'
 import { toCheck, transfersToSuggest } from '../../core/src/review.js'
@@ -120,7 +120,7 @@ const listJobs = readTool({
 const getCheckin = readTool({
   name: 'get_checkin',
   title: 'Weekly check-in',
-  description: `The weekly check-in: when it is, its steps with how many things each has to do, and suggestions. Suggested moves are in order, and each one's from_available and to_available are what assign_money needs once the ones before it are made. A null job is "no job yet". Suggest them to the person and make only those they agree to. Only the person can finish a check-in, confirm transactions or settle a promise, in the app. ${EQUATION} ${UNTRUSTED}`,
+  description: `The weekly check-in: when it is, its steps with how many things each has to do, and suggestions. Suggested moves are in order, and each one's from_available and to_available are what is there now, which is what assign_money needs. A null job is "no job yet". Talk them over with the person before you suggest them with assign_money. Nothing moves until they approve it in the app. Only the person can finish a check-in, confirm transactions or settle a promise, in the app. ${EQUATION} ${UNTRUSTED}`,
   input: NOTHING,
   async run(caller) {
     const [week, rules, dismissed] = await Promise.all([loadWeek(caller), loadRules(caller.db), loadDismissals(caller.db)])
@@ -128,7 +128,6 @@ const getCheckin = readTool({
     const due = currentDue(profile.checkinDay, checkins, today)
     const waiting = toCheck(ledger, rules, dismissed, today)
     const suggested = suggest(ledger, today)
-    const moves = withFigures(ledger, suggested)
     return {
       today,
       date: due.dueDate,
@@ -136,9 +135,9 @@ const getCheckin = readTool({
       begun: isUnderway(due.dueDate, checkins),
       steps: steps(ledger, o.promise?.promise ?? null, today, waiting.total),
       to_check: { transactions: waiting.rows.length, possible_transfers: waiting.pairs.length, possible_bills: waiting.bills.length },
-      suggested_moves: moves.map(({ fromJobId, toJobId, amount, seen }, i) => ({
+      suggested_moves: suggested.map(({ fromJobId, toJobId, amount, why }) => ({
         from_job_id: fromJobId, from_job_name: jobName(ledger, fromJobId), to_job_id: toJobId, to_job_name: jobName(ledger, toJobId),
-        amount: money(amount), from_available: money(seen.from), to_available: money(seen.to), why_the_job: suggested[i]!.why,
+        amount: money(amount), from_available: money(availableIn(ledger, fromJobId)), to_available: money(availableIn(ledger, toJobId)), why_the_job: why,
       })),
       promise_ideas: promiseIdeas(ledger, today).map(({ kind, targetId, amount }) => ({
         kind, target_id: targetId, target_name: kind === 'pay_debt' ? accountName(ledger, targetId) : jobName(ledger, targetId), amount: money(amount),

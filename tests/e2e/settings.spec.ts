@@ -4,7 +4,9 @@ import type { Page } from '@playwright/test'
 import { connectAgent, loadAgents, type Access } from '../../data/agents.js'
 import { EXPORTED } from '../../data/exportRows.js'
 import { loadLedger } from '../../data/loadLedger.js'
-import { addTxns, assignMoney, updateJob } from '../../data/writes.js'
+import { sendSuggestion } from '../../data/aiSuggestions.js'
+import { addTxns, updateJob } from '../../data/writes.js'
+import { aiKey, approved } from '../db/approved.js'
 import type { Caller } from '../db/harness.js'
 import { APP_NAME as APP } from '../../core/src/config.js'
 import { faults } from './faults.js'
@@ -28,7 +30,7 @@ async function world(where: Where): Promise<World> {
   return w
 }
 /** An AI this person said yes to before, here and with Supabase. */
-async function connected({ backend, person }: Where, name: string, access: Access = 'edit'): Promise<{ who: Caller; clientId: string }> {
+async function connected({ backend, person }: Where, name: string, access: Access = 'suggest'): Promise<{ who: Caller; clientId: string }> {
   const client: FakeClient = { id: randomUUID(), name, backTo: `${CLIENT_URL}/cb` }
   await connectAgent(backend.db.client(person), { clientId: client.id, name, access })
   const id = backend.askToConnect(client)
@@ -44,8 +46,14 @@ async function open(page: Page, path = '/settings') {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await page.goto(path)
 }
-const spend = (backend: Where['backend'], ai: Caller, w: World, merchant = 'Corner Cafe') =>
-  addTxns(backend.db.client(ai), [{ accountId: w.accounts.Everyday!, date: w.today, amount: -usd(12.5), description: 'POS 1', merchant, splits: [{ jobId: w.jobs.Dining!, amount: -usd(12.5) }] }], randomUUID())
+const purchase = (w: World, description = 'Corner Cafe') =>
+  ({ type: 'add_transaction', account_id: w.accounts.Everyday!, date: w.today, amount: -usd(12.5), description, job_id: w.jobs.Dining! })
+const suggest = (backend: Where['backend'], ai: Caller, w: World) =>
+  sendSuggestion(backend.db.client(ai), { kind: 'purchases', group: null, reason: null, changes: [purchase(w)] }, aiKey())
+/** What an AI suggested and this person approved. */
+const spend = (backend: Where['backend'], ai: Caller, w: World, description?: string) => approved(backend.db, { me: { sub: ai.sub } }, [purchase(w, description)], ai)
+const rename = (backend: Where['backend'], ai: Caller, w: World) =>
+  approved(backend.db, { me: { sub: ai.sub } }, [{ type: 'change_job', job_id: w.jobs.Rent!, fields: ['name'], name: 'Rent and water' }], ai)
 
 test.describe('connected AIs', () => {
   test('says none are connected only when that is so', async ({ page, backend, person, network }) => {
@@ -66,20 +74,23 @@ test.describe('connected AIs', () => {
     const { who } = await connected({ backend, person }, 'Helper', 'read')
     await open(page)
     await expect(row(page, 'Helper')).toContainText('Can look')
-    await expect(row(page, 'Helper')).toContainText("It hasn't changed anything.")
-    await expect(spend(backend, who, w)).rejects.toMatchObject({ code: 'not_allowed' })
+    await expect(row(page, 'Helper')).toContainText("You haven't approved anything from it.")
+    await expect(suggest(backend, who, w)).rejects.toMatchObject({ code: 'not_allowed' })
     await button(page, 'Change what Helper may do').click()
     await expect(page.getByRole('radio', { name: 'Can look', exact: false }).first()).toBeChecked()
-    await page.getByRole('radio', { name: /^Can look and make changes/ }).check()
+    await page.getByRole('radio', { name: /^Can look and suggest/ }).check()
     await button(page, 'Save').click()
-    await expect(ais(page).getByText('Helper can now look and make changes.')).toBeVisible()
+    await expect(ais(page).getByText('Helper can now look and suggest.')).toBeVisible()
+    await suggest(backend, who, w)
     await spend(backend, who, w)
+    // Nothing on the page still says that it can make changes.
+    await expect(page.getByText(/make changes/i)).toHaveCount(0)
     await button(page, 'Change what Helper may do').click()
     await page.getByRole('radio', { name: /^Can look/ }).first().check()
     await button(page, 'Save').click()
     await expect(ais(page).getByText('Helper can now only look.')).toBeVisible()
-    await expect(spend(backend, who, w)).rejects.toMatchObject({ code: 'not_allowed' })
-    await expect(row(page, 'Helper')).toContainText('Last changed something')
+    await expect(suggest(backend, who, w)).rejects.toMatchObject({ code: 'not_allowed' })
+    await expect(row(page, 'Helper')).toContainText('You last approved something from it')
     expect(await faults(page)).toEqual([])
   })
 
@@ -88,6 +99,7 @@ test.describe('connected AIs', () => {
     const { who } = await connected({ backend, person }, 'Helper')
     await open(page)
     await button(page, 'Disconnect Helper').click()
+    await expect(ais(page).getByText('Anything it suggested stays for you to decide.')).toBeVisible()
     await button(page, 'Disconnect').click()
     await expect(ais(page).getByText('Helper is disconnected.')).toBeVisible()
     await expect(ais(page)).toContainText('No AIs are connected')
@@ -155,9 +167,8 @@ test.describe('what AIs have changed', () => {
   test('shows each change with what was there before, and undoes one', async ({ page, backend, person }) => {
     const w = await world({ backend, person })
     const { who } = await connected({ backend, person }, 'Helper')
-    const ai = backend.db.client(who)
-    await updateJob(ai, w.jobs.Rent!, { name: 'Rent and water' }, { today: w.today })
-    await assignMoney(ai, { fromJobId: null, toJobId: w.jobs.Dining!, amount: usd(50), date: w.today, key: randomUUID() })
+    await rename(backend, who, w)
+    await approved(backend.db, { me: person }, [{ type: 'move', from_job_id: null, to_job_id: w.jobs.Dining!, amount: usd(50) }], who)
     await open(page)
     await page.getByRole('link', { name: 'See what AIs have changed' }).click()
     await expect(heading(page, 'What AIs have changed')).toBeFocused()
@@ -177,7 +188,7 @@ test.describe('what AIs have changed', () => {
   test('says why one cannot be undone, and leaves it as it is', async ({ page, backend, person }) => {
     const w = await world({ backend, person })
     const { who } = await connected({ backend, person }, 'Helper')
-    await updateJob(backend.db.client(who), w.jobs.Rent!, { name: 'Rent and water' }, { today: w.today })
+    await rename(backend, who, w)
     await open(page, '/settings/ai-log')
     await expect(button(page, /^Undo/)).toBeVisible()
     await updateJob(w.db, w.jobs.Rent!, { name: 'Home' }, { today: w.today })
@@ -190,7 +201,7 @@ test.describe('what AIs have changed', () => {
   test('shows what is so when the answer to an undo is lost', async ({ page, backend, person, network }) => {
     const w = await world({ backend, person })
     const { who } = await connected({ backend, person }, 'Helper')
-    await updateJob(backend.db.client(who), w.jobs.Rent!, { name: 'Rent and water' }, { today: w.today })
+    await rename(backend, who, w)
     await open(page, '/settings/ai-log')
     network.fail('POST', '/undo_agent_action', 'lost')
     await button(page, /^Undo/).click()
@@ -457,7 +468,7 @@ test.describe('when the money cannot be loaded', () => {
     const { who } = await failing({ page, backend, person, network })
     await expect(page.getByRole('alert')).toContainText("Your money couldn't be loaded")
     await expect(page.getByText(/\$0|Every dollar|Add your accounts/)).toHaveCount(0)
-    await expect(page.getByText('Can look and make changes')).toBeVisible()
+    await expect(page.getByText('Can look and suggest')).toBeVisible()
     expect(await faults(page)).toEqual([])
     const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Download everything').click()])
     expect(JSON.parse(readFileSync(await file.path(), 'utf8')).data.accounts).toHaveLength(1)
@@ -501,9 +512,9 @@ test.describe('when the money cannot be loaded', () => {
       await expect(ais(page).getByText('Helper can now only look.')).toBeVisible()
       expect(await access()).toEqual(['read'])
       await button(page, 'Change what Helper may do').click()
-      await page.getByRole('radio', { name: /^Can look and make changes/ }).check()
+      await page.getByRole('radio', { name: /^Can look and suggest/ }).check()
       await expect(button(page, 'Save')).toBeDisabled()
-      await expect(ais(page).getByText('Letting it make changes has to wait')).toBeVisible()
+      await expect(ais(page).getByText('Letting it suggest has to wait')).toBeVisible()
       await button(page, 'Disconnect Helper').click()
       await button(page, 'Disconnect').click()
       await expect(ais(page).getByText('Helper is disconnected.')).toBeVisible()
@@ -541,7 +552,7 @@ test.describe('the consent page', () => {
     await expect(page.getByText('An app calling itself Helper')).toBeVisible()
     await expect(page.getByText('sam@example.test')).toBeVisible()
     await expect(page.getByText('ai.test', { exact: true })).toBeVisible()
-    await expect(page.getByText(/can't move real money, finish a check-in/)).toBeVisible()
+    await expect(page.getByText(/can't change your money by itself, move real money, finish a check-in/)).toBeVisible()
     await expect(page.getByText(/name, picture and email address/)).toBeVisible()
     await expect(page.getByText(/promises, rules, imports/)).toBeVisible()
     await expect(page.getByText(/ends that access too/)).toBeVisible()
@@ -565,16 +576,16 @@ test.describe('the consent page', () => {
 
   test('gives more when that is chosen, and nothing when turned down', async ({ page, backend, person }) => {
     await visit(page, backend.askToConnect(app()))
-    await page.getByRole('radio', { name: /^Can look and make changes/ }).check()
-    await button(page, 'Let it look and make changes').click()
+    await page.getByRole('radio', { name: /^Can look and suggest/ }).check()
+    await button(page, 'Let it look and suggest').click()
     await back(page)
-    expect(await access({ backend, person })).toEqual([['Helper', 'edit']])
+    expect(await access({ backend, person })).toEqual([['Helper', 'suggest']])
     const id = backend.askToConnect(app({ name: 'Other' }))
     await page.goto(`/oauth/consent?authorization_id=${id}`)
     await button(page, "Don't connect").click()
     await back(page)
     expect(backend.answerTo(id)).toBe('deny')
-    expect(await access({ backend, person })).toEqual([['Helper', 'edit']])
+    expect(await access({ backend, person })).toEqual([['Helper', 'suggest']])
   })
 
   for (const how of ['refused', 'lost'] as const) {

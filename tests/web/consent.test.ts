@@ -122,14 +122,14 @@ describe('deciding', () => {
 
   it('approves nothing when the access was refused, and makes sure there is none', async () => {
     const { db, happened } = fake({ on: 'refused' })
-    await expect(decideConsent(db, request, 'edit')).resolves.toMatchObject({ problem: expect.stringContaining('so this app has no access') })
-    expect(happened).toEqual(['on edit', 'off'])
+    await expect(decideConsent(db, request, 'suggest')).resolves.toMatchObject({ problem: expect.stringContaining('so this app has no access') })
+    expect(happened).toEqual(['on suggest', 'off'])
   })
 
   it('does not claim there is no access when saving it got no answer, since it may still arrive', async () => {
     const { db, happened } = fake({ on: 'fails' })
-    await expect(decideConsent(db, request, 'edit')).resolves.toMatchObject({ problem: expect.stringContaining("couldn't make sure") })
-    expect(happened).toEqual(['on edit', 'off'])
+    await expect(decideConsent(db, request, 'suggest')).resolves.toMatchObject({ problem: expect.stringContaining("couldn't make sure") })
+    expect(happened).toEqual(['on suggest', 'off'])
   })
 
   it.each([
@@ -139,10 +139,10 @@ describe('deciding', () => {
     ['says somewhere unsafe to go', () => ({ data: { redirect_url: 'javascript:alert(1)' }, error: null })],
   ])('leaves no access when the approval %s', async (_name, decision) => {
     const { db, happened } = fake({ decision })
-    const answer = await decideConsent(db, request, 'edit')
+    const answer = await decideConsent(db, request, 'suggest')
     expect(answer).toMatchObject({ problem: expect.stringContaining('has no access') })
     expect(JSON.stringify(answer)).not.toContain('nope')
-    expect(happened).toEqual(['on edit', 'approved', 'off'])
+    expect(happened).toEqual(['on suggest', 'approved', 'off'])
   })
 
   it('says how to get out of a yes that only Supabase kept', async () => {
@@ -152,7 +152,7 @@ describe('deciding', () => {
 
   it('says so when it cannot be sure that access is off', async () => {
     const { db } = fake({ off: 'fails', decision: () => ({ data: null, error: { name: 'x', message: 'nope' } }) })
-    await expect(decideConsent(db, request, 'edit')).resolves.toMatchObject({ problem: expect.stringContaining('Connected AIs') })
+    await expect(decideConsent(db, request, 'suggest')).resolves.toMatchObject({ problem: expect.stringContaining('Connected AIs') })
   })
 
   it('ends any access it had before it says no', async () => {

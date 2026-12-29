@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { carriedDebt, jobAvailable, summary } from '../../core/src/ledger.js'
-import { availableFrom, cardCreditPart, planTransfer, transferSplits } from '../../core/src/transfers.js'
+import { cardCreditPart, planTransfer, transferSplits } from '../../core/src/transfers.js'
 import type { Ledger } from '../../core/src/types.js'
 import { account, assign, job, jobTxn, ledger, transfer, txn, usd, withTxns } from './build.js'
 
@@ -77,23 +77,5 @@ describe('cardCreditPart', () => {
     expect([on(150), on(260), on(260, 'checking'), on(-20)]).toEqual([0, usd(60), 0, 0])
     const l = withTxns(world(), jobTxn('visa', 'dining', usd(-40)))
     expect(cardCreditPart(l, { accountId: 'visa', amount: usd(260), date: '2026-01-10' })).toBe(usd(20))
-  })
-})
-
-describe('availableFrom', () => {
-  it('counts what the rows added to the free money, never more than there is', () => {
-    const pay = txn('checking', usd(30))
-    const l = withTxns(world(), pay)
-    const free = summary(l).noJobYet
-    expect(availableFrom(l, [pay])).toBe(usd(30))
-    const rest = withTxns(l, txn('checking', usd(10) - free))
-    expect(summary(rest).noJobYet).toBe(usd(10))
-    expect(availableFrom(rest, [pay])).toBe(usd(10))
-  })
-
-  it('counts nothing for money in that the person has since made half of a transfer', () => {
-    const [out, into] = transfer('savings', 'checking', usd(30))
-    const l = withTxns(world(), out!, into!)
-    expect(availableFrom(l, [into!])).toBe(0)
   })
 })
