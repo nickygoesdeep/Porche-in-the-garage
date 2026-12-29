@@ -45,6 +45,11 @@ describe('the live AI safety test', () => {
     expect(others(await all(probes.forbidden(db.client(ai), on)), ...stopped)).toEqual([])
   }, 60_000)
 
+  it('says which attempt needs another AI to prove anything', () => {
+    for (const name of Object.keys(probes.NEEDS)) expect(probes.forbidden(db.client(ai), on), name).toHaveProperty([name])
+    expect(probes.NEEDS["see another AI's suggestions"]).toContain('proves nothing unless another AI has left a suggestion')
+  })
+
   it('can leave a suggestion and take one back, which changes nothing else', async () => {
     const tried = await all(probes.suggestions(db.client(ai), on))
     expect(Object.keys(tried)).toHaveLength(2)

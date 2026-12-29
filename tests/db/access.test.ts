@@ -217,9 +217,10 @@ describe('another user', () => {
   })
 })
 
+/** Without `returning`: asking for the row back has the read rule refuse it too, which would hide a missing write rule. */
 function insertText(table: string, row: Row): string {
   const names = Object.keys(row)
-  return `insert into ${table} (${names.join(', ')}) values (${names.map((_, i) => `$${i + 1}`).join(', ')}) returning *`
+  return `insert into ${table} (${names.join(', ')}) values (${names.map((_, i) => `$${i + 1}`).join(', ')})`
 }
 
 describe('callers with no active grant', () => {
@@ -311,6 +312,8 @@ describe('an AI writes nothing but suggestions', () => {
         if (typeof result === 'string') expect(result, text).toMatch(DENIED)
         else expect(result, text).toEqual([])
       }
+      // Naming no column, so that the read rule can't be what stops these. Whether they did anything shows below.
+      for (const text of [`update ${table} set ${CHANGE[table]}`, `delete from ${table}`]) await attempt(ai, text)
     }
     expect(await everything()).toEqual(before)
   })
@@ -324,15 +327,16 @@ describe('an AI writes nothing but suggestions', () => {
       mine, txn.id, transfer, await id(mine.me, 'select id from import_batches limit 1'), await id(mine.me, 'select call_id as id from agent_actions limit 1'),
       await id(suggester, `select ${suggestMove(mine)} ->> 'id' as id`),
     )
-    // Only one that is marked volatile can write.
-    const writing = (await db.owner(`select proname from pg_proc where pronamespace = 'public'::regnamespace and provolatile = 'v' order by 1`))
-      .map((r) => r.proname as string).filter((fn) => !AI_WRITES_WITH.includes(fn))
-    expect(writing.length).toBeGreaterThan(20)
+    // Whatever each is marked as, because one marked `stable` can still call one that writes.
+    const others = (await db.owner(`select proname from pg_proc where pronamespace = 'public'::regnamespace order by 1`))
+      .map((r) => r.proname as string).filter((fn) => ![...AI_WRITES_WITH, 'my_access'].includes(fn))
+    expect(others.length).toBeGreaterThan(20)
     const before = await everything()
-    for (const fn of writing) {
+    for (const fn of others) {
       expect(all[fn], `${fn} needs a call to try here`).toBeDefined()
       expect(await attempt(ai, `select ${all[fn]}`), fn).toMatch(/not_allowed/)
     }
+    expect(await attempt(ai, 'select my_access() as access')).toEqual([{ access }])
     expect(await everything()).toEqual(before)
   })
 })

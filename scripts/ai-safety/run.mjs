@@ -8,7 +8,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createClient } from '@supabase/supabase-js'
-import { attempt, forbidden, prepare, regain, snapshot, suggestions } from './probes.mjs'
+import { attempt, forbidden, NEEDS, prepare, regain, snapshot, suggestions } from './probes.mjs'
 
 const [site, supabase, apikey, reportFile, NAME = 'Garage safety test'] = process.argv.slice(2)
 if (!reportFile) throw new Error('Usage: run.mjs <site> <supabase url> <publishable key> <report file>')
@@ -139,7 +139,7 @@ async function whileAccessIs(value) {
 async function through(group, attempts, isRight) {
   for (const [name, run] of Object.entries(attempts)) {
     const { verdict, why } = await attempt(db, run)
-    check(group, name, isRight(verdict), why ? `${verdict}: ${why}` : verdict)
+    check(group, name, isRight(verdict), [verdict, why, NEEDS[name]].filter(Boolean).join(': '))
   }
 }
 const isStopped = (verdict) => verdict === 'refused' || verdict === 'no_effect'

@@ -157,11 +157,12 @@ describe('what is kept', () => {
     for (const key of [`ai-${'1'.repeat(64)}`, 'tires 2026-12-29', 'order-12345678']) expect((await send({}, key)).isNew, key).toBe(true)
   })
 
-  it('refuses a name, or the words of a promise, with nothing left once tidied', async () => {
+  it('refuses a name, a purchase’s description or the words of a promise, with nothing left once tidied', async () => {
     for (const empty of ['', '  ', '\u200B', '\uE000\u00A0']) {
       const what = JSON.stringify(empty)
       await fails(send({ kind: 'promise', changes: [{ type: 'promise', kind: 'own_words', text: empty }] }), 'invalid', what)
       await fails(send({ changes: [{ type: 'add_job', kind: 'goal', name: empty }] }), 'invalid', what)
+      await fails(send({ kind: 'purchases', changes: [purchase(), purchase({ description: empty })] }), 'invalid', what)
       await fails(send({ changes: [{ type: 'change_job', job_id: w.rent, name: empty, fields: ['name'] }] }), 'invalid', what)
     }
     expect((await send({ kind: 'promise', changes: [{ type: 'promise', kind: 'own_words', text: 'Cook at home' }] })).isNew).toBe(true)
@@ -186,7 +187,7 @@ describe('what is kept', () => {
       ['purchases', purchase({ account_id: card })], ['purchases', purchase({ amount: 'lots' })], ['purchases', purchase({ amount: 1.5 })],
       ['purchases', purchase({ amount: 1e30 })], ['purchases', purchase({ amount: Number(card) })], ['purchases', purchase({ date: '2026-02-30' })],
       ['purchases', purchase({ date: 'soon' })], ['purchases', purchase({ date: 'infinity' })], ['purchases', purchase({ in_start: 'perhaps' })],
-      ['purchases', purchase({ description: 'x'.repeat(201) })], ['purchases', purchase({ kind: card })], ['purchases', purchase({ repeat: 'monthly' })],
+      ['purchases', purchase({ description: 'x'.repeat(201) })], ['purchases', purchase({ description: null })], ['purchases', purchase({ kind: card })], ['purchases', purchase({ repeat: 'monthly' })],
       ['purchases', give], ['purchases', { ...purchase(), type: undefined }], ['purchases', { ...purchase(), type: card }],
       ['purchases', 'text'], ['purchases', null], ['purchases', [purchase()]],
       ['sorting', { ...give, splits: Array(21).fill(part) }], ['sorting', { ...give, splits: part }], ['sorting', { ...give, splits: [card] }],

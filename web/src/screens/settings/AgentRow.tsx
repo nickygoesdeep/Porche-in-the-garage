@@ -115,7 +115,7 @@ function Disconnect({ tools, readOnly, agent, name, onStart, onDone, onCancel }:
         </button>
       }
     >
-      <p>It loses its access to your money at once. What it changed stays, and so does your log of it. Anything it suggested stays for you to decide. What it has already read stays with the company that runs it.</p>
+      <p>It loses its access to your money at once. What you approved stays, and so does your log of it. Anything it suggested stays for you to decide. What it has already read stays with the company that runs it.</p>
     </Form>
   )
 }

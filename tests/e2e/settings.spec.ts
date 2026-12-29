@@ -99,6 +99,7 @@ test.describe('connected AIs', () => {
     const { who } = await connected({ backend, person }, 'Helper')
     await open(page)
     await button(page, 'Disconnect Helper').click()
+    await expect(ais(page).getByText('What you approved stays, and so does your log of it.')).toBeVisible()
     await expect(ais(page).getByText('Anything it suggested stays for you to decide.')).toBeVisible()
     await button(page, 'Disconnect').click()
     await expect(ais(page).getByText('Helper is disconnected.')).toBeVisible()

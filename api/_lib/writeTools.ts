@@ -107,6 +107,8 @@ const categorizeTransactions = suggestTool({
   async run(caller, input) {
     const rows = input.transactions
     return leave(caller, 'categorize_transactions', 'sorting', input, async (first) => {
+      // What was left out went with the content of the first.
+      if (first?.content === null && rows.some((r) => r.jobs.some((p) => p.amount_cents === undefined))) return null
       const { ledger } = await loadBooks(caller)
       const found = rows.map((r) => ledger.txns.find((t) => t.id === r.transaction_id))
       // An amount left out is the whole purchase: as it was when this was first sent, where that is still known.
@@ -153,7 +155,7 @@ const WAITING_JOB = 'For a job you suggested with create_job that is still waiti
 const assignMoneyTool = suggestTool({
   name: 'assign_money',
   title: 'Suggest moving money between jobs',
-  description: `Suggests giving free money a job, taking it back, or moving it from one job to another. ${ONLY_SUGGESTS} Null is "no job yet", the free money. No real money moves. Only money that is there now can be moved, and what you suggested before has not moved any yet. Give what each end holds now: if either is different, nothing is suggested. ${EQUATION} ${UNTRUSTED}`,
+  description: `Suggests giving free money a job, taking it back, or moving it from one job to another. ${ONLY_SUGGESTS} Look at list_suggestions first, so nothing waiting is suggested twice. Null is "no job yet", the free money. No real money moves. Only money that is there now can be moved, and what you suggested before has not moved any yet. Give what each end holds now: if either is different, nothing is suggested. ${EQUATION} ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     ...about,
@@ -197,7 +199,7 @@ const createJob = suggestTool({
   name: 'create_job',
   title: 'Suggest a job',
   description:
-    `Suggests a new job: something to set money aside for. ${ONLY_SUGGESTS} Its suggestion_id becomes the job's id, and assign_money and set_promise take it before then too. It starts empty, so use assign_money to suggest money for it. Look at list_jobs first, so there aren’t two for one thing. A bill has an amount, a due date and how often it repeats. Spending has an amount for each month. A goal has an amount and can have a date. A debt job pays off one card or loan, and each has at most one. ${UNTRUSTED}`,
+    `Suggests a new job: something to set money aside for. ${ONLY_SUGGESTS} Its suggestion_id becomes the job's id, and assign_money and set_promise take it before then too. It starts empty, so use assign_money to suggest money for it. Look at list_jobs and list_suggestions first, so there aren’t two for one thing. A bill has an amount, a due date and how often it repeats. Spending has an amount for each month. A goal has an amount and can have a date. A debt job pays off one card or loan, and each has at most one. ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     ...about,

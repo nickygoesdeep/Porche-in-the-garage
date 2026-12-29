@@ -84,6 +84,7 @@ declare
   named jsonb;
   label text;
   words text;
+  about text;
   tidied jsonb := '[]';
 begin
   if jsonb_typeof(p) is distinct from 'array' then raise exception 'invalid'; end if;
@@ -112,8 +113,12 @@ begin
     -- Empty is judged by what is left: a name of hidden characters alone is no name.
     label := private.hide_numbers(c.name);
     words := private.hide_numbers(c.text);
+    about := private.hide_numbers(c.description);
     -- The words of any other promise are worked out when it is approved.
-    if btrim(label) = '' or (c.kind = 'own_words' and btrim(coalesce(words, '')) = '') then raise exception 'invalid'; end if;
+    if btrim(label) = '' or (c.kind = 'own_words' and btrim(coalesce(words, '')) = '')
+      or (c.type = 'add_transaction' and btrim(coalesce(about, '')) = '') then
+      raise exception 'invalid';
+    end if;
 
     named := null;
     if c.fields is not null or c.type = 'change_job' then
@@ -133,7 +138,7 @@ begin
     end if;
 
     tidied := tidied || jsonb_build_array(to_jsonb(c) - 'ordinality' || jsonb_build_object(
-      'name', label, 'description', private.hide_numbers(c.description), 'text', words,
+      'name', label, 'description', about, 'text', words,
       'fields', named, 'splits', parts));
   end loop;
   return tidied;

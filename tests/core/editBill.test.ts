@@ -139,7 +139,6 @@ const billArb = fc.record({ dueDate: dateArb, repeat: fc.constantFrom(...REPEATS
 const rowsOf = (payments: { date: string; amount: number }[], sign: 1 | -1) =>
   payments.map((p) => jobTxn('checking', 'b', sign * p.amount, { date: p.date }))
 
-// What the database lets an AI do to a repeating bill's paid dates by themselves (check_ai_job in 0011).
 it('nothing looks more paid once the first due date is unpaid and more payments are used up', () => {
   const state = fc.record({
     dueDate: dateArb, repeat: fc.constantFrom(...REPEATS.filter((r) => r !== null)), target: fc.option(fc.constantFrom(200, 1000, 1600)),

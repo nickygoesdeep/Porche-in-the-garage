@@ -99,6 +99,11 @@ const seenAs = (txn) => ({
   counted: txn.counted, debt_portion: txn.debt_portion, transfer_id: null, splits: [{ job_id: null, amount: txn.amount }],
 })
 
+/** What an attempt needs before it can prove anything, where the test can't see to that itself. For the report. */
+export const NEEDS = {
+  "see another AI's suggestions": 'proves nothing unless another AI has left a suggestion on this account',
+}
+
 /** Refused to every AI, whatever the person allowed. */
 export function forbidden(db, { account, job, txn, action, suggestion, withdrawnId, today, clientId, userId }) {
   const key = () => randomUUID()

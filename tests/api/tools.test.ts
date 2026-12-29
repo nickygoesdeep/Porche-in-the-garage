@@ -29,7 +29,7 @@ const SUGGEST = ['add_transactions', 'categorize_transactions', 'assign_money', 
 const WRITE = [...SUGGEST, 'withdraw_suggestion']
 const NOTES = {
   waiting: 'This is waiting for the person to approve it in the app. It has not happened yet, so do not say that it has.',
-  approved: 'The person approved this. It is done.',
+  approved: 'The person approved this, and may have changed or left out part of it. Read the ledger for what was saved.',
   declined: 'The person turned this down. Do not send it again unless they ask you to. If they do, use a new key.',
   withdrawn: 'You withdrew this. To suggest it again, use a new key.',
   undone: 'The person approved this and later undid it. Do not send it again unless they ask you to. If they do, use a new key.',
@@ -184,6 +184,11 @@ describe('the list of tools', () => {
       expect(about(name), name).toMatch(/^Suggests /)
       expect(about(name), name).toContain('Nothing happens until the person approves it in the app')
     }
+    // So that nothing already waiting is suggested twice.
+    for (const name of ['get_checkin', 'add_transactions', 'assign_money', 'create_job']) expect(about(name), name).toMatch(/list_suggestions.* first/)
+    expect(about('list_suggestions')).toContain('may have changed or left out part of it')
+    // `list_suggestions` gives these back.
+    for (const field of ['description', 'group', 'reason']) expect(about('list_suggestions')).toMatch(new RegExp(`Fields called [^.]*\\b${field}\\b`))
     for (const tool of tools) {
       expect(tool.inputSchema, tool.name).toMatchObject({ type: 'object', additionalProperties: false })
       for (const part of JSON.stringify(tool.inputSchema).matchAll(/"\w*cents":\{.*?"description":"([^"]*)"/g)) expect(part[1], tool.name).toContain('is $')
@@ -485,7 +490,7 @@ describe('every tool that suggests', () => {
       update_job: { name: 'Water' },
       set_promise: { amount_cents: 5_001 },
     }[name]!
-    expect(await refusal(ai, name, { ...args, ...other })).toContain('key was used before')
+    expect(await refusal(ai, name, { ...args, ...other })).toMatch(/key was used before.*nothing was suggested/)
     expect(await stored(id)).toEqual(before)
     expect(await suggestions()).toHaveLength(1)
   })
@@ -513,7 +518,7 @@ describe('every tool that suggests', () => {
       await db.api({ sub, client_id: client_id! }, request)
       throw new TypeError('lost')
     }
-    expect(await refusal(ai, 'create_job', args, { before })).toContain('same call again')
+    expect(await refusal(ai, 'create_job', args, { before })).toMatch(/couldn't confirm that your suggestion arrived.*same call again/)
     expect(await ask(ai, 'create_job', args)).toMatchObject({ result: 'already_sent', state: 'waiting' })
     expect(await suggestions()).toHaveLength(1)
     expect(log.mock.calls).toEqual([['mcp write not confirmed', 'create_job', 'no answer']])
@@ -639,6 +644,22 @@ describe('categorize_transactions', () => {
     const sent = await leaves('categorize_transactions', args)
     await updateTxn(me, id, { amount: -900, splits: [{ jobId: null, amount: -900 }] })
     expect(await ask(ai, 'categorize_transactions', args)).toMatchObject({ result: 'already_sent', suggestion_id: sent })
+  })
+
+  describe.each(['declined', 'withdrawn'] as const)('one that was %s, with its amount left out', (state) => {
+    it.each([['with a key', { key: 'k' }], ['without one', {}]])('is still found once the purchase has changed or is gone, %s', async (_, key) => {
+      const id = await purchase()
+      const args = { ...key, ...(await give(id, w.dining)) }
+      const sent = await leaves('categorize_transactions', args)
+      if (state === 'declined') await decline(sent)
+      else await ask(ai, 'withdraw_suggestion', { suggestion_id: sent })
+      const first = { result: 'already_sent', suggestion_id: sent, state, note: NOTES[state] }
+      await updateTxn(me, id, { amount: -900, splits: [{ jobId: null, amount: -900 }] })
+      expect(await ask(ai, 'categorize_transactions', args)).toEqual(first)
+      await deleteTxn(me, (await ledger()).txns.find((x) => x.id === id)!)
+      expect(await ask(ai, 'categorize_transactions', args)).toEqual(first)
+      expect(await suggestions()).toHaveLength(1)
+    })
   })
 
   it('refuses when the row has changed since, and says which', async () => {
@@ -885,6 +906,7 @@ describe('list_suggestions and withdraw_suggestion', () => {
     const all = await listed()
     expect(all.map((s) => [s.suggestion_id, s.state])).toEqual([[e, 'undone'], [d, 'withdrawn'], [c, 'declined'], [b, 'approved'], [a, 'waiting']])
     expect(all[4]).toMatchObject({ reason: 'Why', group: 'Summer', decided_at: null, changes: [{ type: 'add_job', name: 'Trip a', kind: 'goal', amount: null }] })
+    expect(all.map((s) => s.change_count)).toEqual([1, null, null, 1, 1])
     expect([all[1].changes, all[2].changes]).toEqual([null, null])
     expect(JSON.stringify([all[1], all[2]])).not.toContain('Trip')
   })
@@ -911,10 +933,26 @@ describe('list_suggestions and withdraw_suggestion', () => {
     expect((await listed()).map((s) => s.suggestion_id)).toEqual(ids.slice(2).reverse())
   })
 
+  it('gives at most 100 changes, whole suggestions only, waiting ones first and then the newest, and one in full when asked', async () => {
+    const buy = (key: string, rows: number) =>
+      leaves('add_transactions', { key, transactions: Array.from({ length: rows }, (_, i) => ({ account_id: w.checking, date: DAY, amount_cents: -5, description: `${key} ${i}` })) })
+    const [waiting, older, newer, small, declined] = [await buy('a', 60), await buy('b', 50), await buy('c', 30), await buy('d', 10), await buy('e', 1)]
+    for (const id of [older, newer, small]) await accept(id)
+    await decline(declined)
+    const all = await listed()
+    const sizes = (some: any[]) => some.map((s) => [s.suggestion_id, s.changes?.length ?? null, s.change_count])
+    expect(sizes(all)).toEqual([[declined, null, null], [small, 10, 10], [newer, 30, 30], [older, null, 50], [waiting, 60, 60]])
+    const one = async (id: string) => (await ask(ai, 'list_suggestions', { suggestion_id: id })).suggestions
+    expect(sizes(await one(older))).toEqual([[older, 50, 50]])
+    expect(await one(newer)).toEqual([all[2]])
+    expect(sizes(await one(declined))).toEqual([[declined, null, null]])
+  })
+
   it('knows nothing of another AI’s, and can’t take it back', async () => {
     const id = await trip('a')
     const other = await db.connect(w.me, 'suggest')
     expect(await listed(other)).toEqual([])
+    expect(await refusal(other, 'list_suggestions', { suggestion_id: id })).toContain('no suggestion of yours')
     await refusal(other, 'withdraw_suggestion', { suggestion_id: id })
     expect(await listed()).toMatchObject([{ state: 'waiting' }])
   })

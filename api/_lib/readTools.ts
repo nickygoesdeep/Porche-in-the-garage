@@ -120,7 +120,7 @@ const listJobs = readTool({
 const getCheckin = readTool({
   name: 'get_checkin',
   title: 'Weekly check-in',
-  description: `The weekly check-in: when it is, its steps with how many things each has to do, and suggestions. Suggested moves are in order, and each one's from_available and to_available are what is there now, which is what assign_money needs. A null job is "no job yet". Talk them over with the person before you suggest them with assign_money. Nothing moves until they approve it in the app. Only the person can finish a check-in, confirm transactions or settle a promise, in the app. ${EQUATION} ${UNTRUSTED}`,
+  description: `The weekly check-in: when it is, its steps with how many things each has to do, and suggestions. Suggested moves are in order, and each one's from_available and to_available are what is there now, which is what assign_money needs. A null job is "no job yet". They leave out what is waiting for the person to approve, so look at list_suggestions first, and talk them over with the person before you suggest them with assign_money. Nothing moves until they approve it in the app. Only the person can finish a check-in, confirm transactions or settle a promise, in the app. ${EQUATION} ${UNTRUSTED}`,
   input: NOTHING,
   async run(caller) {
     const [week, rules, dismissed] = await Promise.all([loadWeek(caller), loadRules(caller.db), loadDismissals(caller.db)])
