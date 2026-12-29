@@ -1,6 +1,6 @@
 # Playground, stage 1: design
 
-Status: checked by three reviewers on 2026-12-29 and corrected; waiting for Nicky's approval. Nothing here is built.
+Status: approved by Nicky 2026-12-29, after a check by three reviewers. Not built yet.
 
 Builds on `2026-12-26-money-coach-mvp-design.md` (the "first design"). Where the two differ, this one wins.
 
