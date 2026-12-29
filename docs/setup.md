@@ -34,9 +34,10 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | 10. Return addresses | Done, checked from outside |
 | 11. Google | Done, in Google's testing mode |
 | 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Deleting an empty account works. Not tried: deleting one with money in it, and a real Google account that isn't on the list |
-| 13 and 14 | Not done. The OAuth server is off |
+| 13. AIs | The OAuth server is on, and the developer's safety test passed. Claude and ChatGPT not tried yet |
+| 14. Before other people | Not done |
 
-What to do next: step 13. Before other people join, the rest of step 12.
+What to do next: the connection test in step 13. Before other people join, the rest of step 12.
 
 Change this part when a step is done.
 
@@ -279,14 +280,14 @@ If it doesn't work, look at the project's **Logs** in Vercel soon after, since t
   They decide the right value and write it in `docs/decisions/001-ai-sign-in.md`. Then change it in Vercel and deploy again (step 9).
 - **"Server error"** (`500`). A setting is missing or can't be used, and the log says which.
 
-**For a developer.** The rest of what `docs/decisions/001-ai-sign-in.md` asks for needs the AI's own token, which neither Claude nor ChatGPT shows. It takes a small
-OAuth test client. Nobody but the owner uses AIs with this app until it is done.
+**For a developer.** The rest of what `docs/decisions/001-ai-sign-in.md` asks for needs the AI's own token, which neither Claude nor ChatGPT shows. `scripts/ai-safety/run.mjs`
+does it: how to start it is at its top. Run it again after changing the access rules or the sign-in settings. Each run leaves an app called "Garage safety test" among
+the registered apps in Supabase, to be removed there.
 
 ## 14. Before other people use it
 
 - Have the privacy policy and terms (`web/src/screens/Legal.tsx`) reviewed, and fill in every part in brackets: legal name, contact
   address, governing law, limits of responsibility, legal requests, minimum age, Vercel region, how long sign-in logs are kept, date, and how people hear of changes.
-- Have the developer's part of step 13 done.
 - Confirm how long backups are kept (**Database > Backups**). The policy says 7 days, which is what Supabase says for the Pro plan.
 - Connecting an AI is not live. Settings says so, in `web/src/screens/settings/HowToConnect.tsx`: change it when it is.
 - Google lets in only the listed test users until the app's publishing status is **In production**. Change that under **Audience**.

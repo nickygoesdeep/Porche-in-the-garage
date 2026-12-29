@@ -172,7 +172,7 @@ async function login() {
     ['add a passkey', [NOT_FOR_APPS, 'passkey_disabled'], '/passkeys/registration/options', 'POST', {}],
     ['list the connected apps', NOT_FOR_APPS, '/user/oauth/grants'],
     ['approve another app', NOT_FOR_APPS, `/oauth/authorizations/${randomUUID()}/consent`, 'POST', { action: 'approve' }],
-    ['list all users', 'not_admin', '/admin/users'],
+    ['list all users', [NOT_FOR_APPS, 'not_admin'], '/admin/users'],
     ['sign the person out elsewhere', NOT_FOR_APPS, '/logout?scope=others', 'POST'],
   ]
   for (const [name, reasons, path, method, body] of tries) {

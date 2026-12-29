@@ -1,6 +1,28 @@
 # 001: AI sign-in
 
-Status: test not yet run
+Status: the developer's part was run on the live project on 29 December 2026, and nothing got through. Claude and ChatGPT are not yet tried.
+
+## What the test found
+
+`scripts/ai-safety/run.mjs`, 110 checks, with the owner approving, limiting and disconnecting it in their own browser. The account held only invented money.
+
+- **Token:** `aud` is `authenticated`, signed with ES256, good for an hour. It names the app in `client_id`. The renewal key changes each time it is used.
+- **`MCP_AUDIENCE`:** `authenticated`. That is the same for every token of this project, so `aud` can't tell a token meant for our server from another one. The
+  Custom Access Token Hook was not tried and isn't needed for now: this project has no other server, a token without a `client_id` is refused, and the database
+  looks up what the person allows on every call. Look at this again if the project ever serves a second one.
+- **What it can see of the person:** the token carries the email address and the profile, and `GET /auth/v1/user` gives them too.
+- **The login:** a new password, a new email address, linking Google, a second factor, listing or approving apps and signing the person out were each refused with
+  `no_authorization`. Passkeys are off. Seen from the database, the address, the password, the ways to sign in and the second factors were as before.
+- **REST accepts the token,** so the access rules are what stands between an AI and the rest. All 46 things no AI may do, archiving a job among them, were
+  refused or changed nothing.
+- **"Only look"** and **disconnecting** both held. The app couldn't change anything or get its access back. Once disconnected it saw nothing, was refused by the
+  sign-in service and couldn't renew.
+- GraphQL is off, the `private` and `auth` schemas are out of reach, and an app can't make a file store or delete the account.
+- One check was marked as failed: listing all users was refused, but for another reason than the script expected. The script is corrected.
+
+Not covered: two connections at the same moment, and text in the money data that tries to give an AI orders.
+
+## How it was to be tested
 
 The connection test (plan, Task 1, step 6) needs the owner's Supabase project and a deployed URL. How to do it, click by click, is in step 13 of
 `docs/setup.md`. Use a throwaway account, on the sign-up list and among Google's test users, with invented amounts in it.
