@@ -14,7 +14,8 @@ import { loadAgentCalls } from '../../data/agentLog.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { loadCheckins } from '../../data/profile.js'
 import { loadPromises } from '../../data/promises.js'
-import { deleteTxn, saveSplits, undoAgentAction, updateJob, updateTxn } from '../../data/writes.js'
+import { undoCall } from '../../data/undo.js'
+import { deleteTxn, saveSplits, updateJob, updateTxn } from '../../data/writes.js'
 import { addAccount, addJob, addTransfer, addTxn, assign, DAY, daysAgo, insert, seed, START, TODAY, type World } from '../db/fixtures.js'
 import { createDb, type Caller, type Row, type Sql, type TestDb } from '../db/harness.js'
 import { ORIGIN, PUBLISHABLE_KEY, stubServerEnv, testKeys } from './token.js'
@@ -104,7 +105,7 @@ const cents = (n: number) => ({ cents: n, text: formatCents(n) })
 const disconnect = (ai: Caller) => mine((sql) => sql('update agent_grants set revoked_at = now() where client_id = $1', [ai.client_id]))
 const undoLast = async () => {
   const [last] = (await loadAgentCalls(me, null, 1)).calls
-  await undoAgentAction(me, last!.id)
+  await undoCall(me, last!.id, [])
   return last!
 }
 const everything = () =>
@@ -697,7 +698,7 @@ describe('assign_money', () => {
     expect([jobAvailable(l, w.rent), jobAvailable(l, w.dining), summary(l).noJobYet]).toEqual([20_000, 6_000, 74_000])
     for (let i = 0; i < 3; i++) {
       const { calls } = await loadAgentCalls(me, null, 10)
-      await undoAgentAction(me, calls.find((c) => c.undoneAt === null)!.id)
+      await undoCall(me, calls.find((c) => c.undoneAt === null)!.id, [])
     }
     expect((await ledger()).assignments).toEqual([])
   })

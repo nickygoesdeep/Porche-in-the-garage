@@ -5,7 +5,8 @@ import { availableIn, jobAvailable, summary } from '../../core/src/ledger.js'
 import type { Cents, Ledger } from '../../core/src/types.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { settleWrite } from '../../data/settle.js'
-import { assignMoney, undoAgentAction, WriteError, type WriteErrorCode } from '../../data/writes.js'
+import { undoCall } from '../../data/undo.js'
+import { assignMoney, WriteError, type WriteErrorCode } from '../../data/writes.js'
 import { addTxn, DAY, refused, seed, type World } from './fixtures.js'
 import { createDb, type Caller, type Sql, type TestDb } from './harness.js'
 
@@ -128,7 +129,7 @@ describe('who may do it', () => {
     await fails(move(l, null, w.rent, 100, ai), 'figures_changed')
     const log = await mine((sql) => sql('select call_id, table_name from agent_actions'))
     expect(log).toMatchObject([{ table_name: 'assignments' }])
-    await undoAgentAction(me, log[0]!.call_id)
+    await undoCall(me, log[0]!.call_id, [])
     expect(await load()).toEqual(l)
     await move(l, null, w.rent, 100)
   })

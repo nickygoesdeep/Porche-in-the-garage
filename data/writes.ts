@@ -392,11 +392,6 @@ export async function finishCheckin(db: SupabaseClient, c: FinishCheckin): Promi
   return toCheckin(row)
 }
 
-/** Undoes everything one AI call wrote, or throws and changes nothing. */
-export async function undoAgentAction(db: SupabaseClient, callId: string): Promise<void> {
-  await call(db, 'undo_agent_action', { p_call_id: callId })
-}
-
 export type { JobPatch }
 
 /** What a bill's schedule was worked out from. */

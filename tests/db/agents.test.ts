@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { changeAccess, connectAgent, disconnectAgent, loadAgents } from '../../data/agents.js'
 import { loadAgentCall, loadAgentCalls } from '../../data/agentLog.js'
 import { loadLedger } from '../../data/loadLedger.js'
-import { addTxns, assignMoney, undoAgentAction, updateJob } from '../../data/writes.js'
+import { undoCall } from '../../data/undo.js'
+import { addTxns, assignMoney, updateJob } from '../../data/writes.js'
 import { addTxn, DAY, refused, seed, type World } from './fixtures.js'
 import { createDb, ROW_CAP, type Caller, type TestDb } from './harness.js'
 
@@ -146,11 +147,11 @@ describe('undoing', () => {
     const ai = await join('edit')
     await assignMoney(db.client(ai), { fromJobId: null, toJobId: w.rent, amount: 500, date: DAY, key: randomUUID() })
     const call = await last()
-    await undoAgentAction(me(), call.id)
+    await undoCall(me(), call.id, [])
     expect((await loadAgentCall(me(), call.id))!.undoneAt).not.toBeNull()
     expect((await loadLedger(me())).assignments).toEqual([])
     // Again, as after a lost reply, is no failure and changes nothing.
-    await undoAgentAction(me(), call.id)
+    await undoCall(me(), call.id, [])
   })
 
   it('is refused, and changes nothing, once the row has been changed since', async () => {
@@ -158,7 +159,7 @@ describe('undoing', () => {
     await updateJob(db.client(ai), w.dining, { name: 'Eating out' }, { today: DAY })
     const call = await last()
     await updateJob(me(), w.dining, { name: 'Dining and coffee' }, { today: DAY })
-    await expect(undoAgentAction(me(), call.id)).rejects.toMatchObject({ code: 'changed_since' })
+    await expect(undoCall(me(), call.id, [])).rejects.toMatchObject({ code: 'changed_since' })
     expect((await loadAgentCall(me(), call.id))!.undoneAt).toBeNull()
     expect((await loadLedger(me())).jobs.find((j) => j.id === w.dining)!.name).toBe('Dining and coffee')
   })
@@ -167,9 +168,9 @@ describe('undoing', () => {
     const ai = await join('edit')
     await spend(ai)
     const call = await last()
-    await expect(undoAgentAction(db.client(ai), call.id)).rejects.toMatchObject({ code: 'not_allowed' })
+    await expect(undoCall(db.client(ai), call.id, [])).rejects.toMatchObject({ code: 'not_allowed' })
     await disconnectAgent(me(), ai.client_id!)
-    await undoAgentAction(me(), call.id)
+    await undoCall(me(), call.id, [])
     expect((await loadAgentCall(me(), call.id))!.undoneAt).not.toBeNull()
   })
 })

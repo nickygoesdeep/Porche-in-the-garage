@@ -6,8 +6,9 @@ import { loadLedger } from '../../data/loadLedger.js'
 import { addJob } from '../../data/jobs.js'
 import { addPromise } from '../../data/promises.js'
 import { settleWrite } from '../../data/settle.js'
+import { undoCall } from '../../data/undo.js'
 import {
-  addTxns, assignMoney, correctBalance, deleteTxn, markBillPaid, proposeJobs, saveSplits, saveTransfer, undoAgentAction, updateJob, updateTxn, WriteError, type WriteErrorCode,
+  addTxns, assignMoney, correctBalance, deleteTxn, markBillPaid, proposeJobs, saveSplits, saveTransfer, updateJob, updateTxn, WriteError, type WriteErrorCode,
 } from '../../data/writes.js'
 import { addTxn, DAY, insert, seed, TODAY, type World } from './fixtures.js'
 import { createDb, type Caller, type Row, type Sql, type TestDb } from './harness.js'
@@ -56,7 +57,7 @@ describe('proposing jobs', () => {
     expect(await find(a!)).toMatchObject({ confirmed: false, splits: all(w.dining, -1_000) })
     expect(await find(b!)).toMatchObject({ confirmed: false })
     expect((await find(b!)).splits).toHaveLength(2)
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
     expect([await find(a!), await find(b!)]).toEqual(before)
   })
 
@@ -111,7 +112,7 @@ describe('a key an AI used', () => {
   ]
   it.each(writes)('adds nothing again once the person has undone %s', async (_what, write) => {
     await write(aiKey(1))
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
     const before = await loadLedger(me)
     await fails(write(aiKey(1)), 'cancelled')
     expect(await loadLedger(me)).toEqual(before)
@@ -148,7 +149,7 @@ describe('a key an AI used', () => {
       const count = async () => (await mine((sql) => sql(`select 1 from ${table} where key = $1`, [key]))).length
       await db.as(editor, (sql) => add(sql, key))
       expect(await count()).toBe(1)
-      await undoAgentAction(me, await lastCall())
+      await undoCall(me, await lastCall(), [])
       expect(await count()).toBe(0)
       const { id } = await db.as(editor, (sql) => add(sql, key))
       await mine((sql) => sql(`delete from ${table} where id = $1`, [id]))
@@ -192,7 +193,7 @@ describe('an AI never confirms a row', () => {
     const [id] = await twoRows()
     expect(await set(id!, "merchant = 'Cafe'")).toMatchObject([{ merchant: 'Cafe', confirmed: true }])
     expect(await set(id!, 'confirmed = false')).toMatchObject([{ confirmed: false }])
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
     expect(await find(id!)).toMatchObject({ confirmed: true, merchant: 'Cafe' })
   })
 
@@ -205,14 +206,14 @@ describe('an AI never confirms a row', () => {
     await fails(saveSplits(ai, { txnId: a!, splits: all(w.dining, -1_000), confirmed: true }), 'not_allowed')
     await saveSplits(ai, { txnId: a!, splits: all(w.dining, -1_000) })
     expect(await find(a!)).toMatchObject({ confirmed: false, splits: all(w.dining, -1_000) })
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
 
     await db.as(editor, async (sql) => {
       await sql('delete from transaction_splits where transaction_id = $1', [b])
       await insert(sql, 'transaction_splits', { transaction_id: b, job_id: w.rent, amount: -2_000 })
     })
     expect(await find(b!)).toMatchObject({ confirmed: false, splits: all(w.rent, -2_000) })
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
     expect([await find(a!), await find(b!)]).toEqual(before)
   })
 
@@ -264,7 +265,7 @@ describe('an AI never archives a job or marks a bill paid', () => {
     await updateJob(ai, id, { dueDate: '2026-01-08', repeat: 'weekly' }, { today: TODAY })
     expect(await job(id)).toMatchObject({ dueDate: '2026-01-08', repeat: 'weekly', paidThrough: '2026-01-07' })
     await updateJob(ai, id, { dueDate: null, repeat: null }, { today: TODAY })
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
     expect(await job(id)).toMatchObject({ dueDate: '2026-01-08' })
   })
 

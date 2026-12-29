@@ -8,9 +8,10 @@ import { accountBalance, canAssign, jobAvailable, summary } from '../../core/src
 import { billStatus } from '../../core/src/shortfall.js'
 import type { Cents, Ledger, Txn } from '../../core/src/types.js'
 import { loadLedger } from '../../data/loadLedger.js'
+import { loadConflicts, undoCall } from '../../data/undo.js'
 import {
   addTxns, assignMoney, finishCheckin, importTxns, markBillPaid, markBillUnpaid, removeTransfer, saveSplits, saveTransfer,
-  undoAgentAction, undoImport, updateJob, updateTxn, WriteError, type FinishCheckin, type NewTxn, type WriteErrorCode,
+  undoImport, updateJob, updateTxn, WriteError, type FinishCheckin, type NewTxn, type WriteErrorCode,
 } from '../../data/writes.js'
 import { addJob, addTxn, assign, DAY, daysAgo, insert, refused, seed, TODAY, type World } from './fixtures.js'
 import { removeJob } from '../../data/jobs.js'
@@ -369,10 +370,10 @@ describe('the AI log and undo', () => {
       await write()
       expect(await everything(), name).not.toEqual(before)
       const call = await lastCall()
-      await fails(undoAgentAction(ai, call), 'not_allowed')
-      await undoAgentAction(me, call)
+      await fails(undoCall(ai, call, []), 'not_allowed')
+      await undoCall(me, call, [])
       expect(await everything(), name).toEqual(before)
-      await undoAgentAction(me, call) // A retry finds it done.
+      await undoCall(me, call, []) // A retry finds it done.
       expect(await everything(), name).toEqual(before)
     }
   })
@@ -381,32 +382,36 @@ describe('the AI log and undo', () => {
     await assignMoney(me, { fromJobId: null, toJobId: w.rent, amount: 100_000, date: DAY, key: 'a' })
     await addOne({ amount: -3_800, splits: [{ jobId: w.dining, amount: -3_800 }] })
     await assignMoney(ai, { fromJobId: w.rent, toJobId: w.dining, amount: 3_800, date: DAY, key: 'b' })
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
     expect(await free()).toBe(-3_800)
   })
 
-  it('refuses when a row has changed since, and then changes nothing', async () => {
+  it('refuses when a row has changed since, and then changes nothing, but skips one that is gone', async () => {
     const [first] = await addTxns(ai, [row(), row()], 'k')
     const call = await lastCall()
     await updateTxn(me, first!, { merchant: 'Mine now' })
     const before = await everything()
-    await fails(undoAgentAction(me, call), 'changed_since')
+    await fails(undoCall(me, call, []), 'changed_since')
     expect(await everything()).toEqual(before)
 
     await addTxns(ai, [row()], 'k2')
     const second = await lastCall()
     const { row_id } = (await mine((sql) => sql("select row_id from agent_actions where call_id = $1 and table_name = 'transactions'", [second])))[0]!
     await saveSplits(me, { txnId: row_id, splits: [{ jobId: w.rent, amount: -1_000 }] })
-    await fails(undoAgentAction(me, second), 'changed_since')
+    await fails(undoCall(me, second, []), 'changed_since')
+    // With the row deleted there is nothing left to ask about.
     await mine((sql) => sql('delete from transactions where id = $1', [row_id]))
-    await fails(undoAgentAction(me, second), 'changed_since')
+    await undoCall(me, second, [])
+    expect(await isUndone(second)).toBe(true)
+    expect(await find(row_id)).toBeUndefined()
   })
 
-  it('refuses while something else uses what it made', async () => {
+  it('refuses while something else uses what it made, until the person says to keep it', async () => {
     const job = await db.as(editor, (sql) => addJob(sql, 'New'))
     const call = await lastCall()
     await assignMoney(me, { fromJobId: null, toJobId: job.id, amount: 5, date: DAY, key: 'a' })
-    await fails(undoAgentAction(me, call), 'in_use')
+    await fails(undoCall(me, call, []), 'changed_since')
+    expect(await loadConflicts(me, call)).toMatchObject([{ table: 'jobs', id: job.id, canPutBack: false }])
     expect((await load()).jobs.some((j) => j.id === job.id)).toBe(true)
   })
 
@@ -417,9 +422,9 @@ describe('the AI log and undo', () => {
       await saveSplits(ai, { txnId: id, splits: [{ jobId, amount: -1_000 }] })
       calls.push(await lastCall())
     }
-    await fails(undoAgentAction(me, calls[0]!), 'changed_since')
-    await undoAgentAction(me, calls[1]!)
-    await undoAgentAction(me, calls[0]!)
+    await fails(undoCall(me, calls[0]!, []), 'changed_since')
+    await undoCall(me, calls[1]!, [])
+    await undoCall(me, calls[0]!, [])
     expect((await find(id))!.splits).toEqual([{ jobId: null, amount: -1_000 }])
   })
 
@@ -464,7 +469,7 @@ describe('the AI log and undo', () => {
     })
     const ids = await mine((sql) => sql('select row_id from agent_actions'))
     expect(new Set(ids.map((r) => r.row_id)).size).toBe(2)
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
     expect(await everything()).toEqual(before)
   })
 
@@ -480,7 +485,7 @@ describe('the AI log and undo', () => {
     const was = { ...now!.row, job_id: w.dining }
     const first = await forge({ table_name: 'transaction_splits', row_id: was.id, before: was })
     await forge({ call_id: first.call_id, table_name: 'transaction_splits', row_id: was.id, after: now!.row })
-    await undoAgentAction(me, first.call_id)
+    await undoCall(me, first.call_id, [])
     expect((await find(id))!.splits).toEqual([{ jobId: w.dining, amount: -1_000 }])
     expect(await isUndone(first.call_id)).toBe(true)
   })
@@ -499,7 +504,7 @@ describe('the AI log and undo', () => {
     for (const entry of entries) {
       const { call_id } = await forge(entry)
       const before = await everything()
-      await fails(undoAgentAction(me, call_id), 'cannot_undo')
+      await fails(undoCall(me, call_id, []), 'cannot_undo')
       expect(await everything()).toEqual(before)
       expect(await isUndone(call_id)).toBe(false)
     }
@@ -511,7 +516,7 @@ describe('the AI log and undo', () => {
     await db.owner("create function private.keep() returns trigger language plpgsql as 'begin return null; end'")
     await db.owner('create trigger z_keep before delete on assignments for each row execute function private.keep()')
     try {
-      await fails(undoAgentAction(me, call), 'cannot_undo')
+      await fails(undoCall(me, call, []), 'cannot_undo')
       expect(await isUndone(call)).toBe(false)
     } finally {
       await db.owner('drop trigger z_keep on assignments')
@@ -524,14 +529,14 @@ describe('the AI log and undo', () => {
     const call = await lastCall()
     await mine((sql) => insert(sql, 'transaction_splits', { transaction_id: id, job_id: w.rent, amount: 0 }))
     const before = await everything()
-    await fails(undoAgentAction(me, call), 'changed_since')
+    await fails(undoCall(me, call, []), 'changed_since')
     expect(await everything()).toEqual(before)
   })
 
   it('is only for the person whose log it is', async () => {
     await addTxns(ai, [row()], 'k')
     const other = await seed(db)
-    await fails(undoAgentAction(db.client(other.me), await lastCall()), 'not_found')
+    await fails(undoCall(db.client(other.me), await lastCall(), []), 'not_found')
   })
 })
 
@@ -618,7 +623,7 @@ describe('jobs', () => {
     await pay(id, '2026-01-10')
     const before = await loadLedger(me)
     expect(await updateJob(ai, id, { repeat: 'weekly' }, AT)).toMatchObject({ repeat: 'weekly', paymentsAfter: '2026-01-10' })
-    await undoAgentAction(me, await lastCall())
+    await undoCall(me, await lastCall(), [])
     expect(await loadLedger(me)).toEqual(before)
   })
 

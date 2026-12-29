@@ -13,7 +13,7 @@ const FIXED_FORMATS =
 const FUNCTIONS = [
   'accept_bill', 'add_transactions', 'approve_suggestion', 'archive_job', 'assign_money', 'correct_balance', 'create_transfer', 'decline_suggestion', 'delete_transaction', 'finish_checkin',
   'give_jobs', 'import_transactions', 'keep_checkin_place', 'ledger_mark', 'link_transfer', 'my_access', 'propose_jobs', 'remove_transfer', 'save_splits', 'settle_write', 'suggest',
-  'undo_agent_action', 'undo_import', 'update_job', 'update_transaction', 'update_transfer', 'withdraw_suggestion',
+  'undo_agent_action', 'undo_conflicts', 'undo_import', 'update_job', 'update_transaction', 'update_transfer', 'withdraw_suggestion',
 ]
 /** No caller may write to the table behind these, so they run with the owner's rights and check the caller themselves. */
 const CHECK_THE_CALLER = ['decline_suggestion', 'suggest', 'withdraw_suggestion']
@@ -348,18 +348,18 @@ describe('functions', () => {
     )
     expect(found).toEqual(
       FUNCTIONS.map((proname) => ({
-        proname, prosecdef: CHECK_THE_CALLER.includes(proname), config: ['ledger_mark', 'undo_agent_action'].includes(proname) ? FIXED_FORMATS : 'search_path=""', anon: false, service: false,
+        proname, prosecdef: CHECK_THE_CALLER.includes(proname), config: ['ledger_mark', 'undo_agent_action', 'undo_conflicts'].includes(proname) ? FIXED_FORMATS : 'search_path=""', anon: false, service: false,
       })),
     )
   })
 
-  it('run with the owner’s rights only for the grant lookup, the log and marking a suggestion approved', async () => {
+  it('run with the owner’s rights only for the grant lookup, the log and marking a suggestion approved or undone', async () => {
     const helpers = await db.owner(
       `select proname, prosecdef, array_to_string(proconfig, ',') as config,
          has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as signed_in
        from pg_proc where pronamespace = 'private'::regnamespace order by 1`,
     )
-    expect(helpers.filter((f) => f.prosecdef).map((f) => f.proname)).toEqual(['ai_access', 'log_ai_write', 'mark_approved'])
+    expect(helpers.filter((f) => f.prosecdef).map((f) => f.proname)).toEqual(['ai_access', 'log_ai_write', 'mark_approved', 'mark_suggestion_undone'])
     expect(helpers.filter((f) => f.anon || f.config !== (f.proname === 'log_ai_write' ? FIXED_FORMATS : 'search_path=""'))).toEqual([])
     // Row policies call the lookup as the caller, so that one must stay callable. The rest need not.
     expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(
@@ -394,6 +394,7 @@ describe('functions', () => {
     remove_transfer: `remove_transfer('${transfer}', true)`,
     suggest: suggestMove(w),
     undo_agent_action: `undo_agent_action('${call}')`,
+    undo_conflicts: `undo_conflicts('${call}')`,
     undo_import: `undo_import('${batch}')`,
     update_job: `update_job('${w.rent}', '{"name": "Rent"}', null)`,
     update_transaction: `update_transaction('${txn}', '{"merchant": "x"}')`,

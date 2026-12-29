@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { formatDay, todayIn } from '../../../core/src/dates.js'
 import type { AgentCall } from '../../../data/agentLog.js'
-import { undoAgentAction } from '../../../data/writes.js'
+import { undoCall } from '../../../data/undo.js'
 import { changeWords, type ChangeWords } from '../lib/agentWords.js'
 import { useApp } from '../lib/app.js'
 import { agentName } from '../lib/plainText.js'
@@ -79,7 +79,7 @@ function CallCard({ call, recheck }: { call: AgentCall; recheck: (id: string) =>
   }
 
   async function undo() {
-    const ok = await save.run({ set: () => undoAgentAction(db, call.id) })
+    const ok = await save.run({ set: () => undoCall(db, call.id, []) })
     // Whatever was said about the undo, this is what is so.
     await recheck(call.id)
     if (ok) card.current?.querySelector('h2')?.focus()
