@@ -15,10 +15,11 @@ export interface WhatWentWrong extends Ended {
 /** Why the one it stopped at didn't go through. It names no amounts: what was saved before may have had others. */
 function whyNot({ outcome, reason, done, verb }: WhatWentWrong): string {
   const isDeclining = verb === 'declined'
+  const it = done > 0 ? 'The next one' : 'That'
   switch (outcome) {
     case 'changed': return 'Your figures have changed. Look again, then approve.'
-    case 'already': return isDeclining ? "That was already approved, so it couldn't be declined." : 'That was already approved.'
-    case 'decided': return 'That was already decided, here or on another device.'
+    case 'already': return isDeclining ? `${it} was already approved, so it couldn't be declined.` : `${it} was already approved.`
+    case 'decided': return `${it} was already decided, here or on another device.`
     case 'unknown': return `We couldn't check whether that was ${verb}. Load again to see.`
     case 'failed':
       // The usual words say that nothing was saved, which is untrue after the first.
@@ -33,10 +34,14 @@ export function Trouble({ wrong, onLoad }: { wrong: WhatWentWrong; onLoad: () =>
   const { refresh, writer } = useApp()
   const { outcome, done, of, verb } = wrong
   const isUnknown = outcome === 'unknown'
-  const far = done === 0 ? '' : `${done} of ${of} ${verb}.${isUnknown ? '' : ' The rest are still here.'} `
+  // One that was decided before isn't here any more either, so it isn't one of the rest.
+  const isDecided = outcome === 'already' || outcome === 'decided'
+  const rest = done === 0 || isUnknown || (isDecided && done + 1 === of) ? [] : ['The rest are still here.']
+  const far = done === 0 ? [] : [`${done} of ${of} ${verb}.`]
+  const words = isDecided ? [...far, whyNot(wrong), ...rest] : [...far, ...rest, whyNot(wrong)]
   return (
     <>
-      <Problem>{far + whyNot(wrong)}</Problem>
+      <Problem>{words.join(' ')}</Problem>
       {outcome === 'already' && (
         <a {...linkTo('/settings/ai-log')} className="button text start-line">
           See what was saved
