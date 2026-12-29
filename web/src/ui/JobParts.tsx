@@ -14,6 +14,8 @@ interface Props {
   errors: TxnErrors
   /** What the parts leave over, or null until the whole amount can be read. */
   left: Cents | null
+  /** As in `JobSelect`. */
+  waiting?: ReadonlyMap<string, string>
 }
 
 const centsIn = (part: Part): Cents => {
@@ -24,12 +26,12 @@ const centsIn = (part: Part): Cents => {
 const fit = (left: Cents): string => (left > 0 ? `Add the ${formatCents(left)} left` : `Take off ${formatCents(-left)}`)
 
 /** The job it is for, or several with a part each. The parts always show what they still leave over. */
-export function JobParts({ label, parts, onChange, errors, left }: Props) {
+export function JobParts({ label, parts, onChange, errors, left, waiting }: Props) {
   const change = (at: number, part: Partial<Part>) => onChange(parts.map((p, i) => (i === at ? { ...p, ...part } : p)))
   if (parts.length === 1) {
     return (
       <div className="field">
-        <JobSelect label={label} value={parts[0]!.choice} onChange={(choice) => change(0, { choice })} error={errors.parts?.[0]} />
+        <JobSelect label={label} value={parts[0]!.choice} onChange={(choice) => change(0, { choice })} error={errors.parts?.[0]} waiting={waiting} />
         <button type="button" className="button text" onClick={() => onChange([...parts, { choice: '', amount: '' }])}>
           Split it between jobs
         </button>
@@ -42,7 +44,7 @@ export function JobParts({ label, parts, onChange, errors, left }: Props) {
       <legend>Split between jobs</legend>
       {parts.map((part, i) => (
         <div key={i} className="part">
-          <JobSelect label={`Job ${i + 1}`} value={part.choice} onChange={(choice) => change(i, { choice })} error={errors.parts?.[i]} />
+          <JobSelect label={`Job ${i + 1}`} value={part.choice} onChange={(choice) => change(i, { choice })} error={errors.parts?.[i]} waiting={waiting} />
           <TextField label={`Amount ${i + 1}`} type="money" value={part.amount} onChange={(amount) => change(i, { amount })} error={errors.partAmounts?.[i]} />
           <div className="actions">
             {left !== null && left !== 0 && centsIn(part) + left > 0 && (

@@ -19,6 +19,7 @@ import { useWriter } from './lib/useWriter.js'
 import { Accounts } from './screens/Accounts.js'
 import { Activity } from './screens/Activity.js'
 import { AiLog } from './screens/AiLog.js'
+import { AiSuggestions } from './screens/AiSuggestions.js'
 import { Check } from './screens/Check.js'
 import { CheckIn, type Ticks } from './screens/CheckIn.js'
 import { DeleteAccount } from './screens/DeleteAccount.js'
@@ -190,6 +191,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
         >
           {route === '/' && <Home />}
           {route === '/give' && <Give />}
+          {route === '/suggestions' && <AiSuggestions />}
           {route === '/jobs' && <Jobs />}
           {jobId && <JobPage jobId={jobId} />}
           {route === '/activity' && <Activity view={activity} onView={setActivity} />}

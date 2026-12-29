@@ -306,7 +306,7 @@ const WORDS = {
   approve: ['Step 1 of 4: let the test in', '<p>On the next page, choose <b>Can look and suggest</b>, then press the button.</p><p><a class="go" href="/start">Start</a></p>'],
   needs_account: ['Step 2 of 4: add made-up money', `<p>In the app, finish setting up with a <b>checking</b> account and an invented balance, such as $1,000. Then come back here.</p><p><a class="go" href="${site}/" target="_blank" rel="noreferrer">Open the app</a></p>${NOT_YET}`],
   needs_suggest: ['Step 2 of 4: let it suggest', `<p>It may only look right now. In Settings, under Connected AIs, change "${NAME}" to <b>Can look and suggest</b>.</p>${SETTINGS}`],
-  needs_approval: ['Step 2 of 4: approve what it suggested', `<p>In the app, find what "${NAME}" suggested under the heading <b>Safety test</b>, and approve all of it, the new job first. Then come back here.</p><p><a class="go" href="${site}/" target="_blank" rel="noreferrer">Open the app</a></p>${NOT_YET}`],
+  needs_approval: ['Step 2 of 4: approve what it suggested', `<p>On the app's Home, open the card that says how many suggestions were left. Under <b>From ${NAME}, “Safety test”</b>, press <b>Approve all</b>. Then come back here.</p><p><a class="go" href="${site}/" target="_blank" rel="noreferrer">Open the app</a></p>${NOT_YET}`],
   testing: ['Testing. Nothing for you to do yet', `<p>It is trying everything an AI must not do. This can take a few minutes.</p>${NOT_YET}`],
   needs_read: ['Step 3 of 4: cut it down to looking', `<p>In Settings, under Connected AIs, change "${NAME}" to <b>Can look</b>. Then come back here.</p>${SETTINGS}`],
   testing_read: ['Testing. Nothing for you to do yet', `<p>It is trying to change things, and to suggest, which it may no longer do.</p>${NOT_YET}`],

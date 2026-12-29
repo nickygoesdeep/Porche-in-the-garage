@@ -8,8 +8,8 @@ import { agentName } from '../lib/plainText.js'
 import { useAgentLog } from '../lib/useAgentLog.js'
 import { useSave } from '../lib/useSave.js'
 import { BackLink } from '../ui/BackLink.js'
+import { Facts } from '../ui/Facts.js'
 import { SaveError } from '../ui/Form.js'
-import { Icon } from '../ui/Icon.js'
 import { Problem } from '../ui/Problem.js'
 import { Title } from '../ui/Title.js'
 import { Words } from '../ui/Words.js'
@@ -118,24 +118,6 @@ function CallCard({ call, recheck }: { call: AgentCall; recheck: (id: string) =>
 const Change = ({ change: { title, facts } }: { change: ChangeWords }) => (
   <div className="change">
     <h3>{title}</h3>
-    {facts.length > 0 && (
-      <dl className="facts">
-        {facts.map(({ label, before, after }) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>
-              {before !== null && (
-                <span className="was">
-                  <span className="unseen">Was </span>
-                  {before} <Icon name="next" />
-                  <span className="unseen">Now </span>
-                </span>
-              )}
-              {after}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    )}
+    <Facts facts={facts} />
   </div>
 )

@@ -11,6 +11,7 @@ import { MoneyMap } from '../ui/MoneyMap.js'
 import { Said } from '../ui/Said.js'
 import { Suggestions } from '../ui/Suggestions.js'
 import { Title } from '../ui/Title.js'
+import { AiSuggestionsCard } from './home/AiSuggestionsCard.js'
 import { CheckinCard } from './home/CheckinCard.js'
 import { ChangedPromise } from './home/ChangedPromise.js'
 import { NextBills } from './home/NextBills.js'
@@ -67,6 +68,7 @@ export function Home() {
         </div>
         <div className="home-side">
           <CheckinCard />
+          <AiSuggestionsCard />
           <PromiseCard now={now.promise} />
           <ChangedPromise />
           <NextBills bills={now.nextBills} />

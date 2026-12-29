@@ -1,0 +1,178 @@
+import { useState, type ReactNode } from 'react'
+import type { Change } from '../../../../core/src/aiSuggestions.js'
+import { placeOf } from '../../../../core/src/activity.js'
+import type { ChangeWords } from '../../lib/agentWords.js'
+import { useApp } from '../../lib/app.js'
+import { agentName, plainText } from '../../lib/plainText.js'
+import { count } from '../../lib/signed.js'
+import { answered, type Item, type Look, type Part } from '../../lib/suggestionGroups.js'
+import { headline, suggestionWords } from '../../lib/suggestionWords.js'
+import type { Approving } from '../../lib/useApprove.js'
+import type { PanelState } from '../../lib/usePanel.js'
+import { WillDo } from '../../ui/EffectList.js'
+import { Facts } from '../../ui/Facts.js'
+import { RadioField } from '../../ui/fields.js'
+import { Icon } from '../../ui/Icon.js'
+import { EditSuggestion } from './EditSuggestion.js'
+import type { Decide } from './Group.js'
+
+/** One suggestion can hold a hundred changes. */
+const FEW = 5
+
+interface Props {
+  item: Item
+  /** Null when this version of the app can't read it. */
+  look: Look | null
+  today: string
+  waitingJobs: ReadonlyMap<string, string>
+  approving: Approving
+  panel: PanelState<string>
+  decide: Decide
+  trouble: ReactNode
+  onEdit: (parts: Part[]) => void
+}
+
+/** One suggestion: what it would change, what is in the way, and what to do with it. */
+export function SuggestionCard({ item: { s, parts }, look, today, waitingJobs, approving, panel, decide, trouble, onEdit }: Props) {
+  const { readOnly } = useApp()
+  const words = look && suggestionWords(look.changes, look.worked, look.on, today)
+  const title = look && words ? headline(look.changes, words) : "This version of the app can't show this one."
+  const isChanging = panel.open === s.id
+  const reason = plainText(s.reason, 200)
+  const press = { at: s.id, first: s.id, of: 1 }
+  const decline = (
+    <button
+      className="button text"
+      disabled={readOnly}
+      aria-label={look ? `Decline: ${title}` : undefined}
+      onClick={() => void decide({ ...press, verb: 'declined', done: look ? `Declined: ${title}.` : 'Declined.' }, () => approving.declineAll([s]))}
+    >
+      Decline
+    </button>
+  )
+  return (
+    <li className="card">
+      <h3 tabIndex={-1} data-decide={s.id}>
+        {title}
+      </h3>
+      {look && words && parts && (
+        <>
+          {reason && (
+            <p className="says">
+              <span className="hint">{agentName(s.agent)} says</span>“{reason}”
+            </p>
+          )}
+          {isChanging ? (
+            <EditSuggestion
+              parts={parts}
+              suggestionId={s.id}
+              waitingJobs={waitingJobs}
+              onDone={(changed) => {
+                onEdit(changed)
+                panel.show(null)
+              }}
+              onCancel={() => panel.show(null)}
+            />
+          ) : (
+            <Changes look={look} words={words} parts={parts} onEdit={onEdit} />
+          )}
+        </>
+      )}
+      {trouble}
+      {!isChanging && (
+        <div className="actions">
+          {look && look.worked.problems.length === 0 && (
+            <button
+              className="button"
+              disabled={readOnly}
+              aria-label={`Approve: ${title}`}
+              onClick={() =>
+                void decide({ ...press, verb: 'saved', done: `Saved: ${title}.` }, async () => {
+                  const outcome = await approving.approve(s, look.changes, look.worked)
+                  return { outcome, done: outcome === 'saved' ? 1 : 0 }
+                })
+              }
+            >
+              Approve
+            </button>
+          )}
+          {look && (
+            <button {...panel.opener(s.id)} className="button outline" disabled={readOnly} aria-label={`Change it: ${title}`}>
+              Change it
+            </button>
+          )}
+          {decline}
+        </div>
+      )}
+    </li>
+  )
+}
+
+/** Each change with what is wrong with it, and what all of them come to. */
+function Changes({ look, words, parts, onEdit }: { look: Look; words: ChangeWords[]; parts: Part[]; onEdit: (parts: Part[]) => void }) {
+  const [showsAll, setShowsAll] = useState(false)
+  const { changes, worked } = look
+  const kept = parts.flatMap((part, at) => (part.out ? [] : [{ part, at }]))
+  const isWrong = new Set(worked.problems.map((p) => p.index))
+  // Whatever stops it from being approved has to be in sight.
+  const shown = changes.map((change, i) => ({ change, i })).filter(({ i }) => showsAll || i < FEW || isWrong.has(i))
+  const isOne = changes.length === 1
+  const total = words[changes.length]
+  const answer = (at: number, inStart: boolean) => onEdit(parts.map((p, i) => (i === at ? answered(p, inStart) : p)))
+
+  return (
+    <>
+      {shown.map(({ change, i }) => {
+        const { part, at } = kept[i]!
+        const inside = (
+          <>
+            <Facts facts={words[i]!.facts} />
+            {worked.problems.filter((p) => p.index === i).map((p, n) => (
+              <p key={n} className="warning">
+                <Icon name="warning" />
+                <span>{p.text}</span>
+              </p>
+            ))}
+            {part.asks && <InStart change={change} onAnswer={(inStart) => answer(at, inStart)} />}
+          </>
+        )
+        if (isOne) return <div key={at} className="only">{inside}</div>
+        return (
+          <div key={at} className="change">
+            <h4>{words[i]!.title}</h4>
+            {inside}
+          </div>
+        )
+      })}
+      {shown.length < changes.length && (
+        <button className="button text start-line" onClick={() => setShowsAll(true)}>
+          Show the other {changes.length - shown.length}
+        </button>
+      )}
+      {total && (
+        <div className="change">
+          <h4>{total.title}</h4>
+          <Facts facts={total.facts} />
+        </div>
+      )}
+      {kept.length < parts.length && <p className="hint">You left out {count(parts.length - kept.length, 'other change')}.</p>}
+      <WillDo after={worked.after} />
+    </>
+  )
+}
+
+/** Asked only on the day the account starts, the one day it could be either. */
+function InStart({ change, onAnswer }: { change: Change; onAnswer: (inStart: boolean) => void }) {
+  const { ledger } = useApp().data
+  if (change.type !== 'add_transaction') return null
+  const { account, isFirstDay } = placeOf(ledger, { ...change, inStart: false })
+  if (!account || !isFirstDay) return null
+  return (
+    <RadioField
+      legend={`Was it already in the balance ${account.name} started with?`}
+      options={[{ value: 'yes', label: "Yes, so don't count it again" }, { value: 'no', label: 'No, count it' }]}
+      value={change.inStart === null ? null : change.inStart ? 'yes' : 'no'}
+      onChange={(value) => onAnswer(value === 'yes')}
+    />
+  )
+}

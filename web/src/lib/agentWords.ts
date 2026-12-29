@@ -17,8 +17,8 @@ export interface ChangeWords {
   facts: Fact[]
 }
 
-const KINDS: Record<string, string> = { bill: 'Bill', spending: 'Spending', goal: 'Goal', debt: 'Debt' }
-const REPEATS: Record<string, string> = {
+export const KINDS: Record<string, string> = { bill: 'Bill', spending: 'Spending', goal: 'Goal', debt: 'Debt' }
+export const REPEATS: Record<string, string> = {
   weekly: 'Every week', biweekly: 'Every two weeks', monthly: 'Every month', quarterly: 'Every three months', yearly: 'Every year',
 }
 const yesNo = (value: unknown) => (value ? 'Yes' : 'No')
