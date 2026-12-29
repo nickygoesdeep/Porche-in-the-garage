@@ -1,0 +1,92 @@
+import { useMemo, useState } from 'react'
+import type { Choice } from '../../../../data/undo.js'
+import { useApp } from '../../lib/app.js'
+import { count } from '../../lib/signed.js'
+import { askedWords, linkWords, type Asked } from '../../lib/undoWords.js'
+import type { Question } from '../../lib/useUndo.js'
+import { RadioField } from '../../ui/fields.js'
+import { Panel } from '../../ui/Panel.js'
+import { Problem } from '../../ui/Problem.js'
+
+interface Props {
+  question: Question
+  /** How many others are undone after this one. */
+  more: number
+  onAnswer: (choices: Choice[]) => void
+  onCancel: () => void
+}
+
+/** An older change can have thousands. Those not shown yet are kept. */
+const STEP = 50
+
+/** Asks about each thing that is different by now. The person's own version stays unless they say otherwise. */
+export function UndoChoices({ question: { call, conflicts, isAgain }, more, onAnswer, onCancel }: Props) {
+  const { data, today, stale, readOnly } = useApp()
+  const [putBack, setPutBack] = useState<ReadonlySet<string>>(new Set())
+  const [most, setMost] = useState(STEP)
+  const asked = useMemo(() => askedWords(conflicts, call, data.ledger, today, stale === null), [conflicts, call, data.ledger, today, stale])
+  const left = asked.length - most
+  // A job that is only in use, or one in an account closed since, is as it was left.
+  const isChanged = conflicts.some((c) => c.canPutBack || JSON.stringify(c.now) !== JSON.stringify(c.leftAs))
+
+  function choose(id: string, isOld: boolean) {
+    const now = new Set(putBack)
+    if (isOld) now.add(id)
+    else now.delete(id)
+    setPutBack(now)
+  }
+
+  return (
+    <Panel title={isChanged ? 'You have changed these since' : 'Some of this has to stay'}>
+      {isAgain && <Problem>Something changed again after you chose, so this isn't undone yet. Look again.</Problem>}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          onAnswer(conflicts.map(({ table, id, now }) => ({ table, id, now, keep: !putBack.has(id) })))
+        }}
+      >
+        {asked.slice(0, most).map((one) => (
+          <OneChoice key={one.conflict.id} asked={one} putBack={putBack} onChoose={(isOld) => choose(one.conflict.id, isOld)} />
+        ))}
+        {left > 0 && (
+          <>
+            <p className="hint">{count(left, 'other')} not shown yet. What you have now is kept for {left === 1 ? 'it' : 'them'} unless you choose otherwise.</p>
+            <button type="button" className="button text start-line" onClick={() => setMost(most + STEP)}>
+              Show {Math.min(left, STEP)} more
+            </button>
+          </>
+        )}
+        <p className="hint">
+          Everything else this changed is put back.{more > 0 && ` Then ${more === 1 ? 'the other one is' : `the other ${more} are`} undone too.`}
+        </p>
+        <div className="actions">
+          <button className="button" disabled={readOnly}>
+            Undo
+          </button>
+          <button type="button" className="button text" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Panel>
+  )
+}
+
+function OneChoice({ asked, putBack, onChoose }: { asked: Asked; putBack: ReadonlySet<string>; onChoose: (isOld: boolean) => void }) {
+  const { conflict, title, now, back, whyNot } = asked
+  const links = linkWords(asked, putBack)
+  const lines = (...all: (string | null)[]) => all.filter(Boolean).map((line, i) => <span key={i}>{line}</span>)
+  return (
+    <div className="change">
+      <RadioField
+        legend={title}
+        options={[
+          { value: 'mine', label: 'Keep mine', hint: lines(now || (whyNot ? null : 'As it is now.'), whyNot, links.mine) },
+          ...(back === null ? [] : [{ value: 'old' as const, label: 'Put the old one back', hint: lines(back, links.old) }]),
+        ]}
+        value={putBack.has(conflict.id) ? 'old' : 'mine'}
+        onChange={(value) => onChoose(value === 'old')}
+      />
+    </div>
+  )
+}

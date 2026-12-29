@@ -5,11 +5,13 @@ import { connectAgent, loadAgents, type Access } from '../../data/agents.js'
 import { EXPORTED } from '../../data/exportRows.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { sendSuggestion } from '../../data/aiSuggestions.js'
-import { addTxns, updateJob } from '../../data/writes.js'
-import { aiKey, approved } from '../db/approved.js'
+import { undoCall } from '../../data/undo.js'
+import { addTxns, saveTransfer, updateJob } from '../../data/writes.js'
+import { aiKey, approve, approved } from '../db/approved.js'
 import type { Caller } from '../db/harness.js'
 import { APP_NAME as APP } from '../../core/src/config.js'
-import { faults } from './faults.js'
+import { setRowCap } from '../db/harness.js'
+import { faint, faults } from './faults.js'
 import { SERVICE_KEY, type FakeClient } from './fakeBackend.js'
 import { CLIENT_URL, expect, heading, signIn, test, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
@@ -186,19 +188,6 @@ test.describe('what AIs have changed', () => {
     expect(await w.holds('Dining')).toBe(usd(250))
   })
 
-  test('says why one cannot be undone, and leaves it as it is', async ({ page, backend, person }) => {
-    const w = await world({ backend, person })
-    const { who } = await connected({ backend, person }, 'Helper')
-    await rename(backend, who, w)
-    await open(page, '/settings/ai-log')
-    await expect(button(page, /^Undo/)).toBeVisible()
-    await updateJob(w.db, w.jobs.Rent!, { name: 'Home' }, { today: w.today })
-    await button(page, /^Undo/).click()
-    await expect(page.getByRole('alert')).toContainText('Something has changed since, so nothing was done.')
-    await expect(page.getByText('Undone')).toHaveCount(0)
-    expect((await loadLedger(w.db)).jobs.find((j) => j.id === w.jobs.Rent)!.name).toBe('Home')
-  })
-
   test('shows what is so when the answer to an undo is lost', async ({ page, backend, person, network }) => {
     const w = await world({ backend, person })
     const { who } = await connected({ backend, person }, 'Helper')
@@ -231,9 +220,360 @@ test.describe('what AIs have changed', () => {
     network.fail('GET', '/agent_actions', 'refused', TRIES)
     await page.getByRole('link', { name: 'See what AIs have changed' }).click()
     await expect(page.getByRole('alert')).toContainText("couldn't be loaded", SLOW)
-    await expect(page.getByText('No AI has changed')).toHaveCount(0)
+    await expect(page.getByText('Nothing an AI suggested')).toHaveCount(0)
     await button(page, 'Try again').click()
-    await expect(page.getByText('No AI has changed anything.')).toBeVisible()
+    await expect(page.getByText("Nothing an AI suggested has been approved yet. When you approve something, it's listed here and can be undone.")).toBeVisible()
+  })
+})
+
+test.describe('undoing from the log', () => {
+  const LOG = '/settings/ai-log'
+  const change = (job: string, patch: object) => ({ type: 'change_job', job_id: job, fields: Object.keys(patch), ...patch })
+  const move = (to: string, dollars: number) => ({ type: 'move', from_job_id: null, to_job_id: to, amount: usd(dollars) })
+  const question = (page: Page) => page.getByRole('region', { name: 'You have changed these since' })
+  const about = (page: Page, name: string) => question(page).getByRole('group', { name })
+  const card = (page: Page, text: string) => page.locator('li.card').filter({ hasText: text })
+  const said = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text })
+
+  /** Suggestions from one piece of work, sent in this order, and approved in the order given, or the same. */
+  async function plan(where: Where, w: World, all: object[], order = all.map((_, i) => i)): Promise<string[]> {
+    const { who } = await connected(where, 'Claude')
+    const ids: string[] = []
+    for (const c of all) ids.push((await sendSuggestion(where.backend.db.client(who), { kind: 'plan', group: 'Pay off the card by June', reason: null, changes: [c] }, aiKey())).id)
+    for (const i of order) await approve(where.backend.db, where.person, ids[i]!)
+    return ids
+  }
+  /** As if the AI had made this change itself, before it could only suggest. */
+  async function direct({ backend, person }: Where, id: string): Promise<string> {
+    const call = randomUUID()
+    await backend.db.owner(
+      `insert into agent_actions (user_id, call_id, client_id, client_name, table_name, row_id, before, after)
+       select user_id, $2, client_id, client_name, table_name, row_id, before, after from agent_actions where call_id = $1 order by id`, [id, call])
+    await backend.db.owner('delete from agent_actions where call_id = $1', [id])
+    await backend.db.owner('delete from ai_suggestions where id = $1 and user_id = $2', [id, person.sub])
+    return call
+  }
+  const undone = async ({ backend, person }: Where) =>
+    (await backend.db.owner("select id from ai_suggestions where user_id = $1 and state = 'undone'", [person.sub])).map((r) => r.id as string)
+
+  test('undoing something untouched takes one press', async ({ page, backend, person }) => {
+    const w = await world({ backend, person })
+    const { who } = await connected({ backend, person }, 'Helper')
+    await approved(backend.db, { me: person }, [move(w.jobs.Dining!, 50)], who)
+    await w.spend('Dining', usd(220))
+    await open(page, LOG)
+    await button(page, 'Undo: Moved $50 from no job yet to Dining').click()
+    await expect(said(page, /Undone .*Dining is overspent by \$20\./)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Cover it' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Helper' })).toBeFocused()
+    await expect(button(page, /^Undo/)).toHaveCount(0)
+    expect(await w.holds('Dining')).toBe(-usd(20))
+  })
+
+  test('asks about each thing changed since', async ({ page, backend, person }) => {
+    const w = await world({ backend, person })
+    const { who } = await connected({ backend, person }, 'Helper')
+    const id = await approved(backend.db, { me: person }, [change(w.jobs.Rent!, { name: 'Rent and water' }), { type: 'add_job', name: 'Tires', kind: 'goal', target: usd(600) }], who)
+    await updateJob(w.db, w.jobs.Rent!, { name: 'Home' }, { today: w.today })
+    w.jobs.Tires = id
+    await w.assign(null, 'Tires', usd(5))
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    await expect(page.getByRole('heading', { name: 'You have changed these since' })).toBeFocused()
+    await expect(about(page, 'The job "Home"')).toContainText('Name: Home')
+    await expect(about(page, 'The job "Home"')).toContainText('Name: Rent')
+    await expect(about(page, 'The job "Tires"')).toContainText('This job is in use, so it has to stay.')
+    await expect(about(page, 'The job "Tires"').getByRole('radio')).toHaveCount(1)
+    await expect(page.getByRole('radio', { name: 'Keep mine' })).toHaveCount(2)
+    for (const mine of await page.getByRole('radio', { name: 'Keep mine' }).all()) await expect(mine).toBeChecked()
+    expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+
+    await button(page, 'Cancel').click()
+    await expect(question(page)).toHaveCount(0)
+    await expect(button(page, /^Undo/)).toBeFocused()
+    expect([(await w.find('Rent')).name, await undone({ backend, person })]).toEqual(['Home', []])
+
+    // Another time it starts from "Keep mine" again.
+    await button(page, /^Undo/).click()
+    await about(page, 'The job "Home"').getByRole('radio', { name: 'Put the old one back' }).check()
+    await button(page, 'Undo').click()
+    await expect(page.getByText(/^Undone /)).toBeVisible()
+    expect([(await w.find('Rent')).name, (await w.find('Tires')).name, await undone({ backend, person })]).toEqual(['Rent', 'Tires', [id]])
+  })
+
+  test('keeps their own version unless they say otherwise', async ({ page, backend, person }) => {
+    const w = await world({ backend, person })
+    const { who } = await connected({ backend, person }, 'Helper')
+    await rename(backend, who, w)
+    await updateJob(w.db, w.jobs.Rent!, { name: 'Home' }, { today: w.today })
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(page.getByText(/^Undone /)).toBeVisible()
+    expect((await w.find('Rent')).name).toBe('Home')
+  })
+
+  test('asks again when something changes after they chose', async ({ page, backend, person }) => {
+    const w = await world({ backend, person })
+    const { who } = await connected({ backend, person }, 'Helper')
+    await rename(backend, who, w)
+    await updateJob(w.db, w.jobs.Rent!, { name: 'Home' }, { today: w.today })
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    await page.getByRole('radio', { name: 'Put the old one back' }).check()
+    await updateJob(w.db, w.jobs.Rent!, { name: 'House' }, { today: w.today })
+    await button(page, 'Undo').click()
+    await expect(page.getByRole('alert')).toContainText("Something changed again after you chose, so this isn't undone yet. Look again.")
+    await expect(about(page, 'The job "House"').getByRole('radio', { name: 'Keep mine' })).toBeChecked()
+    expect([(await w.find('Rent')).name, await undone({ backend, person })]).toEqual(['House', []])
+  })
+
+  test('says beside half of a transfer what becomes of the other', async ({ page, backend, person }) => {
+    const w = await world({ backend, person })
+    await w.account('Savings', 'savings', usd(100))
+    const { who } = await connected({ backend, person }, 'Helper')
+    await approved(backend.db, { me: person }, [
+      { ...purchase(w, 'To savings'), job_id: null }, { ...purchase(w, 'From checking'), account_id: w.accounts.Savings!, amount: usd(12.5), job_id: null },
+    ], who)
+    const [out, back] = (await w.load()).txns.toSorted((a, b) => a.amount - b.amount)
+    await saveTransfer(w.db, { outTxnId: out!.id, inTxnId: back!.id })
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    const words = 'The other half of its transfer goes, so it will no longer be linked.'
+    const half = about(page, 'To Savings, -$12.50')
+    await expect(half).not.toContainText(words)
+    await about(page, 'From Checking, $12.50').getByRole('radio', { name: 'Put the old one back' }).check()
+    await expect(half).toContainText(words)
+    await button(page, 'Undo').click()
+    await expect(page.getByText(/^Undone /)).toBeVisible()
+    expect((await w.load()).txns).toMatchObject([{ id: out!.id, transferId: null }])
+  })
+
+  test('one button undoes a whole group, last approved first', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    // Undone in the order they were sent, the second would look like a change of the person's own.
+    const ids = await plan(where, w, [change(w.jobs.Rent!, { name: 'Two' }), change(w.jobs.Rent!, { name: 'One' }), move(w.jobs.Dining!, 50)], [1, 0, 2])
+    await open(page, LOG)
+    const group = page.getByRole('region', { name: 'From Claude' })
+    await expect(group).toContainText('3 approved')
+    await expect(group).toContainText('“Pay off the card by June”')
+    await expect(group.locator('li.card')).toHaveCount(3)
+    await button(page, 'Undo all 3').click()
+    await expect(said(page, 'All 3 undone.')).toBeVisible()
+    await expect(page.getByText('You have changed these since')).toHaveCount(0)
+    await expect(group.getByText(/^Undone /)).toHaveCount(3)
+    await expect(page.getByRole('heading', { name: 'From Claude' })).toBeFocused()
+    expect([(await w.find('Rent')).name, await w.holds('Dining')]).toEqual(['Rent', usd(200)])
+    expect((await undone(where)).toSorted()).toEqual(ids.toSorted())
+  })
+
+  test('when it reaches one with changes it stops and asks, and says how far it got', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const ids = await plan(where, w, [
+      move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7), change(w.jobs.Dining!, { name: 'Eating out' }),
+      // It has that amount already, so the log has nothing for it.
+      change(w.jobs.Rent!, { target: usd(1400) }), move(w.jobs.Dining!, 11),
+    ])
+    await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+    await open(page, LOG)
+    await expect(page.getByText("1 of these isn't shown here, because it changed nothing.")).toBeVisible()
+    await button(page, 'Undo all 5').click()
+    await expect(said(page, '2 of 5 undone.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'You have changed these since' })).toBeFocused()
+    await expect(question(page)).toContainText('Then the other 2 are undone too.')
+    expect((await undone(where)).toSorted()).toEqual([ids[3], ids[4]].toSorted())
+    await expect(page.getByText(/^Undone /)).toHaveCount(1)
+
+    await button(page, 'Cancel').click()
+    await expect(said(page, '2 of 5 undone.')).toBeVisible()
+    await button(page, 'Undo all 3').click()
+    await page.getByRole('radio', { name: 'Put the old one back' }).check()
+    await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(said(page, 'All 3 undone.')).toBeVisible()
+    expect([(await w.find('Dining')).name, await w.holds('Dining')]).toEqual(['Dining', usd(200)])
+    expect(await undone(where)).toHaveLength(5)
+  })
+
+  test('goes on with the rest after the answer, and counts from the first press', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    await plan(where, w, [move(w.jobs.Dining!, 5), change(w.jobs.Dining!, { name: 'Eating out' }), move(w.jobs.Dining!, 11)])
+    await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+    await open(page, LOG)
+    await button(page, 'Undo all 3').click()
+    await expect(said(page, '1 of 3 undone.')).toBeVisible()
+    await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(said(page, 'All 3 undone.')).toBeVisible()
+    expect([(await w.find('Dining')).name, await w.holds('Dining')]).toEqual(['Food', usd(200)])
+  })
+
+  test('one undone on another device, or whose answer is lost, does not stop a group', async ({ page, backend, person, network }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const ids = await plan(where, w, [move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7), move(w.jobs.Dining!, 11)])
+    await open(page, LOG)
+    await expect(button(page, 'Undo all 3')).toBeEnabled()
+    await undoCall(w.db, ids[1]!, [])
+    network.fail('POST', '/undo_agent_action', 'lost')
+    await button(page, 'Undo all 3').click()
+    await expect(said(page, 'All 3 undone.')).toBeVisible()
+    expect(await w.holds('Dining')).toBe(usd(200))
+  })
+
+  test('one that never arrived is not said to be undone, and can be tried again', async ({ page, backend, person, network }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    await plan(where, w, [move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7), move(w.jobs.Dining!, 11)])
+    await open(page, LOG)
+    await button(page, 'Undo all 3').waitFor()
+    const release = network.hold('/undo_agent_action')
+    await button(page, 'Undo all 3').click()
+    await expect(button(page, 'Undoing 1 of 3...')).toBeDisabled()
+    await expect(page.locator('.decide button:enabled')).toHaveCount(0)
+    release('dropped')
+    await expect(page.getByRole('alert')).toContainText("That didn't go through, so it isn't undone. Try again.")
+    await expect(page.getByText(/^Undone |\d undone\./)).toHaveCount(0)
+    await expect(button(page, 'Undo all 3')).toBeFocused()
+    expect(await undone(where)).toEqual([])
+    await button(page, 'Undo all 3').click()
+    await expect(said(page, 'All 3 undone.')).toBeVisible()
+  })
+
+  test('starts afresh when what became of it cannot be read', async ({ page, backend, person, network }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await rename(backend, who, w)
+    await open(page, LOG)
+    await button(page, /^Undo/).waitFor()
+    network.fail('POST', '/undo_agent_action', 'lost')
+    network.fail('GET', '/ai_suggestions', 'refused', TRIES * 20)
+    await button(page, /^Undo/).click()
+    await expect(page.getByRole('alert').filter({ hasText: "This couldn't be loaded" })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/Undone/)).toHaveCount(0)
+  })
+
+  test('an older direct change can still be undone', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await direct(where, await rename(backend, who, w))
+    await open(page, LOG)
+    await expect(card(page, 'Helper')).toContainText('Changed directly ')
+    await button(page, /^Undo/).click()
+    await expect(page.getByText(/^Undone /)).toBeVisible()
+    expect((await w.find('Rent')).name).toBe('Rent')
+  })
+
+  test('can be done with the keyboard alone', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    await plan(where, w, [move(w.jobs.Dining!, 5), change(w.jobs.Dining!, { name: 'Eating out' })])
+    await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+    await open(page, LOG)
+    await button(page, 'Undo all 2').focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: 'You have changed these since' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('radio', { name: 'Keep mine' })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('radio', { name: 'Put the old one back' })).toBeChecked()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: 'From Claude' })).toBeFocused()
+    expect([(await w.find('Dining')).name, await w.holds('Dining')]).toEqual(['Dining', usd(200)])
+  })
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`fits a screen 375 wide, whatever things are called, in ${colorScheme}`, async ({ page, backend, person }) => {
+      const where = { backend, person }
+      const w = await world(where)
+      const long = 'Extraordinarily '.repeat(6).trim()
+      const { who } = await connected(where, 'A'.repeat(80))
+      const db = backend.db.client(who)
+      const ids: string[] = []
+      for (const c of [change(w.jobs.Rent!, { name: `${long}\u202Eabc`, target: usd(1_234_567.89) }), { type: 'add_job', name: 'x'.repeat(100), kind: 'goal' }]) {
+        ids.push((await sendSuggestion(db, { kind: 'plan', group: long, reason: null, changes: [c] }, aiKey())).id)
+      }
+      for (const id of ids) await approve(backend.db, person, id)
+      await updateJob(w.db, w.jobs.Rent!, { name: `Our ${long}`.slice(0, 100) }, { today: w.today })
+      await page.setViewportSize({ width: 375, height: 720 })
+      await page.emulateMedia({ colorScheme })
+      await open(page, LOG)
+      await expect(button(page, 'Undo all 2')).toBeVisible()
+      expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+      await button(page, 'Undo all 2').click()
+      await expect(question(page)).toBeVisible()
+      await expect(said(page, '1 of 2 undone.')).toBeVisible()
+      expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+    })
+  }
+
+  test('one change of thousands of rows neither breaks nor freezes the page', async ({ page, backend, person }) => {
+    test.setTimeout(240_000)
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    const N = 5_000
+    await approved(backend.db, { me: person }, [move(w.jobs.Dining!, 5)], who)
+    const call = randomUUID()
+    const keep = { me: person.sub, account: w.accounts.Everyday!, job: w.jobs.Dining! }
+    await backend.db.owner('alter table transactions disable trigger user')
+    await backend.db.owner('alter table transaction_splits disable trigger user')
+    try {
+      await backend.db.owner(
+        `with t as (
+           insert into transactions (user_id, account_id, date, amount, description, merchant, confirmed, counted)
+           select $1::uuid, $2::uuid, $3::date, -1, 'Shop ' || n, 'Shop ' || n, false, true from generate_series(1, ${N}) n returning *
+         ), s as (
+           insert into transaction_splits (user_id, transaction_id, job_id, amount) select $1::uuid, t.id, $4::uuid, -1 from t returning *
+         )
+         insert into agent_actions (user_id, call_id, client_id, client_name, table_name, row_id, before, after)
+         select $1::uuid, $5::uuid, $6::uuid, 'Helper', 'transactions', t.id, null::jsonb, to_jsonb(t) from t
+         union all select $1::uuid, $5::uuid, $6::uuid, 'Helper', 'transaction_splits', s.id, null::jsonb, to_jsonb(s) from s`,
+        [keep.me, keep.account, w.today, keep.job, call, who.client_id],
+      )
+    } finally {
+      await backend.db.owner('alter table transactions enable trigger user')
+      await backend.db.owner('alter table transaction_splits enable trigger user')
+    }
+    // One with things in it that no version of this app writes.
+    await backend.db.owner(
+      `insert into agent_actions (user_id, call_id, client_id, client_name, table_name, row_id, before, after)
+       values ($1, gen_random_uuid(), $2, '', 'jobs', gen_random_uuid(), null, '{"id": "x", "name": {"a": 1}, "due_date": "infinity", "target": "much", "kind": 7}'),
+         ($1, gen_random_uuid(), $2, 'Helper', 'later_table', gen_random_uuid(), null, '{"id": 5}'),
+         ($1, gen_random_uuid(), $2, 'Helper', 'jobs', gen_random_uuid(), null, '{"id": "y", "name": "Odd", "due_date": "2026-99-99"}')`, [person.sub, who.client_id])
+    const putBack = setRowCap(1_000)
+    try {
+      await signIn(page)
+      await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible({ timeout: 30_000 })
+      await page.goto(LOG)
+      await expect(page.locator('li.card')).toHaveCount(5, { timeout: 60_000 })
+      await expect(card(page, "can't show what this changed")).toHaveCount(1)
+      const big = card(page, 'at Shop 1')
+      await expect(big.locator('.change')).toHaveCount(5)
+      await expect(card(page, 'no words for')).toHaveCount(1)
+      const took = await page.evaluate(async () => {
+        const more = [...document.querySelectorAll('button')].find((b) => b.textContent!.startsWith('Show 100 more'))!
+        const start = performance.now()
+        more.click()
+        while (document.querySelectorAll('.change').length < 105) await new Promise(requestAnimationFrame)
+        return performance.now() - start
+      })
+      expect(took).toBeLessThan(1_000)
+      // They changed all of them, and each has to have an answer. The test database, which this waits for, is slow at it.
+      await backend.db.owner("update transactions set merchant = 'By hand' where user_id = $1", [person.sub])
+      await big.getByRole('button', { name: /^Undo/ }).click({ timeout: 90_000 })
+      await expect(question(page).getByRole('group')).toHaveCount(50, { timeout: 60_000 })
+      await expect(question(page)).toContainText('4,950 others not shown yet. What you have now is kept for them unless you choose otherwise.')
+      await question(page).getByRole('button', { name: 'Undo', exact: true }).click({ timeout: 90_000 })
+      await expect(page.getByText(/^Undone /)).toBeVisible({ timeout: 90_000 })
+      expect((await w.load()).txns).toHaveLength(N)
+    } finally {
+      putBack()
+    }
   })
 })
 

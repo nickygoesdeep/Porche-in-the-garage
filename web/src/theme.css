@@ -1510,6 +1510,21 @@ nav .rail-only {
 .only {
   gap: 12px;
 }
+.log {
+  gap: 16px;
+}
+/* What an undo did stands inside its card. */
+.card [role='status'] > .card {
+  padding: 0;
+}
+.choice .hint > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.panel .change:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
 .edit-parts > li {
   gap: 10px;
   padding: 12px 0;

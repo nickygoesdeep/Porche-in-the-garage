@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { changeAccess, connectAgent, disconnectAgent, loadAgents } from '../../data/agents.js'
-import { loadAgentCall, loadAgentCalls } from '../../data/agentLog.js'
+import { isUndone, loadAgentCall, loadAgentCalls, loadStanding } from '../../data/agentLog.js'
 import { sendSuggestion } from '../../data/aiSuggestions.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { undoCall } from '../../data/undo.js'
 import { updateJob } from '../../data/writes.js'
-import { aiKey, approved, DAY, refused, seed, type World } from './fixtures.js'
+import { approve } from './approved.js'
+import { addJob, aiKey, approved, DAY, oldChange, refused, seed, type World } from './fixtures.js'
 import { createDb, ROW_CAP, type Caller, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -120,6 +121,38 @@ describe('the log', () => {
     expect(new Set(seen.map((c) => c.id)).size).toBe(sizes.length)
     expect(await loadAgentCall(mine, seen[0]!.id)).toEqual(seen[0])
     expect(seen[0]).toMatchObject({ agent: 'Busy', undoneAt: null, changes: [{ table: 'transactions', before: null }, { table: 'transaction_splits', before: null }] })
+  })
+
+  it('names the group of each call, with those still approved in it, the last approved first', async () => {
+    const world = await seed(db)
+    const mine = db.client(world.me)
+    const ai = db.client(await join('suggest', 'Planner', world))
+    const { id: bill } = await db.as(world.me, (sql) => addJob(sql, 'Power', { kind: 'bill', target: 9_000, due_date: DAY, repeat: 'monthly' }))
+    const send = async (patch: object, group: string | null = 'June plan') =>
+      (await sendSuggestion(ai, { kind: 'plan', group, reason: null, changes: [{ type: 'change_job', job_id: world.dining, fields: Object.keys(patch), ...patch }] }, aiKey())).id
+    const [first, second] = [await send({ name: 'One' }), await send({ name: 'Two' })]
+    // It has that amount already, so approving it writes nothing.
+    const same = await send({ job_id: bill, fields: ['target'], target: 9_000 })
+    const [waiting, alone] = [await send({ name: 'Three' }), await send({ name: 'Four' }, null)]
+    for (const id of [second, first, same, alone]) await approve(db, world.me, id)
+    const { call } = await oldChange(db, world, (sql) => sql("update jobs set name = 'Five' where id = $1", [world.dining]))
+    const groupsNow = async () => Object.fromEntries((await loadAgentCalls(mine, null, 10)).calls.map((c) => [c.id, c.group]))
+    const group = { id: expect.any(String), title: 'June plan', approved: [same, first, second] }
+    expect(await groupsNow()).toEqual({ [first]: group, [second]: group, [alone]: { id: expect.any(String), title: null, approved: [alone] }, [call]: null })
+    expect((await loadAgentCall(mine, first))!.group).toEqual(group)
+
+    await undoCall(mine, call, [])
+    await undoCall(mine, alone, [])
+    await undoCall(mine, same, [])
+    await undoCall(mine, first, [])
+    const now = await loadStanding(mine, [first, second, same, call])
+    expect(now.get(first)).toEqual({ undoneAt: expect.any(String), group: { ...group, approved: [second] } })
+    expect(now.get(second)).toEqual({ undoneAt: null, group: { ...group, approved: [second] } })
+    expect(now.get(call)).toEqual({ undoneAt: expect.any(String), group: null })
+    expect(now.has(same)).toBe(false)
+    const undone = await Promise.all([first, second, same, waiting, call].map((id) => isUndone(mine, id)))
+    expect(undone).toEqual([true, false, true, false, true])
+    await expect(isUndone(mine, randomUUID())).rejects.toMatchObject({ code: 'no_data' })
   })
 
   it('is an error, not empty, when it cannot be read', async () => {

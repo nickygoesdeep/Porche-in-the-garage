@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addMonths, daysBetween, formatDay, monthsBetween, todayIn } from '../../core/src/dates.js'
+import { addDays, addMonths, daysBetween, formatDay, formatDueDay, monthsBetween, todayIn } from '../../core/src/dates.js'
 import { formatCents } from '../../core/src/money.js'
 
 describe('dates', () => {
@@ -36,6 +36,16 @@ describe('dates', () => {
     expect(formatDay('2026-10-23', '2025-12-26')).toBe('Oct 23, 2026')
     expect(formatDay('2025-03-01', '2025-12-26')).toBe('Mar 1')
     expect(formatDay('2025-02-28', '2025-12-26')).toBe('Feb 28, 2025')
+  })
+
+  it('writes a due date with its year unless that is this year and still to come', () => {
+    const say = (date: string) => formatDueDay(date, '2026-06-15')
+    expect(say('2026-06-15')).toBe('Jun 15')
+    expect(say('2026-12-31')).toBe('Dec 31')
+    expect(say('2026-06-14')).toBe('Jun 14, 2026')
+    expect(say('2027-01-01')).toBe('Jan 1, 2027')
+    expect(say('2025-12-31')).toBe('Dec 31, 2025')
+    expect(formatDueDay('2027-06-01', '2026-12-29')).not.toBe(formatDueDay('2026-06-01', '2026-12-29'))
   })
 })
 
