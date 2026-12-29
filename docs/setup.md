@@ -188,7 +188,8 @@ Nobody can sign in yet, so it is safe for the site to be public.
 6. Check: the site opens at that address and shows "Continue with Google". Don't press it yet. If the build stopped again, its log says which `VITE_`
    value is wrong, without showing it.
 
-A build for a branch (a "preview") has none of these values, so it fails. That is meant: it would otherwise use the real database.
+Only `main` is built (`git.deploymentEnabled` in `vercel.json`). A build for another branch (a "preview") would either have none of these values and fail, or
+have them and use the real database.
 
 ## 10. Addresses that sign-in may return to
 
