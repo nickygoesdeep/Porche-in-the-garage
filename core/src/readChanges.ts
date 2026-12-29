@@ -4,9 +4,12 @@ import { FIRST_DATE, LAST_DATE, lengthOf, MOST_CENTS, MOST_NAME, MOST_TEXT } fro
 import type { Promise_ } from './promises.js'
 import type { Cents, Job, Repeat, Split } from './types.js'
 
-/** One change that a connected AI suggests. The person may have edited it since. */
+/**
+ * One change that a connected AI suggests. The person may have edited it since. `inStart` matters on the account's first
+ * day, as in `placeOf`; null when nobody has said.
+ */
 export type Change =
-  | { type: 'add_transaction'; accountId: string; date: string; amount: Cents; description: string; jobId: string | null; inStart: boolean }
+  | { type: 'add_transaction'; accountId: string; date: string; amount: Cents; description: string; jobId: string | null; inStart: boolean | null }
   | { type: 'give_jobs'; txnId: string; splits: Split[] }
   | { type: 'add_job'; name: string; kind: Job['kind']; target: Cents | null; dueDate: string | null; repeat: Repeat | null; accountId: string | null }
   | { type: 'change_job'; jobId: string; patch: JobPatch }
@@ -47,7 +50,7 @@ export function isWhole(c: Change): boolean {
   switch (c.type) {
     case 'add_transaction':
       return isId(c.accountId) && isDate(c.date) && isCents(c.amount) && c.amount !== 0 && isText(c.description, MOST_TEXT)
-        && (c.jobId === null || isId(c.jobId)) && typeof c.inStart === 'boolean'
+        && (c.jobId === null || isId(c.jobId)) && (c.inStart === null || typeof c.inStart === 'boolean')
     case 'give_jobs':
       return isId(c.txnId) && c.splits.length > 0 && c.splits.every((s) => (s.jobId === null || isId(s.jobId)) && isCents(s.amount) && s.amount !== 0)
     case 'add_job':
@@ -70,7 +73,7 @@ function toChange(r: Row): Change | null {
   switch (r.type) {
     case 'add_transaction':
       return {
-        type: r.type, accountId: r.account_id, date: r.date, amount: r.amount, description: r.description, jobId: r.job_id ?? null, inStart: r.in_start ?? false,
+        type: r.type, accountId: r.account_id, date: r.date, amount: r.amount, description: r.description, jobId: r.job_id ?? null, inStart: r.in_start ?? null,
       }
     case 'give_jobs':
       if (!Array.isArray(r.splits)) return null
@@ -97,5 +100,7 @@ function toChange(r: Row): Change | null {
 export function readChanges(content: unknown): Change[] | null {
   if (!Array.isArray(content) || content.length === 0) return null
   const changes = content.map((r: Row | null | undefined) => (r ? toChange(r) : null))
+  // A new job takes its suggestion's id, so there is room for one.
+  if (changes.filter((c) => c?.type === 'add_job').length > 1) return null
   return changes.every((c) => c !== null && isWhole(c)) ? (changes as Change[]) : null
 }

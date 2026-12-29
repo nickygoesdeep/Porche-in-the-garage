@@ -47,7 +47,7 @@ describe('reading what is stored', () => {
       stored('add_transaction', { ...PURCHASE, job_id: 'j', in_start: true }),
       { type: 'add_transaction', accountId: 'a', date: '2026-02-28', amount: -1250, description: 'Cafe', jobId: 'j', inStart: true },
     ],
-    [stored('add_transaction', PURCHASE), { type: 'add_transaction', accountId: 'a', date: '2026-02-28', amount: -1250, description: 'Cafe', jobId: null, inStart: false }],
+    [stored('add_transaction', PURCHASE), { type: 'add_transaction', accountId: 'a', date: '2026-02-28', amount: -1250, description: 'Cafe', jobId: null, inStart: null }],
     [
       stored('give_jobs', { transaction_id: 't', splits: [{ job_id: 'j', amount: -1000 }, { job_id: null, amount: -250 }] }),
       { type: 'give_jobs', txnId: 't', splits: [{ jobId: 'j', amount: -1000 }, { jobId: null, amount: -250 }] },
@@ -106,6 +106,7 @@ describe('reading what is stored', () => {
     ['a promise about nothing', [stored('promise', { kind: 'save', amount: 5000 })]],
     ['a promise of no amount', [stored('promise', { kind: 'save', job_id: 'j' })]],
     ['a promise with no words', [stored('promise', { kind: 'own_words' })]],
+    ['two new jobs', [stored('add_job', { name: 'Tires', kind: 'goal' }), stored('add_job', { name: 'Trip', kind: 'goal' })]],
     ['one good and one bad', [stored('move', { to_job_id: 'j', amount: 5000 }), stored('move', { to_job_id: 'j' })]],
   ])('gives null for %s', (_, content) => {
     expect(readChanges(content)).toBeNull()
@@ -152,6 +153,11 @@ describe('what approving does to the figures', () => {
   it('a move takes from the free money', () => {
     const w = run(books(), [move(null, 'Rent', 5000)])
     expect(w).toMatchObject({ freeMoney: { from: 100000, to: 95000 }, balances: [], jobs: [{ jobId: 'Rent', from: 0, to: 5000 }] })
+  })
+
+  it('a purchase that doesn’t say whether the starting balance had it is judged by its date, where that is enough', () => {
+    expect(run(books(), [buy({ inStart: null })])).toMatchObject({ problems: [], freeMoney: { to: 98750 }, writes: { transactions: [{ counted: true }] } })
+    expect(run(books(), [buy({ inStart: null, jobId: null, date: '2025-12-31' })])).toMatchObject({ problems: [], balances: [], writes: { transactions: [{ counted: false }] } })
   })
 
   it('money can be taken back out of a closed job', () => {
@@ -245,6 +251,20 @@ describe('what is wrong', () => {
     expect(run(l, [move(null, 'Dining', 60000), move(null, 'Dining', 60000)]).problems).toEqual([{ index: 1, text: 'There is only $350 to move.' }])
   })
 
+  it('more than there is, for a job that is still waiting too', () => {
+    const w = run(books(), [move(null, 'tires', 100001)], { waitingJobs: TIRES })
+    expect(w.problems).toEqual([{ index: 0, text: 'Approve the new job "Tires" first.' }, { index: 0, text: 'There is only $1,000 to move.' }])
+    expect(w.freeMoney.to).toBe(100000)
+  })
+
+  it('money for its own new job says nothing more when that job is what is wrong', () => {
+    const w = run(books(), [move(null, NEW, 100), add({ repeat: 'weekly' }), move(null, 'gone', 100)])
+    expect(w.problems).toEqual([{ index: 1, text: "That doesn't fit this kind of job." }, { index: 2, text: 'That job is gone. Choose another.' }])
+    expect(w.writes).toMatchObject({ jobs: [], moves: [] })
+    // Without the job in the list, the money has nowhere to go.
+    expect(problem(books(), move(null, NEW, 100))).toBe('That job is gone. Choose another.')
+  })
+
   it('a move to where the money is', () => {
     for (const end of [null, 'Rent']) {
       const l = books({ assignments: [assign(null, 'Rent', 5000)] })
@@ -284,6 +304,17 @@ describe('what is wrong', () => {
   it('a date in the future', () => {
     expect(problem(books(), buy({ date: '2026-03-11' }))).toBe('That date is in the future.')
     expect(problem(books(), buy({ date: TODAY }))).toBeNull()
+  })
+
+  it('a purchase on the first day that does not say whether the starting balance had it', () => {
+    expect(problem(books(), buy({ date: '2026-01-01', inStart: null }))).toBe('Say whether the starting balance already includes this.')
+  })
+
+  it('a bill moved so early that what was paid falls before every date there is', () => {
+    const paid = books({ jobs: [job('Rent', { kind: 'bill', target: 5000, dueDate: '2026-02-05', repeat: 'monthly', paidThrough: '2026-02-05' })] })
+    const due = (dueDate: string): Change => ({ type: 'change_job', jobId: 'Rent', patch: { dueDate } })
+    expect(problem(paid, due('1900-01-01'))).toBe("That doesn't fit this kind of job.")
+    expect(problem(paid, due('1900-01-02'))).toBeNull()
   })
 
   it("a purchase that can't have a job", () => {
@@ -428,6 +459,23 @@ describe('several suggestions at once', () => {
     expect(each.get('b')!.problems).toEqual([{ index: 0, text: 'Approve the new job "Tires" first.' }])
   })
 
+  it('money for a new job still waits when something else is wrong with the job’s suggestion', () => {
+    const tires = { id: 'tires', changes: [add(), move(null, 'gone', 100)] }
+    const { each } = workOutAll([tires, { id: 'b', changes: [move(null, 'tires', 100)] }], l, { ...ctx, waitingJobs: TIRES })
+    expect(each.get('b')!.problems).toEqual([{ index: 0, text: 'Approve the new job "Tires" first.' }])
+  })
+
+  it('leave out one that can’t be approved, in the ones after it and in the total', () => {
+    const blocked = { id: 'a', changes: [move(null, 'Rent', 60000), move(null, 'gone', 100)] }
+    const { each, total } = workOutAll([blocked, { id: 'b', changes: [move(null, 'Dining', 50000)] }], l, ctx)
+    expect(each.get('a')!.freeMoney).toEqual({ from: 95000, to: 35000 })
+    expect(each.get('b')).toMatchObject({ problems: [], freeMoney: { from: 95000, to: 45000 } })
+    expect(total).toMatchObject({ freeMoney: { from: 95000, to: 45000 }, jobs: [{ jobId: 'Dining' }] })
+    // Nor does its promise stand in the way of another.
+    const promises = workOutAll([{ id: 'a', changes: [promise(), buy({ accountId: 'gone' })] }, { id: 'b', changes: [promise()] }], l, ctx)
+    expect(promises.each.get('b')!.problems).toEqual([])
+  })
+
   it('make one promise at most', () => {
     const { each } = workOutAll([{ id: 'a', changes: [promise()] }, { id: 'b', changes: [promise()] }], l, ctx)
     expect([...each.values()].map((w) => w.problems.length)).toEqual([0, 1])
@@ -508,7 +556,7 @@ it('what is saved gives the ledger and the figures that were shown', () => {
   const changeArb: fc.Arbitrary<Change> = fc.oneof(
     fc.record({
       type: fc.constant('add_transaction' as const), accountId: accountArb, date: dayArb, amount: fc.oneof(cents, cents.map((c) => -c)),
-      description: fc.constantFrom('CAFE', 'Shop 12'), jobId: fc.option(jobArb), inStart: fc.boolean(),
+      description: fc.constantFrom('CAFE', 'Shop 12'), jobId: fc.option(jobArb), inStart: fc.option(fc.boolean()),
     }),
     fc.record({ type: fc.constant('give_jobs' as const), txnId: fc.constantFrom('t1', 't2', 't3'), splits: fc.tuple(jobArb, fc.option(jobArb), fc.integer({ min: 1, max: 999 })).map(([a, b, part]) => [{ jobId: a, amount: -part }, { jobId: b, amount: part - 1000 }]) }),
     fc.record({ type: fc.constant('change_job' as const), jobId: jobArb, patch: fc.record({ name: fc.constantFrom('A', 'B'), target }) }),
@@ -548,7 +596,8 @@ it('what is saved gives the ledger and the figures that were shown', () => {
         expect(w.jobs.find((j) => j.jobId === id)).toEqual(from === to ? undefined : { jobId: id, from, to })
       }
       // The ones with a problem did nothing: the rest come to the same without them.
-      const rest = run(l, changes.filter((_, i) => !bad.has(i)))
+      const isLost = (c: Change) => bad.has(some.length) && JSON.stringify(c).includes(NEW)
+      const rest = run(l, changes.filter((c, i) => !bad.has(i) && !isLost(c)))
       expect(rest.problems).toEqual([])
       expect(rest.writes).toEqual(w.writes)
     }),

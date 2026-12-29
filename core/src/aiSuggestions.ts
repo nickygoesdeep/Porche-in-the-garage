@@ -3,7 +3,7 @@ import { changeJob, toJobRow, type JobPatch } from './changeJob.js'
 import { withEdit, withNew } from './changes.js'
 import { tidyMerchant, tidyText } from './dedupe.js'
 import { accountBalance, afterMove, allAvailable, mostToMove, summary } from './ledger.js'
-import { MOST_CENTS } from './limits.js'
+import { FIRST_DATE, MOST_CENTS } from './limits.js'
 import { formatCents } from './money.js'
 import { payNeeded, promiseTitle } from './promises.js'
 import { isWhole, readChanges, type Change, type Of } from './readChanges.js'
@@ -28,7 +28,7 @@ export interface Worked {
   writes: Writes
   /** Also without them, except that money for a job still waiting is shown as if the job were there. */
   after: Ledger
-  /** By the change's place in the list. Any at all, and it can't be approved as it is. */
+  /** By the change's place in the list, which can have more than one. Any at all, and it can't be approved as it is. */
   problems: { index: number; text: string }[]
   freeMoney: { from: Cents; to: Cents }
   /** Only those that differ. */
@@ -51,7 +51,7 @@ interface Context {
 const ORDER: Change['type'][] = ['add_job', 'change_job', 'add_transaction', 'give_jobs', 'move', 'promise']
 
 /** What one change comes to: a ledger and what to save, or why not. Both, when it only has to wait for a new job. */
-type Step = { problem: string; after?: Ledger } | { problem?: undefined; after: Ledger; row: object | null }
+type Step = { problem: string | string[]; after?: Ledger } | { problem?: undefined; after: Ledger; row: object | null }
 
 /** What there is to go by while working out one change after another. */
 interface Now extends Context {
@@ -66,8 +66,7 @@ const toSplitRows = (splits: Split[]) => splits.map((s) => ({ job_id: s.jobId, a
 
 const newJob = (id: string, over: Pick<Job, 'name' | 'kind'> & Partial<Job>): Job =>
   ({ id, target: null, dueDate: null, repeat: null, accountId: null, archived: false, paidThrough: null, paymentsAfter: null, ...over })
-/** The real job takes the place of the one that stood in for it while it waited. */
-const withJob = (l: Ledger, job: Job): Ledger => ({ ...l, jobs: [...l.jobs.filter((j) => j.id !== job.id), job] })
+const withJob = (l: Ledger, job: Job): Ledger => ({ ...l, jobs: [...l.jobs, job] })
 
 const jobProblem = (l: Ledger, id: string): string | null => {
   const job = l.jobs.find((j) => j.id === id)
@@ -89,10 +88,11 @@ const done = (waits: string | null, after: Ledger, row: object | null): Step => 
 
 function addTransaction(c: Of<'add_transaction'>, now: Now, index: number): Step {
   const { accountId, date, amount, jobId } = c
-  const place = placeOf(now.l, c)
+  const place = placeOf(now.l, { accountId, date, inStart: c.inStart ?? false })
   if (!place.account) return { problem: 'That account is gone.' }
   if (place.account.archived) return { problem: 'That account is closed.' }
   if (date > now.today) return { problem: 'That date is in the future.' }
+  if (place.isFirstDay && c.inStart === null) return { problem: 'Say whether the starting balance already includes this.' }
   if (jobId !== null && amount > 0) return { problem: "Money in can't have a job." }
   if (jobId !== null && !place.hasJobs) return { problem: "That purchase can't have a job." }
   const { wrong, waits, there } = lookUp(now, [jobId])
@@ -150,6 +150,8 @@ function editJob({ jobId, patch }: Of<'change_job'>, now: Now): Step {
   const job = l.jobs.find((j) => j.id === jobId)!
   if (!fitsKind(job.kind, patch)) return { problem: NO_FIT }
   const changes = changeJob(job, l, { ...patch, ...(patch.name !== undefined && { name: tidyText(patch.name) }) }, today)
+  // A bill's paid dates go to the day before its new due date, and there may be no such day.
+  if ((changes.paidThrough ?? FIRST_DATE) < FIRST_DATE) return { problem: NO_FIT }
   const row = Object.keys(changes).length > 0 ? { id: jobId, patch: toJobRow(changes) } : null
   return { after: { ...l, jobs: l.jobs.map((j) => (j.id === jobId ? { ...j, ...changes } : j)) }, row }
 }
@@ -163,7 +165,12 @@ function moveMoney({ fromJobId, toJobId, amount }: Of<'move'>, now: Now): Step {
   })
   if (wrong) return { problem: wrong }
   const most = mostToMove(there, fromJobId, toJobId)
-  if (amount > most) return { problem: waits ?? `There is only ${formatCents(most)} to move.` }
+  if (amount > most) {
+    const short = `There is only ${formatCents(most)} to move.`
+    if (waits === null) return { problem: short }
+    // One still waiting has nothing to give yet, which goes without saying.
+    return { problem: fromJobId !== null && now.waitingJobs.has(fromJobId) ? waits : [waits, short] }
+  }
   const row = { from_job_id: fromJobId, to_job_id: toJobId, amount, date: now.today }
   return done(waits, afterMove(there, { fromJobId, toJobId, amount }, now.today), row)
 }
@@ -184,6 +191,18 @@ function makePromise({ kind, targetId, amount, text }: Of<'promise'>, now: Now):
     pay_told: isDebt ? payNeeded({ kind, targetId, amount }, l) : null, made_on: today,
   }
   return { after: l, row }
+}
+
+/** The jobs that a change needs to be there. */
+function jobsOf(c: Change): (string | null)[] {
+  switch (c.type) {
+    case 'add_transaction':
+    case 'change_job': return [c.jobId]
+    case 'give_jobs': return c.splits.map((s) => s.jobId)
+    case 'move': return [c.fromJobId, c.toJobId]
+    case 'promise': return [c.targetId]
+    case 'add_job': return []
+  }
 }
 
 function step(c: Change, now: Now, index: number): Step {
@@ -219,12 +238,16 @@ function work(changes: Change[], l: Ledger, ctx: Context): Worked {
   const writes: Writes = { jobs: [], job_changes: [], transactions: [], given: [], moves: [], promise: null }
   const problems: Worked['problems'] = []
   let payTold: Cents | null = null
+  let hasBadJob = false
   const inTurn = changes.map((c, index) => ({ c, index })).toSorted((a, b) => ORDER.indexOf(a.c.type) - ORDER.indexOf(b.c.type))
   for (const { c, index } of inTurn) {
+    // What is wrong with its own new job is the one thing to say.
+    if (hasBadJob && jobsOf(c).includes(ctx.suggestionId)) continue
     const result = step(c, now, index)
     now.l = result.after ?? now.l
     if (result.problem !== undefined) {
-      problems.push({ index, text: result.problem })
+      problems.push(...[result.problem].flat().map((text) => ({ index, text })))
+      hasBadJob ||= c.type === 'add_job'
     } else if (c.type === 'promise') {
       writes.promise = result.row
       now.hasOpenPromise = true
@@ -251,7 +274,10 @@ export function workOut(changes: Change[], l: Ledger, ctx: Context): Worked {
   return work(changes, l, { ...ctx, waitingJobs })
 }
 
-/** Several suggestions at once, in order, each on the ledger the last one left. */
+/**
+ * Several suggestions at once, in order, each on the ledger the last one left. One with a problem can't be approved, so it
+ * counts for nothing in those after it, nor in the total.
+ */
 export function workOutAll(
   all: { id: string; changes: Change[] }[],
   l: Ledger,
@@ -266,6 +292,7 @@ export function workOutAll(
     others.delete(id)
     const worked = work(changes, after, { ...ctx, hasOpenPromise, suggestionId: id, waitingJobs: others })
     each.set(id, worked)
+    if (worked.problems.length > 0) continue
     after = worked.after
     if (worked.writes.jobs.length > 0) waitingJobs.delete(id)
     hasOpenPromise ||= worked.writes.promise !== null
