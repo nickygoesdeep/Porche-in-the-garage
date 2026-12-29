@@ -130,6 +130,36 @@ describe('what an AI suggests, in words', () => {
     expect(words[1]).toEqual({ title: 'Change the job "Tires"', facts })
   })
 
+  it('gives a due date its year when that is not this one, or it has passed', () => {
+    const due = (dueDate: string) => say([{ ...tires, dueDate } as Change])[0]!.facts.at(-1)!.after
+    expect(['2026-06-01', '2027-06-01', '2025-06-01', '2026-01-05'].map(due)).toEqual(['Jun 1', 'Jun 1, 2027', 'Jun 1, 2025', 'Jan 5, 2026'])
+    const moved = (dueDate: string) => say([{ type: 'change_job', jobId: 'Rent', patch: { dueDate } }])[0]!.facts[0]
+    expect(moved('2025-06-01')).toEqual(fact('Due', 'Apr 1', 'Jun 1, 2025'))
+    expect(moved('2027-04-01')).toEqual(fact('Due', 'Apr 1', 'Apr 1, 2027'))
+  })
+
+  it('gives a purchase its year when that is not this one', () => {
+    const on = (date: string) => say([{ ...buy, date } as Change])[0]!.facts.find((f) => f.label === 'Date')!.after
+    expect(['2026-03-01', '2026-06-20', '2025-06-20'].map(on)).toEqual(['Mar 1', 'Jun 20', 'Jun 20, 2025'])
+    const old = { ...l, txns: [{ ...shop, date: '2025-12-20' }] }
+    expect(say([{ type: 'give_jobs', txnId: 't1', splits: [{ jobId: 'Dining', amount: -4_250 }] }], old)[0]!.facts[0]).toEqual(fact('Date', null, 'Dec 20, 2025'))
+  })
+
+  it('shows a second change to a job beside what the first one makes of it', () => {
+    const edit = (patch: object, jobId = 'Rent') => ({ type: 'change_job', jobId, patch }) as Change
+    const twice = [edit({ target: 1, name: 'Home', dueDate: '2026-05-01' }), edit({ target: usd(9000), name: 'Den', dueDate: '2026-06-01' })]
+    const words = say(twice)
+    expect(words[0]!.facts).toEqual([fact('Name', 'Rent', 'Home'), fact('Amount', '$1,000', '$0.01'), fact('Due', 'Apr 1', 'May 1')])
+    expect(words[1]!.facts).toEqual([fact('Name', 'Home', 'Den'), fact('Amount', '$0.01', '$9,000'), fact('Due', 'May 1', 'Jun 1')])
+    // One that can't be saved leaves nothing behind, and another job is its own.
+    expect(say([edit({ target: 5 }, 'Dining'), edit({ target: usd(9000) })])[1]!.facts).toEqual([fact('Amount', '$1,000', '$9,000')])
+    expect(say([edit({ dueDate: '2026-05-01', target: 5 }, 'Dining'), edit({ target: 6 }, 'Dining')])[1]!.facts).toEqual([fact('Amount', 'None', '$0.06')])
+    // The same for a job that is only suggested so far.
+    const waiting: Job = { ...job('Tires', { kind: 'goal', target: usd(600) }), id: 'tires' }
+    const both = [edit({ target: 1 }, 'tires'), edit({ target: 2 }, 'tires')]
+    expect(changeWords(both, workOut(both, l, context), l, TODAY, new Map([['tires', waiting]])).map((w) => w.facts[0])).toEqual([fact('Amount', '$600', '$0.01'), fact('Amount', '$0.01', '$0.02')])
+  })
+
   it('says when there is nothing to show for a change', () => {
     const shown = (...changes: Change[]) => isAllShown(changes, say(changes))
     expect(shown(tires, buy, move(null, 'Rent', 100), { type: 'promise', kind: 'own_words', targetId: null, amount: null, text: 'Call' })).toBe(true)

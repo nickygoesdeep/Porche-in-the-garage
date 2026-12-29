@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { workOut } from '../../../../core/src/aiSuggestions.js'
 import { useApp } from '../../lib/app.js'
 import { changed, type Around, type Part } from '../../lib/suggestionGroups.js'
-import { fieldsFor, GONE, readFields, type PartErrors, type PartFields } from '../../lib/suggestionFields.js'
+import { fieldsFor, GONE, ledgerFor, readFields, type PartErrors, type PartFields } from '../../lib/suggestionFields.js'
 import { changeWords, inLine } from '../../lib/suggestionWords.js'
 import { CheckField } from '../../ui/fields.js'
 import { Form } from '../../ui/Form.js'
@@ -36,12 +36,19 @@ export function EditSuggestion({ parts, suggestionId, ctx, onDone, onCancel }: P
     return changeWords(changes, worked, ledger, ctx.today, ctx.newJobs)
   }, [parts, ledger, suggestionId, ctx])
 
+  /** The ledger that a part is changed on. It goes by the parts as they came in here, so that what was typed keeps its meaning. */
+  const on = (at: number) => {
+    const kept = parts.filter((p, i) => !p.out || i === at).map((p) => p.change)
+    return ledgerFor(parts[at]!.change, kept, ledger, { ...ctx, suggestionId })
+  }
+  /** The new job that has to be approved before this can be changed, if that is all that is in the way. */
+  const waitsFor = ({ change }: Part) => (change.type === 'change_job' ? ctx.waitingJobs.get(change.jobId) : undefined)
   /** A part that was never opened stays as it came. */
   const read = (at: number): ReturnType<typeof readFields> => {
     const { change } = parts[at]!
-    const fields = typed.get(at) ?? (at === open ? fieldsFor(change, ledger, today) : null)
-    if (fields) return readFields(change, fields, ledger, today, ctx.waitingJobs)
-    return at === open ? { errors: { gone: GONE } } : { change }
+    const fields = typed.get(at) ?? (at === open ? fieldsFor(change, on(at), today) : null)
+    if (fields) return readFields(change, fields, on(at), today, ctx.waitingJobs)
+    return at === open && !waitsFor(parts[at]!) ? { errors: { gone: GONE } } : { change }
   }
   /** Leaves the one that is open, unless something in it needs correcting. */
   function goTo(next: number | null): boolean {
@@ -97,7 +104,8 @@ export function EditSuggestion({ parts, suggestionId, ctx, onDone, onCancel }: P
         {parts.map((part, at) => {
           const { title, facts, quote } = words[at]!
           const isOpen = open === at
-          const start = isOpen ? fieldsFor(part.change, ledger, today) : null
+          const start = isOpen ? fieldsFor(part.change, on(at), today) : null
+          const first = waitsFor(part)
           // What was typed is no use once what it is about has gone.
           const fields = start && (typed.get(at) ?? start)
           return (
@@ -120,7 +128,11 @@ export function EditSuggestion({ parts, suggestionId, ctx, onDone, onCancel }: P
                 />
               )}
               {isOpen && !fields && (
-                <p role="status">{GONE} {isOne ? 'Cancel, then decline it.' : 'You can only leave it out.'}</p>
+                <p role="status">
+                  {first
+                    ? `The new job "${first}" has to be approved first. Then you can change this.`
+                    : `${GONE} ${isOne ? 'Cancel, then decline it.' : 'You can only leave it out.'}`}
+                </p>
               )}
               {!isOne && !out.has(at) && (
                 <button type="button" className="button text start-line" aria-expanded={isOpen} aria-label={`${isOpen ? 'Close' : 'Change'} ${title}`} onClick={() => goTo(isOpen ? null : at)}>

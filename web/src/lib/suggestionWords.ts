@@ -1,7 +1,8 @@
 import type { Change, Worked } from '../../../core/src/aiSuggestions.js'
 import { placeOf } from '../../../core/src/activity.js'
 import { effects } from '../../../core/src/changes.js'
-import { formatDay } from '../../../core/src/dates.js'
+import { changeJob } from '../../../core/src/changeJob.js'
+import { formatDay, formatDueDay } from '../../../core/src/dates.js'
 import { tidyMerchant } from '../../../core/src/dedupe.js'
 import { accountsInOrder, jobsInOrder } from '../../../core/src/listOrder.js'
 import { MOST_NAME, MOST_TEXT } from '../../../core/src/limits.js'
@@ -47,7 +48,9 @@ export function figureFacts({ after, freeMoney, balances, jobs }: Pick<Worked, '
  */
 export function changeWords(changes: Change[], w: Worked, l: Ledger, today: string, newJobs: NewJobs = new Map()): SuggestedWords[] {
   const money = (cents: number | null) => (cents === null ? 'None' : formatCents(cents))
-  const day = (date: string | null) => (date === null ? 'None' : formatDay(date, today))
+  const dueDay = (date: string | null) => (date === null ? 'None' : formatDueDay(date, today))
+  /** A purchase of another year has that year with it: "Jun 20" could be the one to come. */
+  const day = (date: string) => (date.slice(0, 4) === today.slice(0, 4) ? formatDay(date, today) : formatDueDay(date, today))
   const jobOf = (id: string) => l.jobs.find((j) => j.id === id) ?? newJobs.get(id)
   const jobName = (id: string | null, none: string, gone = 'a removed job'): string =>
     id === null ? none : plainText((jobOf(id) ?? w.after.jobs.find((j) => j.id === id))?.name ?? gone, NAME)
@@ -63,16 +66,22 @@ export function changeWords(changes: Change[], w: Worked, l: Ledger, today: stri
         isNew('Kind', KINDS[c.kind]!),
         ...(account ? [isNew('Pays off', plainText(account, NAME))] : []),
         ...(c.target === null ? [] : [isNew('Amount', money(c.target))]),
-        ...(c.dueDate === null ? [] : [isNew('Due', day(c.dueDate))]),
+        ...(c.dueDate === null ? [] : [isNew('Due', dueDay(c.dueDate))]),
         ...(c.repeat === null ? [] : [isNew('Repeats', REPEATS[c.repeat]!)]),
       ],
     }
   }
 
-  function jobChange({ jobId, patch }: Of<'change_job'>): ChangeWords {
+  /** Jobs as the changes before this one leave them. */
+  const changedJobs = new Map<string, Job>()
+  const isBad = new Set(w.problems.map((p) => p.index))
+
+  function jobChange({ jobId, patch }: Of<'change_job'>, index: number): ChangeWords {
     const title = `Change the job "${jobName(jobId, '')}"`
-    const job = jobOf(jobId)
+    const job = changedJobs.get(jobId) ?? jobOf(jobId)
     if (!job) return { title, facts: [] }
+    // One that can't be saved leaves nothing behind. Those to a job still waiting all have that problem, and are saved after it.
+    if (!isBad.has(index) || !w.after.jobs.some((j) => j.id === jobId)) changedJobs.set(jobId, { ...job, ...changeJob(job, l, patch, today) })
     const { name, target, dueDate, repeat } = patch
     // A bill is known by when it is next due. The first time may be years ago.
     const due = (job.kind === 'bill' ? billStatus(job, l).nextDue : null) ?? job.dueDate
@@ -82,7 +91,7 @@ export function changeWords(changes: Change[], w: Worked, l: Ledger, today: stri
       facts: [
         ...(name === undefined ? [] : [against('Name', plainText(job.name, NAME), plainText(name, NAME))]),
         ...(target === undefined ? [] : [against('Amount', money(job.target), money(target))]),
-        ...(dueDate === undefined ? [] : [against('Due', day(due), day(dueDate))]),
+        ...(dueDate === undefined ? [] : [against('Due', dueDay(due), dueDay(dueDate))]),
         ...(repeat === undefined ? [] : [against('Repeats', often(job.repeat), often(repeat))]),
       ],
     }
@@ -133,10 +142,10 @@ export function changeWords(changes: Change[], w: Worked, l: Ledger, today: stri
     }
   }
 
-  return changes.map((c) => {
+  return changes.map((c, i) => {
     switch (c.type) {
       case 'add_job': return newJob(c)
-      case 'change_job': return jobChange(c)
+      case 'change_job': return jobChange(c, i)
       case 'add_transaction': return newRow(c)
       case 'give_jobs': return jobsFor(c)
       case 'move': return move(c)

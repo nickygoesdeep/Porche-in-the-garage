@@ -113,6 +113,14 @@ describe('readTxnFields', () => {
     }
   })
 
+  it('asks for another job when the one chosen has been deleted, but not for one that is only waiting', () => {
+    const gone = fields({ parts: [{ choice: 'gone', amount: '' }] })
+    expect(readTxnFields(l, gone, TODAY)).toEqual({ errors: { parts: ['Choose a job, or "No job yet".'] } })
+    expect(readTxnFields(l, gone, TODAY, undefined, new Map([['gone', 'Tires']]))).toMatchObject({ value: { splits: [{ jobId: 'gone', amount: usd(-12.5) }] } })
+    expect(errors({ parts: [{ choice: 'gone', amount: '10' }, { choice: 'dining', amount: '2.50' }] })).toEqual({ parts: ['Choose a job, or "No job yet".', undefined] })
+    expect(value({ parts: [{ choice: 'old', amount: '' }] })).toMatchObject({ splits: [{ jobId: 'old', amount: usd(-12.5) }] })
+  })
+
   it('refuses a date the database cannot hold', () => {
     expect(errors({ date: '1899-12-31' })).toEqual({ date: 'Choose a date after 1900.' })
   })
@@ -182,9 +190,11 @@ it('effectWords say what a change does, before and after it', () => {
     overspent: [{ jobId: 'dining', by: usd(8) }],
   }
   expect(effectWords(l, e, TODAY, 'will').map((w) => w.text)).toEqual([
-    'Dining will be overspent by $8.', 'Rent will next be due Jan 5 instead of Feb 5.', 'Rent will count as paid.', 'Rent will be due again, on Feb 5.',
+    'Dining will be overspent by $8.', 'Rent will next be due Jan 5, 2026 instead of Feb 5.', 'Rent will count as paid.', 'Rent will be due again, on Feb 5.',
   ])
   expect(effectWords(l, e, TODAY, 'did').map((w) => w.text)).toEqual([
-    'Dining is overspent by $8.', 'Rent is now next due Jan 5. It was Feb 5.', 'Rent now counts as paid.', 'Rent is due again, on Feb 5.',
+    'Dining is overspent by $8.', 'Rent is now next due Jan 5, 2026. It was Feb 5.', 'Rent now counts as paid.', 'Rent is due again, on Feb 5.',
   ])
+  const later = { overspent: [], bills: [{ jobId: 'rent', from: '2026-06-01', to: '2027-06-01' }] }
+  expect(effectWords(l, later, TODAY, 'will')[0]!.text).toBe('Rent will next be due Jun 1, 2027 instead of Jun 1.')
 })

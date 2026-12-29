@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { addDays } from '../../core/src/dates.js'
+import { addDays, addMonths, formatDueDay } from '../../core/src/dates.js'
 import { loadSuggestions, sendSuggestion, type SuggestionKind } from '../../data/aiSuggestions.js'
 import { connectAgent, disconnectAgent } from '../../data/agents.js'
 import { addTxns, deleteTxn, updateJob } from '../../data/writes.js'
@@ -13,7 +13,7 @@ import { usd, World, type Where } from './world.js'
 const TRIES = 4
 const SLOW = { timeout: 15_000 }
 const CHANGED = 'Your figures have changed. Look again, then approve.'
-const ALREADY = 'That was already approved, so nothing was saved just now.'
+const ALREADY = 'That was already approved.'
 const TITLE = 'Suggestions from your AIs'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -455,6 +455,54 @@ test('a change to a job that is only suggested shows all of it, alone and togeth
   await button(page, 'Approve all 2').click()
   await expect(said(page, 'All 2 saved.')).toBeVisible()
   expect((await w.load()).jobs.find((j) => j.name === 'Boat')).toMatchObject({ target: usd(9000) })
+})
+
+test('a change to a job that waits for approval says to approve that first, and one to its own new job can be made', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  const tires = await ai.suggest('plan', [{ type: 'add_job', name: 'Tires', kind: 'goal', target: usd(600) }], 'Plan')
+  await ai.suggest('plan', [{ type: 'change_job', job_id: tires, fields: ['target'], target: usd(700) }], 'Plan')
+  await open(page)
+  const it = card(page, 'Change the job "Tires"')
+  await it.getByRole('button', { name: /^Change it/ }).click()
+  await expect(it).toContainText('The new job "Tires" has to be approved first. Then you can change this.')
+  await expect(it).not.toContainText(/has gone|decline it/)
+  await button(page, 'Cancel').click()
+  await button(page, 'Approve: New job: Tires').click()
+  await expect(said(page, 'Saved: New job: Tires.')).toBeVisible()
+  await it.getByRole('button', { name: /^Change it/ }).click()
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Tires')
+  expect((await w.load()).jobs).toHaveLength(3)
+})
+
+test('a second change to one job goes by the first, on the card and when it is changed', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const edit = (target: number) => ({ type: 'change_job', job_id: w.jobs.Rent!, fields: ['target'], target })
+  await (await helper({ backend, person })).suggest('plan', [edit(1), edit(usd(9000))])
+  await open(page)
+  const parts = page.locator('.decide .change')
+  await expect(parts.nth(0)).toContainText(/Was \$400\s*Now \$0\.01/)
+  await expect(parts.nth(1)).toContainText(/Was \$0\.01\s*Now \$9,000/)
+  // What it is today can be asked for again, and is what gets saved.
+  await button(page, /^Change it/).click()
+  await button(page, 'Change Change the job "Rent"').nth(1).click()
+  await page.getByLabel('How much is it?').fill('400')
+  await button(page, 'Use these changes').click()
+  await expect(parts.nth(1)).toContainText(/Was \$0\.01\s*Now \$400/)
+  await button(page, /^Approve/).click()
+  await expect(said(page, 'Saved')).toBeVisible()
+  expect((await w.find('Rent')).target).toBe(usd(400))
+})
+
+test('due dates in different years never look the same', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  const dates = [-12, 1, 13].map((months) => addMonths(w.today, months))
+  for (const [i, due_date] of dates.entries()) await ai.suggest('plan', [{ type: 'add_job', name: `Trip ${i}`, kind: 'goal', due_date }], 'Plan')
+  await open(page)
+  for (const [i, date] of dates.entries()) await expect(card(page, `New job: Trip ${i}`)).toContainText(`Due${formatDueDay(date, w.today)}`)
+  await expect(card(page, 'New job: Trip 0')).toContainText(dates[0]!.slice(0, 4))
+  await expect(card(page, 'New job: Trip 2')).toContainText(dates[2]!.slice(0, 4))
 })
 
 test('a promise in a group shows all that must be paid once the rest is saved', async ({ page, backend, person }) => {

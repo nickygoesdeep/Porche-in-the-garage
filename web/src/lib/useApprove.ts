@@ -12,8 +12,8 @@ import { isAllShown, onScreen, suggestionWords } from './suggestionWords.js'
 import { useSave } from './useSave.js'
 
 /**
- * `changed`: the figures are no longer the ones on screen, so nothing was sent. `already`: it was approved
- * before this, so what was saved may not be what this screen said. `decided`: declined or taken back before this.
+ * `changed`: the figures are no longer the ones on screen, so nothing was sent. `already`: it was approved,
+ * perhaps by an earlier press, so what was saved may not be what this screen says. `decided`: declined or taken back before this.
  * `failed`: refused, and `reason` says why. `unknown`: no answer came, and what became of it couldn't be read.
  */
 export type Outcome = 'saved' | 'changed' | 'already' | 'decided' | 'failed' | 'unknown'

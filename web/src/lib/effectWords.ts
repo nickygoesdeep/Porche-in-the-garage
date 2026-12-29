@@ -1,5 +1,5 @@
 import type { Effects } from '../../../core/src/changes.js'
-import { formatDay } from '../../../core/src/dates.js'
+import { formatDueDay } from '../../../core/src/dates.js'
 import { MOST_NAME } from '../../../core/src/limits.js'
 import { formatCents } from '../../../core/src/money.js'
 import type { Ledger } from '../../../core/src/types.js'
@@ -15,7 +15,7 @@ export interface EffectLine extends Words {
 /** What a change does elsewhere: before it is made (`will`), or after (`did`). */
 export function effectWords(l: Ledger, e: Effects, today: string, tense: 'will' | 'did'): EffectLine[] {
   const nameOf = (id: string) => plainText(l.jobs.find((j) => j.id === id)?.name ?? 'A job', MOST_NAME)
-  const day = (date: string) => formatDay(date, today)
+  const day = (date: string) => formatDueDay(date, today)
   const isDone = tense === 'did'
   return [
     ...e.overspent.map(({ jobId, by }): EffectLine => ({

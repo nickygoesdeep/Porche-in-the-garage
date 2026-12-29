@@ -7,7 +7,7 @@ import type { Ledger, Txn } from '../../../../core/src/types.js'
 import { addTxns, saveTransfer, WriteError } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { asTransfer, defaultName } from '../../lib/transferFields.js'
-import { CHOOSE_JOB } from '../../lib/txnFields.js'
+import { CHOOSE_JOB, jobStillThere } from '../../lib/txnFields.js'
 import type { Step } from '../../lib/useWriter.js'
 import { useSave } from '../../lib/useSave.js'
 import { CheckField, SelectField } from '../../ui/fields.js'
@@ -28,7 +28,7 @@ export function MakeTransfer({ txn, onSaved, onCancel }: { txn: Txn; onSaved: (b
   const other = ledger.accounts.find((a) => a.id === otherId)
   const move = other ? asTransfer(ledger, txn, otherId, choice ?? undefined, inStart) : null
   const suggested = move?.splits[0]?.jobId ?? ''
-  const job = choice ?? suggested
+  const job = jobStillThere(ledger, choice ?? suggested)
   const asksJob = move?.plan.jobs === 'any'
 
   function submit(): boolean {

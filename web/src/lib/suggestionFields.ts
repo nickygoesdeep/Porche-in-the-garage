@@ -1,9 +1,9 @@
-import type { Change } from '../../../core/src/aiSuggestions.js'
+import { workOut, type Change } from '../../../core/src/aiSuggestions.js'
 import { placeOf } from '../../../core/src/activity.js'
 import { NO_JOB } from '../../../core/src/activityList.js'
 import type { Ledger } from '../../../core/src/types.js'
 import { changesTo, fieldsOfJob, readJobFields, type JobErrors, type JobFields } from './jobFields.js'
-import { CHOOSE_JOB, fieldsOfTxn, readTxnFields, type TxnErrors, type TxnFields } from './txnFields.js'
+import { CHOOSE_JOB, fieldsOfTxn, jobStillThere, readTxnFields, type TxnErrors, type TxnFields } from './txnFields.js'
 import { moneyText, readMoney } from './typedMoney.js'
 
 /** What the form holds for one suggested change. */
@@ -27,6 +27,16 @@ export const GONE = 'What this is about has gone, so there is nothing to change.
 const jobIdOf = (choice: string) => (choice === NO_JOB ? null : choice)
 /** The interest rate is kept on the card or loan, so no suggestion about a job has one. Without an account the form doesn't ask. */
 const withoutRate = (f: JobFields): JobFields => ({ ...f, accountId: null, rate: '' })
+
+/**
+ * The ledger a change to a job is made on: with that suggestion's own new job, and as its earlier changes leave the job.
+ * For any other change it is the ledger there is.
+ */
+export function ledgerFor(c: Change, all: Change[], l: Ledger, ctx: Parameters<typeof workOut>[2]): Ledger {
+  if (c.type !== 'change_job') return l
+  const before = all.slice(0, all.indexOf(c)).filter((b) => b.type === 'change_job')
+  return workOut([...all.filter((a) => a.type === 'add_job'), ...before], l, ctx).after
+}
 
 /** The form filled in with a change. Null when what it is about has gone, so there is nothing to fill in. */
 export function fieldsFor(c: Change, l: Ledger, today: string): PartFields | null {
@@ -72,8 +82,7 @@ const above = (typed: string): { cents: number } | { problem: string } => {
 }
 
 /** Without the choice of a job that is no longer there, so that another has to be chosen. */
-function withoutGone(f: PartFields, isThere: (choice: string) => boolean): PartFields {
-  const known = (choice: string) => (isThere(choice) ? choice : '')
+function withoutGone(f: PartFields, known: (choice: string) => string): PartFields {
   if (f.kind === 'move') return { ...f, now: { ...f.now, from: known(f.now.from), to: known(f.now.to) } }
   if (f.kind === 'txn') return { ...f, now: { ...f.now, parts: f.now.parts.map((p) => ({ ...p, choice: known(p.choice) })) } }
   return f
@@ -86,7 +95,7 @@ function withoutGone(f: PartFields, isThere: (choice: string) => boolean): PartF
 export function readFields(c: Change, typed: PartFields, l: Ledger, today: string, waiting: ReadonlyMap<string, string>): { change: Change } | { errors: PartErrors } {
   const start = fieldsFor(c, l, today)
   if (!start) return { errors: { gone: GONE } }
-  const f = withoutGone(typed, (id) => id === NO_JOB || waiting.has(id) || l.jobs.some((j) => j.id === id))
+  const f = withoutGone(typed, (id) => jobStillThere(l, id, waiting))
   // One that was only looked at stays exactly as it came.
   if (JSON.stringify(f) === JSON.stringify(start)) return { change: c }
   if (c.type === 'add_job' && f.kind === 'job') {
@@ -101,7 +110,7 @@ export function readFields(c: Change, typed: PartFields, l: Ledger, today: strin
   }
   if (c.type === 'add_transaction' && f.kind === 'txn') {
     const isIn = f.now.direction === 'in'
-    const read = readTxnFields(l, isIn ? { ...f.now, parts: [{ choice: NO_JOB, amount: '' }] } : f.now, today)
+    const read = readTxnFields(l, isIn ? { ...f.now, parts: [{ choice: NO_JOB, amount: '' }] } : f.now, today, undefined, waiting)
     if ('errors' in read) return read
     const { accountId, date, amount, description } = read.value
     const jobId = isIn || !placeOf(l, f.now).hasJobs ? null : jobIdOf(f.now.parts[0]!.choice)
@@ -110,7 +119,7 @@ export function readFields(c: Change, typed: PartFields, l: Ledger, today: strin
   }
   if (c.type === 'give_jobs' && f.kind === 'txn') {
     // Only the jobs are asked for here, so a purchase with no name must not stop it.
-    const read = readTxnFields(l, { ...f.now, name: f.now.name || '-' }, today, l.txns.find((t) => t.id === c.txnId)!)
+    const read = readTxnFields(l, { ...f.now, name: f.now.name || '-' }, today, l.txns.find((t) => t.id === c.txnId)!, waiting)
     return 'errors' in read ? read : { change: { ...c, splits: read.value.splits! } }
   }
   if (c.type === 'move' && f.kind === 'move') {

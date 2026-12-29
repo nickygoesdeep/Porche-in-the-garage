@@ -17,7 +17,7 @@ function whyNot({ outcome, reason, done, verb }: WhatWentWrong): string {
   const isDeclining = verb === 'declined'
   switch (outcome) {
     case 'changed': return 'Your figures have changed. Look again, then approve.'
-    case 'already': return isDeclining ? "That was already approved, so it couldn't be declined." : 'That was already approved, so nothing was saved just now.'
+    case 'already': return isDeclining ? "That was already approved, so it couldn't be declined." : 'That was already approved.'
     case 'decided': return 'That was already decided, here or on another device.'
     case 'unknown': return `We couldn't check whether that was ${verb}. Load again to see.`
     case 'failed':

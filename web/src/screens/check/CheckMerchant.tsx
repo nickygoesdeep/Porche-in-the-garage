@@ -9,7 +9,7 @@ import { giveJobs } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import type { CheckGroup } from '../../lib/checkGroups.js'
 import { confirmJobs, giveJob, inSteps, withJobs } from '../../lib/giveJob.js'
-import { CHOOSE_JOB } from '../../lib/txnFields.js'
+import { CHOOSE_JOB, jobStillThere } from '../../lib/txnFields.js'
 import { count, signed } from '../../lib/signed.js'
 import { nameOf } from '../../lib/txnWords.js'
 import { useSave } from '../../lib/useSave.js'
@@ -42,7 +42,7 @@ export function CheckMerchant({ group, onDone }: Props) {
   const oldRule = bankName ? ruleFor(rules, bankName) : undefined
   // Rules are for purchases. Money in may be a refund, so the rule's job is offered first and nothing is filled in.
   const offered = isOut || group.jobId !== null ? undefined : ledger.jobs.find((j) => j.id === oldRule?.jobId && !j.archived)
-  const choice = typed ?? (group.jobId === undefined || offered ? '' : (group.jobId ?? NO_JOB))
+  const choice = jobStillThere(ledger, typed ?? (group.jobId === undefined || offered ? '' : (group.jobId ?? NO_JOB)))
   const asItIs = isSplit ? confirmJobs(ledger, rows) : null
   const isOutdated = asItIs !== null && asItIs.toOpen.length > 0
   const isUnfinished = isOutdated || (isSplit && needsJob(ledger, newest))

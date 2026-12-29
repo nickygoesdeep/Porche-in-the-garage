@@ -4,6 +4,7 @@ import { JOB_GROUPS, jobsInOrder } from '../../../core/src/listOrder.js'
 import { formatCents } from '../../../core/src/money.js'
 import type { Job } from '../../../core/src/types.js'
 import { useApp } from '../lib/app.js'
+import { jobStillThere } from '../lib/txnFields.js'
 import { SelectField } from './fields.js'
 
 interface Props {
@@ -24,8 +25,7 @@ interface Props {
 export function JobSelect({ label, value: chosen, onChange, error, mustChoose, first, waiting }: Props) {
   const { ledger } = useApp().data
   const jobs = jobsInOrder(ledger.jobs).filter((j) => !j.archived)
-  // One that has been deleted can't be kept, so there is nothing chosen.
-  const value = chosen === NO_JOB || waiting?.has(chosen) || ledger.jobs.some((j) => j.id === chosen) ? chosen : ''
+  const value = jobStillThere(ledger, chosen, waiting)
   const archived = ledger.jobs.find((j) => j.id === value && j.archived)
   return (
     <SelectField label={label} value={value} onChange={onChange} error={error}>

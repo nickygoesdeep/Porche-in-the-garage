@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Change } from '../../core/src/aiSuggestions.js'
-import { fieldsFor, readFields, type PartFields } from '../../web/src/lib/suggestionFields.js'
+import { fieldsFor, ledgerFor, readFields, type PartFields } from '../../web/src/lib/suggestionFields.js'
+import { moneyText } from '../../web/src/lib/typedMoney.js'
 import { account, job, jobTxn, ledger, usd } from '../core/build.js'
 
 const TODAY = '2026-03-10'
@@ -72,6 +73,20 @@ describe('changing a part of a suggestion', () => {
   it('says so when what it is about went while it was typed in', () => {
     const without = { ...l, jobs: l.jobs.filter((j) => j.id !== 'Rent'), txns: [] }
     for (const change of [rent, give]) expect(readFields(change, fieldsFor(change, l, TODAY)!, without, TODAY, new Map())).toHaveProperty('errors.gone')
+  })
+
+  it('goes by what the changes before it leave, so a second one can change the job back', () => {
+    const [first, second]: Change[] = [{ ...rent, patch: { name: 'Home', target: 1 } }, { ...rent, patch: { target: usd(9000) } }] as Change[]
+    const so = ledgerFor(second!, [first!, second!], l, { today: TODAY, suggestionId: 's', hasOpenPromise: false, waitingJobs: new Map() })
+    const start = fieldsFor(second!, so, TODAY) as Extract<PartFields, { kind: 'job' }>
+    expect(start.now).toMatchObject({ name: 'Home', amount: moneyText(usd(9000)) })
+    const read = (over: object) => readFields(second!, { ...start, now: { ...start.now, ...over } }, so, TODAY, new Map())
+    expect(read({ amount: '1000' })).toEqual({ change: { ...second, patch: { target: usd(1000) } } })
+    expect(read({ name: 'Rent' })).toEqual({ change: { ...second, patch: { name: 'Rent', target: usd(9000) } } })
+    // One it adds itself is there to change too, wherever it is in the list.
+    const its: Change = { ...rent, jobId: 's', patch: { target: usd(700) } } as Change
+    const own = ledgerFor(its, [its, tires], l, { today: TODAY, suggestionId: 's', hasOpenPromise: false, waitingJobs: new Map() })
+    expect(fieldsFor(its, own, TODAY)).toMatchObject({ now: { name: 'Tires', amount: '700' } })
   })
 
   it('has nothing to fill in for something that is gone', () => {
