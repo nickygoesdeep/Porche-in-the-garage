@@ -13,6 +13,7 @@ import { loadLedger } from '../../data/loadLedger.js'
 import { loadConflicts, undoCall, type Choice, type Conflict } from '../../data/undo.js'
 import { addTxns, assignMoney, deleteTxn, saveSplits, saveTransfer, updateJob, updateTxn, WriteError, type WriteErrorCode } from '../../data/writes.js'
 import { addJob, addTxn, aiKey, assign, DAY, daysAgo, insert, oldChange, refused, seed, START, TODAY, type World } from './fixtures.js'
+import { askedWords, choiceWords } from '../../web/src/lib/undoWords.js'
 import { createDb, type Caller, type Row, type TestDb } from './harness.js'
 
 let db: TestDb
@@ -487,6 +488,73 @@ describe('undoing what the person has changed since', () => {
       if (keepsOne) expect(await txns()).toEqual([expect.objectContaining({ id: back, transferId: null, splits: [{ jobId: null, amount: 500 }] })])
       else expect(await rows()).toEqual(start)
     }
+  })
+})
+
+describe('what the screen says of half of a transfer', () => {
+  type Half = Awaited<ReturnType<typeof txn>>
+  /** In the screen's words, but worked out from what the database held before and after. */
+  function lost(was: Half, is: Half): string {
+    const hasJob = (t: Half) => t.splits.some((p) => p.jobId !== null)
+    const all = [
+      ...(was.transferId !== null && is.transferId === null ? ['will no longer be linked'] : []),
+      ...(hasJob(was) && !hasJob(is) ? ['has no job'] : []),
+      ...(was.debtPortion !== 0 && is.debtPortion === 0 ? [was.debtPortion > 0 ? 'no longer comes off the old balance' : 'no longer adds to the old balance'] : []),
+      ...(was.confirmed && !is.confirmed ? ['needs checking again'] : []),
+    ]
+    return new Intl.ListFormat('en-US').format(all)
+  }
+  const own = async (account: string, amount: number) => (await db.as(w.me, (sql) => addTxn(sql, account, amount))).id as string
+  const CARD = ['will no longer be linked, no longer comes off the old balance, and needs checking again', 'will no longer be linked, has no job, and needs checking again'] as const
+
+  for (const goes of ['out', 'in'] as const)
+    for (const whose of ['also added', "the person's own"] as const)
+      it(`is what happens when the ${goes} half goes and the other is ${whose}`, async () => {
+        const isOwn = whose !== 'also added'
+        const halves = { out: purchase(), in: purchase({ accountId: w.visa, amount: 500 }) }
+        const id = await approve(...(isOwn ? [halves[goes]] : [halves.out, halves.in]))
+        const mine = isOwn ? await own(goes === 'out' ? w.visa : w.checking, goes === 'out' ? 500 : -500) : null
+        const ids = [...(await added(id)), ...(mine ? [mine] : [])]
+        const amounts = new Map((await loadLedger(me)).txns.map((t) => [t.id, t.amount]))
+        const out = ids.find((i) => amounts.get(i)! < 0)!
+        const back = ids.find((i) => amounts.get(i)! > 0)!
+        await saveTransfer(me, { outTxnId: out, inTxnId: back, inDebtPortion: 500, splits: [{ jobId: w.visaDebt, amount: -500 }] })
+        const [gone, kept] = goes === 'out' ? [out, back] : [back, out]
+        const was = await txn(kept)
+
+        const conflicts = await loadConflicts(me, id)
+        expect(conflicts).toHaveLength(isOwn ? 1 : 2)
+        const [log, l] = [(await loadAgentCall(me, id))!, await loadLedger(me)]
+        const wordsFor = (all: Conflict[], which: string, ...putBack: string[]) =>
+          choiceWords(askedWords(all, log, l, TODAY, true).find((a) => a.conflict.id === which)!, new Set(putBack))
+        const beside = { old: wordsFor(conflicts, gone, gone).old!.join(' '), mine: isOwn ? null : wordsFor(conflicts, kept, gone).mine }
+        // With nothing chosen yet, it says what is so now.
+        if (!isOwn) expect(wordsFor(conflicts, kept).mine).toContain('Part of a transfer: Yes')
+
+        await undoCall(me, id, conflicts.map(({ table, id, now }) => ({ table, id, now, keep: id !== gone })))
+        const is = await txn(kept)
+        const words = lost(was, is)
+        expect(words).toBe(CARD[goes === 'out' ? 0 : 1])
+        expect(beside.old).toContain(`stays. It ${words}.`)
+        if (beside.mine) {
+          expect(beside.mine.at(-1)).toBe(`The other half of its transfer goes, so it ${words}.`)
+          // Every fact beside it is still one afterwards.
+          const after = conflicts.map((c) => (c.id !== kept ? c : {
+            ...c, now: { ...c.now, confirmed: is.confirmed, debt_portion: is.debtPortion, transfer_id: is.transferId, splits: splitRows(is.splits) },
+          }))
+          for (const fact of beside.mine.slice(0, -1)) expect(wordsFor(after, kept).mine).toContain(fact)
+        }
+      })
+
+  it('says nothing is lost that it never had', async () => {
+    const id = await approve(purchase(), purchase({ accountId: w.savings, amount: 500 }))
+    const [out, back] = (await added(id)) as [string, string]
+    await saveTransfer(me, { outTxnId: out, inTxnId: back })
+    await updateTxn(me, out, { confirmed: false })
+    const conflicts = await loadConflicts(me, id)
+    const asked = askedWords(conflicts, (await loadAgentCall(me, id))!, await loadLedger(me), TODAY, true)
+    const { mine } = choiceWords(asked.find((a) => a.conflict.id === out)!, new Set([back]))
+    expect(mine).toEqual(['The other half of its transfer goes, so it will no longer be linked.'])
   })
 })
 

@@ -4,14 +4,15 @@ import type { AgentCall, AgentChange } from '../../data/agentLog.js'
 import type { Row } from '../../data/loadLedger.js'
 import type { Conflict } from '../../data/undo.js'
 import { toBlocks } from '../../web/src/lib/logBlocks.js'
-import { askedWords, linkWords } from '../../web/src/lib/undoWords.js'
+import { askedWords, choiceWords, type Asked } from '../../web/src/lib/undoWords.js'
 import { account, job, jobTxn, ledger, usd } from '../core/build.js'
 
 const TODAY = '2026-12-29'
 const l = ledger({ accounts: [account('Everyday', 'checking', usd(1000))], jobs: [job('Rent'), job('Dining')] })
 const call = (...changes: AgentChange[]): AgentCall => ({ id: 'c', agent: 'Helper', at: '2026-12-29T12:00:00Z', undoneAt: null, group: null, changes })
 const ask = (table: Conflict['table'], leftAs: Row, now: Row, canPutBack: boolean, log: AgentCall, on: Ledger = l, isFresh = true) =>
-  askedWords([{ table, id: now.id, leftAs, now, canPutBack }], log, on, TODAY, isFresh)[0]!
+  plain(askedWords([{ table, id: now.id, leftAs, now, canPutBack }], log, on, TODAY, isFresh)[0]!)
+const plain = (a: Asked) => ({ ...a, now: a.now.map((said) => said.text) })
 
 const JOB = { id: 'Rent', name: 'Rent', kind: 'bill', target: 140_000, due_date: '2026-06-01', repeat: 'monthly', account_id: null, archived: false, paid_through: null, payments_after: null }
 const part = (id: string, job_id: string | null, amount: number) => ({ id, transaction_id: 't', job_id, amount })
@@ -32,16 +33,16 @@ describe('what is asked before undoing', () => {
     const left = { ...JOB, name: 'Rent and water', due_date: '2027-03-01' }
     const log = call({ table: 'jobs', before: JOB, after: left })
     expect(ask('jobs', left, { ...left, name: 'Ho\u202Eme\n', due_date: '2027-06-01' }, true, log)).toMatchObject({
-      title: 'The job "Ho me"', now: 'Name: Ho me · Due: Jun 1, 2027', back: 'Name: Rent · Due: Jun 1, 2026', whyNot: null,
+      title: 'The job "Ho me"', now: ['Name: Ho me', 'Due: Jun 1, 2027'], back: ['Name: Rent', 'Due: Jun 1, 2026'], whyNot: null,
     })
     // They have put it back by hand already.
-    expect(ask('jobs', left, JOB, true, log)).toMatchObject({ now: '', back: "It's the same either way." })
+    expect(ask('jobs', left, JOB, true, log)).toMatchObject({ now: [], back: ["It's the same either way."] })
   })
 
   it("says a purchase's job by name, now and before", () => {
     const [left, now] = [{ ...checked, splits: dining }, { ...checked, splits: [{ job_id: 'Rent', amount: -300 }, { job_id: null, amount: -200 }] }]
     expect(ask('transactions', left, now, true, given)).toMatchObject({
-      title: 'Cafe, -$5', now: 'Job: No job yet -$2, Rent -$3 · Checked: Yes', back: 'Job: No job yet · Checked: No', isNew: false,
+      title: 'Cafe, -$5', now: ['Job: No job yet -$2, Rent -$3', 'Checked: Yes'], back: ['Job: No job yet', 'Checked: No'], isNew: false,
     })
   })
 
@@ -49,14 +50,33 @@ describe('what is asked before undoing', () => {
     const others = { job_id: 'Dining', amount: -200 }
     const log = call({ table: 'transaction_splits', before: part('a', null, -300), after: null }, { table: 'transaction_splits', before: null, after: part('b', 'Rent', -300) })
     const left = { ...checked, splits: [{ job_id: 'Rent', amount: -300 }, others] }
-    expect(ask('transactions', left, { ...left, splits: rent }, true, log).back).toBe('Job: Dining -$2, No job yet -$3')
+    expect(ask('transactions', left, { ...left, splits: rent }, true, log).back).toEqual(['Job: Dining -$2, No job yet -$3'])
   })
 
   it('says of something added what they changed, and that it would go', () => {
     const now = { ...TXN, merchant: 'Bakery', splits: dining }
     expect(ask('transactions', { ...TXN, splits: dining }, now, true, added)).toMatchObject({
-      title: 'Bakery, -$5', now: 'Shop or person: Bakery', back: "It's taken out again, as if it had never been added.", isNew: true,
+      title: 'Bakery, -$5', now: ['Shop or person: Bakery'], back: ["It's taken out again, as if it had never been added."], isNew: true,
     })
+  })
+})
+
+describe('one old row that this version cannot read', () => {
+  const CANNOT = "This version of the app can't show what this was."
+  it('takes no words from the others, and can still be decided', () => {
+    const left = { ...JOB, name: 'Rent and water' }
+    const now = { ...left, name: 'Home' }
+    const other = { ...left, id: 'Dining', name: 'Food' }
+    const log = call(
+      { table: 'jobs', before: { ...JOB, due_date: '2026-99-99' }, after: left },
+      { table: 'jobs', before: { ...JOB, id: 'Dining', name: 'Dining' }, after: { ...left, id: 'Dining' } },
+    )
+    const conflicts = (canPutBack: boolean): Conflict[] => [{ table: 'jobs', id: 'Rent', leftAs: left, now, canPutBack }, { table: 'jobs', id: 'Dining', leftAs: { ...left, id: 'Dining' }, now: other, canPutBack: true }]
+    const [odd, fine] = askedWords(conflicts(true), log, l, TODAY, true)
+    expect(odd!.title).toBe('The job "Home"')
+    expect(choiceWords(odd!, new Set())).toEqual({ mine: ['As it is now.'], old: [CANNOT] })
+    expect(choiceWords(fine!, new Set())).toEqual({ mine: ['Name: Food'], old: ['Name: Dining'] })
+    expect(choiceWords(askedWords(conflicts(false), log, l, TODAY, true)[0]!, new Set())).toEqual({ mine: [CANNOT, 'This job is in use, so it has to stay.'], old: null })
   })
 })
 
@@ -70,11 +90,11 @@ describe("why something can't be put back", () => {
   const closed = { ...l, accounts: l.accounts.map((a) => ({ ...a, archived: true })) }
 
   it('is said of a job in use and a promise with its result', () => {
-    expect(ask('jobs', JOB, JOB, false, call({ table: 'jobs', before: null, after: JOB }))).toMatchObject({ now: '', whyNot: 'This job is in use, so it has to stay.' })
+    expect(ask('jobs', JOB, JOB, false, call({ table: 'jobs', before: null, after: JOB }))).toMatchObject({ now: [], whyNot: 'This job is in use, so it has to stay.' })
     const promise = { id: 'p', text: 'Cook at home', amount: null, result: 'open' }
     const log = call({ table: 'promises', before: null, after: promise })
     expect(ask('promises', promise, { ...promise, result: 'kept' }, false, log)).toMatchObject({
-      title: 'The promise "Cook at home"', now: 'Result: Kept', whyNot: 'This promise already has its result.',
+      title: 'The promise "Cook at home"', now: ['Result: Kept'], whyNot: 'This promise already has its result.',
     })
     expect(ask('promises', promise, promise, false, log).whyNot).toBe(UNKNOWN)
   })
@@ -106,22 +126,32 @@ describe('the other half of a transfer', () => {
   const linked = ledger({ ...l, txns: [jobTxn('Everyday', null, -500, { id: 't', transferId: 'x' }), jobTxn('Everyday', null, 500, { id: 'o', merchant: 'Savings', transferId: 'x', splits: [] })] as Txn[] })
   const conflict = (row: Row, canPutBack = true): Conflict => ({ table: 'transactions', id: row.id, leftAs: { ...row, splits: [] }, now: { ...row, transfer_id: 'x', splits: [] }, canPutBack })
   const both = call({ table: 'transactions', before: null, after: TXN }, { table: 'transactions', before: null, after: OTHER })
-  const say = (conflicts: Conflict[], log: AgentCall, ...putBack: string[]) => linkWords(askedWords(conflicts, log, linked, TODAY, true)[0]!, new Set(putBack))
+  const say = (conflicts: Conflict[], log: AgentCall, ...putBack: string[]) => choiceWords(askedWords(conflicts, log, linked, TODAY, true)[0]!, new Set(putBack))
   const GOES = 'The other half of its transfer goes, so it will no longer be linked.'
-  const STAYS = 'The other half of its transfer, Savings, $5, stays and will no longer be linked.'
+  const TAKEN = "It's taken out again, as if it had never been added."
+  const STAYS = 'The other half of its transfer, Savings, $5, stays. It will no longer be linked.'
+  const LINKED = 'Part of a transfer: Yes'
 
+  // What the database makes of each is compared with these words in tests/db/undo.test.ts.
   it('is said beside "Keep mine" only while it goes', () => {
     const conflicts = [conflict(TXN), conflict(OTHER)]
-    expect(say(conflicts, both)).toEqual({ mine: null, old: STAYS })
-    expect(say(conflicts, both, 'o')).toEqual({ mine: GOES, old: null })
+    expect(say(conflicts, both)).toEqual({ mine: [LINKED], old: [TAKEN, STAYS] })
+    expect(say(conflicts, both, 'o')).toEqual({ mine: [GOES], old: [TAKEN] })
     // Nobody changed the other one, so it goes without a question.
-    expect(say([conflict(TXN)], both)).toEqual({ mine: GOES, old: null })
-    expect(say([conflict(TXN), conflict(OTHER, false)], both, 'o')).toEqual({ mine: null, old: STAYS })
+    expect(say([conflict(TXN)], both)).toEqual({ mine: [GOES], old: [TAKEN] })
+    expect(say([conflict(TXN), conflict(OTHER, false)], both, 'o')).toEqual({ mine: [LINKED], old: [TAKEN, STAYS] })
   })
 
-  it("is said to stay when it is the person's own", () => {
-    expect(say([conflict(TXN)], call(both.changes[0]!))).toEqual({ mine: null, old: STAYS })
-    expect(say([conflict(TXN)], call({ table: 'transactions', before: TXN, after: checked }))).toEqual({ mine: null, old: null })
+  it('is said to stop adding to an old balance, which a move from one card to another did', () => {
+    const [first, ...rest] = [conflict({ ...TXN, confirmed: true, debt_portion: -500 }), conflict(OTHER)]
+    expect(say([first!, ...rest], both, 'o').mine).toEqual([
+      'The other half of its transfer goes, so it will no longer be linked, no longer adds to the old balance, and needs checking again.',
+    ])
+  })
+
+  it("is said to stay when it is the person's own, with what the ledger says it loses", () => {
+    expect(say([conflict(TXN)], call(both.changes[0]!)).old).toEqual([TAKEN, STAYS.replace('linked.', 'linked and needs checking again.')])
+    expect(say([conflict(TXN)], call({ table: 'transactions', before: TXN, after: checked }))).toMatchObject({ mine: ['As it is now.'] })
   })
 })
 

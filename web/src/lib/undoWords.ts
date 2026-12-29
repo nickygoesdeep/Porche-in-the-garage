@@ -10,9 +10,9 @@ export interface Asked {
   conflict: Conflict
   title: string
   /** What it is now, where that differs from what it would go back to. For something added, from how it was added. */
-  now: string
+  now: Said[]
   /** What it would go back to. Null when it can't. */
-  back: string | null
+  back: string[] | null
   whyNot: string | null
   /** The call added it, so that putting the old one back takes it away. */
   isNew: boolean
@@ -20,9 +20,18 @@ export interface Asked {
   half: Half | null
 }
 
+/** One fact, on its own line: a name can hold anything, even what looks like another fact. */
+interface Said {
+  text: string
+  /** Not so any more once the other half of its transfer goes. */
+  ends: boolean
+}
+
 interface Half {
   id: string
   name: string
+  /** What the other half would lose by staying alone. Null when undoing puts that back too. */
+  loses: string[] | null
   /** Whether undoing would take it away: never, whatever they say, or unless they keep it. */
   goes: 'never' | 'always' | 'unless_kept'
 }
@@ -31,6 +40,20 @@ const UNKNOWN = "This can't be put back now."
 const RESULTS: Record<string, string> = { open: 'None yet', kept: 'Kept', missed: 'Not this time' }
 /** Those that undoing puts back. */
 const PUT_BACK = ['date', 'description', 'merchant', 'confirmed', 'counted', 'debt_portion']
+
+const UNREADABLE = "This version of the app can't show what this was."
+
+/** What the database makes of half of a transfer when the other half goes (`private.unlink` in 0003). */
+const unlinked = (row: Row): Row => ({ ...row, transfer_id: null, confirmed: false, debt_portion: 0, splits: [{ job_id: null, amount: row.amount }] })
+
+/** The same in words, but only what isn't so already. */
+const lostAlone = (row: Row): string[] => [
+  'will no longer be linked',
+  ...(plainParts(row.splits).some((p) => p.job_id !== null) ? ['has no job'] : []),
+  ...(row.debt_portion > 0 ? ['no longer comes off the old balance'] : row.debt_portion < 0 ? ['no longer adds to the old balance'] : []),
+  ...(row.confirmed ? ['needs checking again'] : []),
+]
+const list = new Intl.ListFormat('en-US')
 
 /** However the money with no job is split up, it is one sum, and a part of nothing is none. */
 function plainParts(parts: Row[]): Row[] {
@@ -111,37 +134,61 @@ export function askedWords(conflicts: Conflict[], call: AgentCall, l: Ledger, to
     const isAdded = logged.get(`transactions ${other.id}`)?.before === null
     const asked = byId.get(other.id)
     const goes = !isAdded || asked?.canPutBack === false ? 'never' : asked ? 'unless_kept' : 'always'
-    return { id: other.id, name: `${payee(other)}, ${money(other.amount)}`, goes }
+    // The conflict has the row as it was asked about. The ledger has one that nobody asked about.
+    const row = asked?.now ?? { amount: other.amount, confirmed: other.confirmed, debt_portion: other.debtPortion, splits: other.splits.map((s) => ({ job_id: s.jobId, amount: s.amount })) }
+    const isPutBack = !asked && (logged.has(`transactions ${other.id}`) || splits.has(other.id))
+    return { id: other.id, name: `${payee(other)}, ${money(other.amount)}`, goes, loses: isPutBack ? null : lostAlone(row) }
+  }
+
+  function titleOf({ table, now }: Conflict): string {
+    if (table === 'transactions') return `${payee(now)}, ${money(now.amount)}`
+    return table === 'jobs' ? `The job "${plainText(now.name, 100)}"` : `The promise "${plainText(now.text, 500)}"`
+  }
+
+  /** What it is and what it was, where they differ. */
+  function facts({ table, now, leftAs }: Conflict, back: Row | null): Pick<Asked, 'now'> & { back: string[] } {
+    const other = back ?? leftAs
+    const alone = table === 'transactions' ? unlinked(now) : now
+    const lines = columnsOf[table].flatMap(([column, label, say]) => {
+      const [is, was] = [say(now[column]), say(other[column])]
+      return is === was ? [] : [{ now: { text: `${label}: ${is}`, ends: say(alone[column]) !== is }, back: `${label}: ${was}` }]
+    })
+    return { now: lines.map((x) => x.now), back: lines.map((x) => x.back) }
   }
 
   return conflicts.map((conflict): Asked => {
-    const { table, now, leftAs, canPutBack } = conflict
-    const back = backTo(conflict)
-    const columns = columnsOf[table]
-    const differs = ([column, , say]: Column) => say(now[column]) !== say((back ?? leftAs)[column])
-    const inLine = (row: Row) => columns.filter(differs).map(([column, label, say]) => `${label}: ${say(row[column])}`).join(' · ')
-    const title =
-      table === 'transactions' ? `${payee(now)}, ${money(now.amount)}`
-      : table === 'jobs' ? `The job "${plainText(now.name, 100)}"`
-      : `The promise "${plainText(now.text, 500)}"`
-    return {
-      conflict,
-      title,
-      now: inLine(now),
-      back: !canPutBack ? null : back === null ? "It's taken out again, as if it had never been added." : inLine(back) || "It's the same either way.",
-      whyNot: canPutBack ? null : whyNot(conflict),
-      isNew: back === null,
-      half: halfOf(conflict),
+    const { table, id, canPutBack } = conflict
+    const isNew = logged.get(`${table} ${id}`)?.before === null
+    const same = { conflict, title: titleOf(conflict), whyNot: canPutBack ? null : whyNot(conflict), isNew, half: halfOf(conflict) }
+    const taken = ["It's taken out again, as if it had never been added."]
+    try {
+      const { now, back } = facts(conflict, backTo(conflict))
+      return { ...same, now, back: !canPutBack ? null : isNew ? taken : back.length > 0 ? back : ["It's the same either way."] }
+    } catch (error) {
+      // They can still choose. One old row must not take the page with it.
+      console.warn('no words for what is asked', error instanceof Error ? error.name : 'unknown')
+      const isInBack = canPutBack && !isNew
+      return { ...same, now: isInBack ? [] : [{ text: UNREADABLE, ends: false }], back: !canPutBack ? null : isNew ? taken : [UNREADABLE] }
     }
   })
 }
 
-/** What becomes of a transfer, given what they chose to put back: beside "Keep mine", and beside "Put the old one back". */
-export function linkWords({ half, isNew }: Asked, putBack: ReadonlySet<string>): { mine: string | null; old: string | null } {
-  if (!half) return { mine: null, old: null }
-  const isGoing = half.goes === 'always' || (half.goes === 'unless_kept' && putBack.has(half.id))
-  return {
-    mine: isGoing ? 'The other half of its transfer goes, so it will no longer be linked.' : null,
-    old: isNew && !isGoing ? `The other half of its transfer, ${half.name}, stays and will no longer be linked.` : null,
+/**
+ * What to say beside "Keep mine", and beside "Put the old one back" where that can be chosen, given what they chose to put
+ * back. Half of a transfer whose other half goes doesn't stay as it is, whoever's it was.
+ */
+export function choiceWords({ conflict, now, back, whyNot, half, isNew }: Asked, putBack: ReadonlySet<string>): { mine: string[]; old: string[] | null } {
+  const isGoing = half !== null && (half.goes === 'always' || (half.goes === 'unless_kept' && putBack.has(half.id)))
+  const mine = now.filter((said) => !(isGoing && said.ends)).map((said) => said.text)
+  if (whyNot) mine.push(whyNot)
+  if (isGoing) mine.push(`The other half of its transfer goes, so it ${list.format(lostAlone(conflict.now))}.`)
+  if (mine.length === 0) mine.push('As it is now.')
+  if (!back) return { mine, old: null }
+  const old = [...back]
+  if (isGoing && !isNew) old.push('The other half of its transfer goes, so it will no longer be linked.')
+  if (half && !isGoing && isNew) {
+    const loses = half.loses && !putBack.has(half.id) ? half.loses : ['will no longer be linked']
+    old.push(`The other half of its transfer, ${half.name}, stays. It ${list.format(loses)}.`)
   }
+  return { mine, old }
 }

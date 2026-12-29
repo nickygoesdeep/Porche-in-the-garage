@@ -24,6 +24,13 @@ export function AiLog() {
 
   const find = (what: string) => () => list.current?.querySelector<HTMLElement>(what)
 
+  /** The undo button that was pressed. With one of a group left there is none for all, so it is that one's, or the heading. */
+  const undoButton = (at: string) => () => {
+    const heading = find(`[data-call="${at}"]`)()
+    const own = `[data-undo="${at}"]:enabled`
+    return find(own)() ?? heading?.closest('li')?.querySelector<HTMLElement>('[data-undo]:enabled') ?? heading
+  }
+
   async function more() {
     // Focus goes to the first new one, since the button may be gone.
     const first = await showMore()
@@ -34,7 +41,7 @@ export function AiLog() {
   async function follow(running: Promise<Undoing | null>) {
     const ended = await running
     if (!ended || ended.asks) return
-    focusNext(find(ended.wrong ? `[data-undo="${ended.at}"]` : `[data-call="${ended.at}"]`))
+    focusNext(ended.wrong ? undoButton(ended.at) : find(`[data-call="${ended.at}"]`))
   }
 
   const pressing: Pressing = {
@@ -45,7 +52,7 @@ export function AiLog() {
     cancel: () => {
       const { at } = undo.now!
       undo.cancel()
-      focusNext(find(`[data-undo="${at}"]`))
+      focusNext(undoButton(at))
     },
   }
 

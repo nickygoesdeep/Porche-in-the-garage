@@ -165,3 +165,17 @@ export function changeWords(call: AgentCall, l: Ledger, today: string): ChangeWo
   }
   return words
 }
+
+/** The log is years of rows. One that can't be read must not take the others with it, and can still be undone. */
+export function wordsOrNone(call: AgentCall, l: Ledger, today: string): ChangeWords[] {
+  try {
+    return changeWords(call, l, today)
+  } catch (error) {
+    console.warn('no words for a logged change', error instanceof Error ? error.name : 'unknown')
+    return [{ title: "This version of the app can't show what this changed", facts: [] }]
+  }
+}
+
+/** All of a change in one line: the first thing it did, and how many more. */
+export const inShort = ([first, ...rest]: ChangeWords[]): string =>
+  !first ? 'nothing' : `${first.title}${rest.length > 0 ? `, and ${rest.length.toLocaleString('en-US')} more` : ''}`

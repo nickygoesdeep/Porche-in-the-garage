@@ -339,14 +339,16 @@ test.describe('undoing from the log', () => {
     await saveTransfer(w.db, { outTxnId: out!.id, inTxnId: back!.id })
     await open(page, LOG)
     await button(page, /^Undo/).click()
-    const words = 'The other half of its transfer goes, so it will no longer be linked.'
+    const words = 'The other half of its transfer goes, so it will no longer be linked and needs checking again.'
     const half = about(page, 'To Savings, -$12.50')
     await expect(half).not.toContainText(words)
     await about(page, 'From Checking, $12.50').getByRole('radio', { name: 'Put the old one back' }).check()
     await expect(half).toContainText(words)
+    await expect(half).not.toContainText('Part of a transfer: Yes')
+    await expect(half).not.toContainText('Checked: Yes')
     await button(page, 'Undo').click()
     await expect(page.getByText(/^Undone /)).toBeVisible()
-    expect((await w.load()).txns).toMatchObject([{ id: out!.id, transferId: null }])
+    expect((await w.load()).txns).toMatchObject([{ id: out!.id, transferId: null, confirmed: false }])
   })
 
   test('one button undoes a whole group, last approved first', async ({ page, backend, person }) => {
@@ -383,6 +385,8 @@ test.describe('undoing from the log', () => {
     await expect(said(page, '2 of 5 undone.')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'You have changed these since' })).toBeFocused()
     await expect(question(page)).toContainText('Then the other 2 are undone too.')
+    await expect(question(page).getByText('Changed the job "Dining"', { exact: true })).toBeVisible()
+    await expect(question(page).getByText(/^Approved [A-Z][a-z]{2} \d/)).toBeVisible()
     expect((await undone(where)).toSorted()).toEqual([ids[3], ids[4]].toSorted())
     await expect(page.getByText(/^Undone /)).toHaveCount(1)
 
@@ -405,9 +409,83 @@ test.describe('undoing from the log', () => {
     await button(page, 'Undo all 3').click()
     await expect(said(page, '1 of 3 undone.')).toBeVisible()
     await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
-    await expect(said(page, 'All 3 undone.')).toBeVisible()
+    await expect(said(page, 'All 3 undone, except what you kept.')).toBeVisible()
     expect([(await w.find('Dining')).name, await w.holds('Dining')]).toEqual(['Food', usd(200)])
   })
+
+  test('never counts past the last one while it loads again', async ({ page, backend, person, network }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    await plan(where, w, [move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7)])
+    await open(page, LOG)
+    await button(page, 'Undo all 2').waitFor()
+    const release = network.hold('/jobs', 'GET')
+    await button(page, 'Undo all 2').click()
+    await expect.poll(() => undone(where)).toHaveLength(2)
+    await expect(button(page, 'Undoing 2 of 2...')).toBeDisabled()
+    await page.waitForTimeout(300)
+    await expect(button(page, 'Undoing 2 of 2...')).toBeDisabled()
+    release('sent')
+    await expect(said(page, 'All 2 undone.')).toBeVisible()
+  })
+
+  for (const [how, path, words] of [
+    ['could not be looked at', '/undo_conflicts', "The next one didn't go through. Try again."],
+    ['got no answer', '/undo_agent_action', "We got no answer about the next one, and it isn't undone so far. Look again before trying again."],
+  ] as const) {
+    test(`says how far it got when the next one ${how}`, async ({ page, backend, person, network }) => {
+      const where = { backend, person }
+      const w = await world(where)
+      const ids = await plan(where, w, [move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7), move(w.jobs.Dining!, 11)])
+      await open(page, LOG)
+      await button(page, 'Undo all 3').waitFor()
+      const release = network.hold('/undo_agent_action')
+      await button(page, 'Undo all 3').click()
+      await expect(button(page, 'Undoing 1 of 3...')).toBeDisabled()
+      // The first is on its way already, so this is about the second.
+      network.fail('POST', path, 'refused')
+      release('sent')
+      await expect(said(page, '1 of 3 undone.')).toBeVisible()
+      await expect(page.getByRole('alert')).toContainText(words)
+      await expect(button(page, 'Undo all 2')).toBeFocused()
+      expect(await undone(where)).toEqual([ids[2]])
+    })
+  }
+
+  test('focus stays with the group when one of it is left', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    await plan(where, w, [change(w.jobs.Dining!, { name: 'Eating out' }), move(w.jobs.Dining!, 11)])
+    await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+    await open(page, LOG)
+    await button(page, 'Undo all 2').click()
+    await expect(said(page, '1 of 2 undone.')).toBeVisible()
+    await button(page, 'Cancel').click()
+    await expect(button(page, 'Undo: Changed the job "Dining"')).toBeFocused()
+  })
+
+  for (const isGrouped of [false, true]) {
+    test(`one that cannot be read can still be decided, ${isGrouped ? 'in a group' : 'alone'}`, async ({ page, backend, person }) => {
+      const where = { backend, person }
+      const w = await world(where)
+      const ids = await plan(where, w, [change(w.jobs.Rent!, { name: 'Rent and water' }), ...(isGrouped ? [move(w.jobs.Dining!, 5)] : [])])
+      // The database takes any change to the log for an undo, so the row is put in again.
+      await backend.db.owner(
+        `with old as (delete from agent_actions where call_id = $1 returning *)
+         insert into agent_actions (user_id, call_id, client_id, client_name, table_name, row_id, before, after)
+         select user_id, call_id, client_id, client_name, table_name, row_id, jsonb_set(before, '{due_date}', '"2026-99-99"'), after from old`, [ids[0]])
+      await updateJob(w.db, w.jobs.Rent!, { name: 'Home' }, { today: w.today })
+      await open(page, LOG)
+      await button(page, isGrouped ? 'Undo all 2' : /^Undo/).click()
+      const job = about(page, 'The job "Home"')
+      await expect(job).toContainText("This version of the app can't show what this was.")
+      await expect(job.getByRole('radio')).toHaveCount(2)
+      await expect(job.getByRole('radio', { name: 'Keep mine' })).toBeChecked()
+      await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
+      await expect(page.getByText(/^Undone /)).toHaveCount(ids.length)
+      expect([(await w.find('Rent')).name, (await undone(where)).length]).toEqual(['Home', ids.length])
+    })
+  }
 
   test('one undone on another device, or whose answer is lost, does not stop a group', async ({ page, backend, person, network }) => {
     const where = { backend, person }
@@ -433,7 +511,7 @@ test.describe('undoing from the log', () => {
     await expect(button(page, 'Undoing 1 of 3...')).toBeDisabled()
     await expect(page.locator('.decide button:enabled')).toHaveCount(0)
     release('dropped')
-    await expect(page.getByRole('alert')).toContainText("That didn't go through, so it isn't undone. Try again.")
+    await expect(page.getByRole('alert')).toContainText("We got no answer, and it isn't undone so far. Look again before trying again.")
     await expect(page.getByText(/^Undone |\d undone\./)).toHaveCount(0)
     await expect(button(page, 'Undo all 3')).toBeFocused()
     expect(await undone(where)).toEqual([])
@@ -442,6 +520,8 @@ test.describe('undoing from the log', () => {
   })
 
   test('starts afresh when what became of it cannot be read', async ({ page, backend, person, network }) => {
+    // Everything it reads is tried several times.
+    test.setTimeout(90_000)
     const where = { backend, person }
     const w = await world(where)
     const { who } = await connected(where, 'Helper')
@@ -511,15 +591,8 @@ test.describe('undoing from the log', () => {
     })
   }
 
-  test('one change of thousands of rows neither breaks nor freezes the page', async ({ page, backend, person }) => {
-    test.setTimeout(240_000)
-    const where = { backend, person }
-    const w = await world(where)
-    const { who } = await connected(where, 'Helper')
-    const N = 5_000
-    await approved(backend.db, { me: person }, [move(w.jobs.Dining!, 5)], who)
-    const call = randomUUID()
-    const keep = { me: person.sub, account: w.accounts.Everyday!, job: w.jobs.Dining! }
+  /** One older call that added this many purchases of a cent. */
+  async function addMany({ backend, person }: Where, w: World, who: Caller, N: number): Promise<void> {
     await backend.db.owner('alter table transactions disable trigger user')
     await backend.db.owner('alter table transaction_splits disable trigger user')
     try {
@@ -533,12 +606,40 @@ test.describe('undoing from the log', () => {
          insert into agent_actions (user_id, call_id, client_id, client_name, table_name, row_id, before, after)
          select $1::uuid, $5::uuid, $6::uuid, 'Helper', 'transactions', t.id, null::jsonb, to_jsonb(t) from t
          union all select $1::uuid, $5::uuid, $6::uuid, 'Helper', 'transaction_splits', s.id, null::jsonb, to_jsonb(s) from s`,
-        [keep.me, keep.account, w.today, keep.job, call, who.client_id],
+        [person.sub, w.accounts.Everyday!, w.today, w.jobs.Dining!, randomUUID(), who.client_id],
       )
     } finally {
       await backend.db.owner('alter table transactions enable trigger user')
       await backend.db.owner('alter table transaction_splits enable trigger user')
     }
+  }
+
+  test('showing more of a question keeps focus in it', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await addMany(where, w, who, 60)
+    await backend.db.owner("update transactions set merchant = 'By hand' where user_id = $1", [person.sub])
+    const putBack = setRowCap(1_000)
+    try {
+      await open(page, LOG)
+      await button(page, /^Undo/).click()
+      await question(page).getByRole('button', { name: 'Show 10 more' }).click()
+      await expect(question(page).getByRole('group')).toHaveCount(60)
+      await expect(question(page).getByRole('group').nth(50).getByRole('radio', { name: 'Keep mine' })).toBeFocused()
+    } finally {
+      putBack()
+    }
+  })
+
+  test('one change of thousands of rows neither breaks nor freezes the page', async ({ page, backend, person }) => {
+    test.setTimeout(240_000)
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    const N = 5_000
+    await approved(backend.db, { me: person }, [move(w.jobs.Dining!, 5)], who)
+    await addMany(where, w, who, N)
     // One with things in it that no version of this app writes.
     await backend.db.owner(
       `insert into agent_actions (user_id, call_id, client_id, client_name, table_name, row_id, before, after)

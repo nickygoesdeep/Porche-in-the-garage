@@ -29,9 +29,14 @@ export interface Undoing {
   asks: Question | null
   /** Why it stopped, when that isn't a question. */
   wrong: WriteError | null
+  /** No answer came about the one it stopped at, and the database says it isn't undone. It could still arrive. */
+  hasNoAnswer: boolean
+  /** They kept something of those undone. */
+  hasKept: boolean
 }
 
-type Ended = { asks: Question } | { wrong: WriteError } | null
+type Stopped = { asks: Question } | { wrong: WriteError; hasNoAnswer?: boolean }
+type Ended = Stopped | { hasKept: boolean }
 
 /** How often to look again when something changes in between, without having to ask. */
 const MOST_TRIES = 3
@@ -40,11 +45,12 @@ const record = (what: string, error: unknown) =>
   console.warn(what, error instanceof LoadError || error instanceof WriteError ? error.code : 'unexpected')
 
 /**
- * Undoes one call, or gives what the person has to decide first, or why it couldn't be done. Null once the database says
- * that it is undone, here or on another device. After a lost answer it is asked, and nothing is taken for granted.
+ * Undoes one call, or gives what the person has to decide first, or why it couldn't be done. `hasKept` comes only once
+ * the database says that it is undone, here or on another device. After a lost answer it is asked, and nothing is taken for granted.
  */
 async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null): Promise<Ended> {
   let choices = chosen
+  const undone = () => ({ hasKept: choices?.some((c) => c.keep) ?? false })
   for (let tries = 0; tries < MOST_TRIES; tries++) {
     if (!choices) {
       try {
@@ -61,7 +67,7 @@ async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null):
     }
     try {
       await undoCall(db, id, choices ?? [])
-      return null
+      return undone()
     } catch (error) {
       record('not undone', error)
       const reason = error instanceof WriteError ? error : new WriteError('failed')
@@ -71,7 +77,7 @@ async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null):
       }
       if (reason.code !== 'failed') return { wrong: reason }
       try {
-        return (await isUndone(db, id)) ? null : { wrong: new WriteError('cancelled', reason.dbCode) }
+        return (await isUndone(db, id)) ? undone() : { wrong: new WriteError('unconfirmed', reason.dbCode), hasNoAnswer: true }
       } catch (unread) {
         record('could not check whether that was undone', unread)
         return { wrong: new WriteError('unconfirmed', reason.dbCode) }
@@ -97,47 +103,56 @@ export function useUndo(recheck: (at: string) => Promise<void>): Undo {
   const [now, setNow] = useState<Undoing | null>(null)
 
   async function run(from: Undoing, choices: Choice[] | null): Promise<Undoing | null> {
-    let at: Undoing = { ...from, isRunning: true, asks: null, wrong: null }
-    let ended: Ended = null
+    let at: Undoing = { ...from, isRunning: true, asks: null, wrong: null, hasNoAnswer: false }
+    let stopped: Stopped | null = null
     let hasStarted = false
     const all = async () => {
       hasStarted = true
       setNow(at)
       for (const [i, id] of from.left.entries()) {
-        ended = await undoOne(db, id, i === 0 ? choices : null)
-        if (ended) {
+        const ended = await undoOne(db, id, i === 0 ? choices : null)
+        if (!('hasKept' in ended)) {
+          stopped = ended
           const reason = 'wrong' in ended ? ended.wrong : new WriteError('changed_since')
           // Said across the app if they have left the page by then.
           throw at.done > 0 ? reason.afterOthers() : reason
         }
-        at = { ...at, done: at.done + 1, left: from.left.slice(i + 1) }
+        at = { ...at, done: at.done + 1, left: from.left.slice(i + 1), hasKept: at.hasKept || ended.hasKept }
         setNow(at)
       }
     }
     await save.run({ set: all })
     if (!hasStarted) return null
     await recheck(from.at)
-    at = { ...at, isRunning: false, ...(ended as Ended) }
+    at = { ...at, isRunning: false, ...(stopped as Stopped | null) }
     setNow(at)
     return at
   }
 
   return {
     now,
-    start: (at, ids) => run({ at, of: ids.length, done: 0, left: ids, before: data.ledger, isRunning: true, asks: null, wrong: null }, null),
+    start: (at, ids) =>
+      run({ at, of: ids.length, done: 0, left: ids, before: data.ledger, isRunning: true, asks: null, wrong: null, hasNoAnswer: false, hasKept: false }, null),
     answer: async (choices) => (now?.asks ? run(now, choices) : null),
     cancel: () => setNow((was) => was && { ...was, asks: null }),
   }
 }
 
 /** Why it stopped. Once some of it is undone, the usual words would say that nothing was. */
-export function stopWords({ wrong, done }: Undoing): string | null {
+export function stopWords({ wrong, done, hasNoAnswer }: Undoing): string | null {
   if (!wrong) return null
   const isRest = done > 0
+  if (hasNoAnswer) return `We got no answer${isRest ? ' about the next one' : ''}, and it isn't undone so far. Look again before trying again.`
   switch (wrong.code) {
     case 'cancelled': return isRest ? "The next one didn't go through. Try again." : "That didn't go through, so it isn't undone. Try again."
     case 'unconfirmed': return `We couldn't confirm that ${isRest ? 'the next one' : 'it'} was undone. What you see now is up to date, so check it before trying again.`
     case 'cannot_undo': return isRest ? "The next one can't be undone automatically." : wrong.message
     default: return isRest ? "The next one couldn't be undone. Try again." : wrong.message
   }
+}
+
+/** How much of a group is undone. Null while it runs, and before any of it is. */
+export function farWords({ isRunning, done, of, hasKept }: Undoing): string | null {
+  if (isRunning || done === 0) return null
+  return `${done === of ? `All ${of}` : `${done} of ${of}`} undone${hasKept ? ', except what you kept' : ''}.`
 }

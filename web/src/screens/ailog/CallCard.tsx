@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
-import type { Ledger } from '../../../../core/src/types.js'
 import type { AgentCall } from '../../../../data/agentLog.js'
-import { changeWords, type ChangeWords } from '../../lib/agentWords.js'
+import { inShort, wordsOrNone } from '../../lib/agentWords.js'
 import { useApp } from '../../lib/app.js'
 import { useFocusNext } from '../../lib/focus.js'
 import { agentName, plainText } from '../../lib/plainText.js'
@@ -17,16 +16,6 @@ import { UndoChoices } from './UndoChoices.js'
 const FEW = 5
 /** One call can have written thousands of rows, and drawing them all at once would freeze the page. */
 const STEP = 100
-
-/** The log is years of rows. One that can't be read must not take the others with it, and can still be undone. */
-function wordsOrNone(call: AgentCall, l: Ledger, today: string): ChangeWords[] {
-  try {
-    return changeWords(call, l, today)
-  } catch (error) {
-    console.warn('no words for a logged change', error instanceof Error ? error.name : 'unknown')
-    return [{ title: "This version of the app can't show what this changed", facts: [] }]
-  }
-}
 
 /** What one approved suggestion changed, or one change that an AI made itself. In a group it has no name of its own. */
 export function CallCard({ call, inGroup, pressing }: { call: AgentCall; inGroup: boolean; pressing: Pressing }) {
@@ -46,7 +35,6 @@ export function CallCard({ call, inGroup, pressing }: { call: AgentCall; inGroup
   // Only the log says that it is undone, whatever came back.
   const done = at && !isRunning && undone ? { text: undone, before: at.before } : null
   const wrong = at && !undone && stopWords(at)
-  const title = all.length === 0 ? 'nothing' : `${all[0]!.title}${all.length > 1 ? `, and ${(all.length - 1).toLocaleString('en-US')} more` : ''}`
   const group = plainText(call.group?.title, 100)
 
   return (
@@ -80,14 +68,14 @@ export function CallCard({ call, inGroup, pressing }: { call: AgentCall; inGroup
       {undone && !done && <Words said={{ tone: 'good', text: undone }} />}
       {wrong && <Problem>{wrong}</Problem>}
       {at?.asks ? (
-        <UndoChoices question={at.asks} more={0} onAnswer={pressing.answer} onCancel={pressing.cancel} />
+        <UndoChoices question={at.asks} inGroup={false} more={0} onAnswer={pressing.answer} onCancel={pressing.cancel} />
       ) : (
         !undone && (
           <button
             className="button text start-line"
             data-undo={call.id}
             disabled={readOnly || pressing.isBusy}
-            aria-label={`Undo: ${title}`}
+            aria-label={`Undo: ${inShort(all)}`}
             onClick={() => pressing.press(call.id, [call.id])}
           >
             {isRunning ? 'Undoing...' : 'Undo'}

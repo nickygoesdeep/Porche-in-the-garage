@@ -1,7 +1,7 @@
 import { useApp } from '../../lib/app.js'
 import type { Block } from '../../lib/logBlocks.js'
 import { agentName, plainText } from '../../lib/plainText.js'
-import { stopWords } from '../../lib/useUndo.js'
+import { farWords, stopWords } from '../../lib/useUndo.js'
 import { DidDo } from '../../ui/EffectList.js'
 import { Problem } from '../../ui/Problem.js'
 import { CallCard } from './CallCard.js'
@@ -23,7 +23,7 @@ export function UndoGroup({ block: { id, group, calls }, hasMore, pressing }: Pr
   const n = approved.length
   const onPage = new Set(calls.map((c) => c.id))
   const absent = approved.filter((a) => !onPage.has(a)).length
-  const far = !at || at.isRunning || at.done === 0 ? null : at.done === at.of ? `All ${at.of} undone.` : `${at.done} of ${at.of} undone.`
+  const far = at && farWords(at)
   const wrong = at && stopWords(at)
   const heading = `log-${id}`
   const name = plainText(title, 100)
@@ -39,10 +39,11 @@ export function UndoGroup({ block: { id, group, calls }, hasMore, pressing }: Pr
         </div>
         <DidDo done={at && far ? { text: far, before: at.before } : null} />
         {wrong && <Problem>{wrong}</Problem>}
-        {at?.asks && <UndoChoices question={at.asks} more={at.left.length - 1} onAnswer={pressing.answer} onCancel={pressing.cancel} />}
+        {at?.asks && <UndoChoices question={at.asks} inGroup more={at.left.length - 1} onAnswer={pressing.answer} onCancel={pressing.cancel} />}
         {!at?.asks && (n > 1 || at?.isRunning) && (
           <button className="button outline" data-undo={id} aria-describedby={heading} disabled={readOnly || pressing.isBusy} onClick={() => pressing.press(id, approved)}>
-            {at?.isRunning ? `Undoing ${at.done + 1} of ${at.of}...` : `Undo all ${n}`}
+            {/* Once the last is done it is still loading. */}
+            {at?.isRunning ? `Undoing ${Math.min(at.done + 1, at.of)} of ${at.of}...` : `Undo all ${n}`}
           </button>
         )}
         {absent > 0 && !at?.isRunning && (
