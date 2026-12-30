@@ -77,15 +77,14 @@ legend {
   padding: 0;
   margin-bottom: 6px;
 }
-/* The outline is around the field and what stands beside it: a sign, an arrow or a button. */
+/* The outline is around the field and what stands beside it: a sign, an arrow or a button.
+   The space inside it belongs to the field, so that a press anywhere in it counts. */
 .box {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 6px;
   min-height: 46px;
-  padding: 0 12px;
   border: 1px solid var(--field);
   border-radius: 8px;
   background: var(--card);
@@ -93,9 +92,11 @@ legend {
 .box input,
 .box select {
   flex: 1 1 6rem;
+  align-self: stretch;
+  box-sizing: content-box;
   min-width: 0;
   min-height: 44px;
-  padding: 0;
+  padding: 0 12px;
   border: 0;
   outline: 0;
   appearance: none;
@@ -104,7 +105,7 @@ legend {
 }
 /* Room for the arrow, which grows with the text. */
 .box select {
-  padding-right: calc(1.25rem + 8px);
+  padding-right: calc(1.25rem + 20px);
 }
 .box select + .icon {
   position: absolute;
@@ -116,9 +117,12 @@ legend {
 .box optgroup {
   background: var(--card);
 }
+.box input:has(+ .button) {
+  padding-right: 6px;
+}
 /* At the right too when large text puts it on a line of its own. */
 .box .button.text {
-  margin: 0 -12px 0 auto;
+  margin-left: auto;
   white-space: nowrap;
 }
 .box:has(input:focus-visible, select:focus-visible) {
@@ -129,15 +133,33 @@ legend {
   border-color: var(--warning);
   box-shadow: 0 0 0 1px var(--warning);
 }
+/* A sign lies over the space kept for it in the field, and takes no room or presses of its own. */
+.money-input {
+  --sign: 0.56em;
+}
+.percent-input {
+  --sign: 0.747em;
+}
 .money-input::before,
 .percent-input::after {
+  z-index: 1;
+  width: var(--sign);
   color: var(--muted);
+  pointer-events: none;
 }
 .money-input::before {
   content: '$';
+  margin: 0 calc(-12px - var(--sign)) 0 12px;
 }
 .percent-input::after {
   content: '%';
+  margin: 0 12px 0 calc(-12px - var(--sign));
+}
+.money-input input {
+  padding-left: calc(18px + var(--sign));
+}
+.percent-input input {
+  padding-right: calc(18px + var(--sign));
 }
 .money-input input,
 .percent-input input {
@@ -214,9 +236,12 @@ legend {
   border-width: 0 2px 2px 0;
   transform: translateY(-1px) rotate(45deg);
 }
-/* These colours are taken away there, and the marks with them. */
+/* These colours are taken away there, so the browser draws its own marks instead of ours. */
 @media (forced-colors: active) {
   .choice input {
     appearance: auto;
+  }
+  .choice input[type]:checked::after {
+    content: none;
   }
 }

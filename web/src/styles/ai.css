@@ -27,10 +27,6 @@
 .log {
   gap: 16px;
 }
-/* What an undo did stands inside its card. */
-.card [role='status'] > .card {
-  padding: 0;
-}
 .choice .hint > span {
   display: block;
   overflow-wrap: anywhere;

@@ -30,6 +30,15 @@
   background: var(--progress);
   box-shadow: none;
 }
+/* Shadows and colours of our own are taken away there. */
+@media (forced-colors: active) {
+  .progress span {
+    border: 1px solid CanvasText;
+  }
+  .progress .done {
+    background: CanvasText;
+  }
+}
 .starters {
   margin-top: 4px;
 }

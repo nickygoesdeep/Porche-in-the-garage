@@ -194,6 +194,15 @@ a.button {
   background: var(--progress);
   box-shadow: none;
 }
+/* Shadows and colours of our own are taken away there. */
+@media (forced-colors: active) {
+  .parts span {
+    border: 1px solid CanvasText;
+  }
+  .parts .done {
+    background: CanvasText;
+  }
+}
 /* Three in a row, unless a long amount needs more room than that. */
 .bills {
   display: flex;

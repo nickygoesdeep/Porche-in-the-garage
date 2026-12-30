@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Icon } from './Icon.js'
 
 const Problem = ({ id, children }: { id: string; children: string | undefined }) =>
@@ -23,12 +23,20 @@ interface TextFieldProps {
 
 export function TextField({ label, value, onChange, hint, error, type = 'text', end }: TextFieldProps) {
   const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  // Large text puts the button on a line of its own, and what is beside it there belongs to the field too.
+  const press = (e: MouseEvent) => {
+    if (e.target !== e.currentTarget) return
+    e.preventDefault()
+    input.current!.focus()
+  }
   const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ')
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <div className={type === 'money' || type === 'percent' ? `box ${type}-input` : 'box'}>
+      <div className={type === 'money' || type === 'percent' ? `box ${type}-input` : 'box'} onMouseDown={press}>
         <input
+          ref={input}
           id={id}
           type={type === 'date' ? 'date' : 'text'}
           inputMode={type === 'money' || type === 'percent' ? 'decimal' : undefined}
@@ -54,10 +62,10 @@ export function TextField({ label, value, onChange, hint, error, type = 'text', 
 /** The chosen words when their box is too narrow for them, or ''. A select's own scrollWidth never tells. */
 function cutChoice(select: HTMLSelectElement): string {
   const words = select.selectedOptions[0]?.text ?? ''
-  const { fontWeight, fontSize, fontFamily, paddingRight } = getComputedStyle(select)
+  const { fontWeight, fontSize, fontFamily, paddingLeft, paddingRight } = getComputedStyle(select)
   const pen = document.createElement('canvas').getContext('2d')!
   pen.font = `${fontWeight} ${fontSize} ${fontFamily}`
-  return pen.measureText(words).width > select.clientWidth - parseFloat(paddingRight) ? words : ''
+  return pen.measureText(words).width > select.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) ? words : ''
 }
 
 interface SelectFieldProps {
@@ -77,7 +85,12 @@ export function SelectField({ label, value, onChange, error, children }: SelectF
     look()
     const watch = new ResizeObserver(look)
     watch.observe(select.current!)
-    return () => watch.disconnect()
+    // The font can come after the words are drawn, and it is not as wide as the one before it.
+    document.fonts.addEventListener('loadingdone', look)
+    return () => {
+      watch.disconnect()
+      document.fonts.removeEventListener('loadingdone', look)
+    }
   }, [value, children])
   return (
     <div className="field">

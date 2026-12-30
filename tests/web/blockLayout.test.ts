@@ -26,8 +26,9 @@ describe('layoutBlocks', () => {
     expect(undrawn).toEqual([])
   })
 
-  it('leaves enough room for the widest signs of the font', () => {
-    const [block] = layoutBlocks([item('#'.repeat(20), 100_000)], { width: 206, height: 200 }).blocks
+  // Each width is one where the words would seem to fit if the sign were counted like others of its sort.
+  it.each([['#', 206], ['Q', 228]])('leaves enough room for %s, a wide sign of the font', (sign, width) => {
+    const [block] = layoutBlocks([item(sign.repeat(20), 100_000)], { width, height: 200 }).blocks
     expect(block!.cut).toBe(true)
   })
 
