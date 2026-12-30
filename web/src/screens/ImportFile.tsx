@@ -7,6 +7,7 @@ import { useImportData } from '../lib/useImportData.js'
 import { BackLink } from '../ui/BackLink.js'
 import { SelectField } from '../ui/fields.js'
 import { Icon } from '../ui/Icon.js'
+import { Notices } from '../ui/Notices.js'
 import { Title } from '../ui/Title.js'
 import { Preview } from './import/Preview.js'
 
@@ -45,11 +46,7 @@ export function ImportFile() {
   }
 
   if (accounts.length === 0) {
-    return (
-      <Page>
-        <p className="lead">Add a checking, savings, cash or card account first. Bank files go into one of those.</p>
-      </Page>
-    )
+    return <Page lead="Add a checking, savings, cash or card account first. Bank files go into one of those." />
   }
   const read = file?.read
   // A preview starts only from what is there now. Once started it stays, whatever loads again behind it.
@@ -57,8 +54,7 @@ export function ImportFile() {
   if (wanted && isFresh && started !== wanted) setStarted(wanted)
   const isStarted = wanted !== null && started === wanted
   return (
-    <Page>
-      <p className="lead">Download a CSV file from your bank's site, then choose it here. It's read on this device, and you see everything before it's saved.</p>
+    <Page lead="Download a CSV file from your bank's site, then choose it here. It's read on this device, and you see everything before it's saved.">
       <section className="card" aria-label="What to import">
         <div className="field-row">
           <SelectField label="Which account is it from?" value={accountId} onChange={setAccount}>
@@ -109,10 +105,12 @@ export function ImportFile() {
   )
 }
 
-const Page = ({ children }: { children: ReactNode }) => (
+const Page = ({ lead, children }: { lead: string; children?: ReactNode }) => (
   <>
     <BackLink to="/activity">Activity</BackLink>
     <Title>Import a bank file</Title>
+    <p className="lead">{lead}</p>
+    <Notices />
     {children}
   </>
 )

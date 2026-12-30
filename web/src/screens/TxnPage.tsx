@@ -9,6 +9,7 @@ import { usePanel } from '../lib/usePanel.js'
 import { goOn } from '../lib/useRoute.js'
 import { BackLink } from '../ui/BackLink.js'
 import { DidDo } from '../ui/EffectList.js'
+import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { RuleOffer } from '../ui/RuleOffer.js'
 import { Title } from '../ui/Title.js'
@@ -36,6 +37,7 @@ export function TxnPage({ txnId, onView }: { txnId: string; onView: ChangeView }
         <>
           <Title>That isn't here</Title>
           <p className="lead">It may have been deleted, or its import undone.</p>
+          <Notices />
         </>
       )}
     </>
@@ -88,6 +90,7 @@ function TxnDetails({ txn, onDeleted }: { txn: Txn; onDeleted: (before: Ledger) 
   return (
     <>
       <Title>{nameOf(txn)}</Title>
+      <Notices />
       <DidDo done={done} />
       {offer && <RuleOffer txn={txn} jobId={offer} onDone={answer} />}
       <section className="card" aria-label="Details">

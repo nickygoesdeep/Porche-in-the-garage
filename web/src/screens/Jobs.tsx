@@ -9,6 +9,7 @@ import { linkTo } from '../lib/useRoute.js'
 import { Icon } from '../ui/Icon.js'
 import { JobForm } from '../ui/JobForm.js'
 import { JobTile } from '../ui/JobTile.js'
+import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { Said } from '../ui/Said.js'
 import { Title } from '../ui/Title.js'
@@ -31,6 +32,7 @@ export function Jobs() {
           </button>
         )}
       </div>
+      <Notices />
       <Said said={said} />
       {isAdding && (
         <Panel title="New job">

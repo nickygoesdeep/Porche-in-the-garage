@@ -10,6 +10,7 @@ import { goOn, routeNow } from '../../lib/useRoute.js'
 import { useSave } from '../../lib/useSave.js'
 import { DayChoice } from '../../ui/DayChoice.js'
 import { Form } from '../../ui/Form.js'
+import { Notices } from '../../ui/Notices.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
 
@@ -35,6 +36,7 @@ export function DayStep({ onBack }: StepProps) {
     <>
       <Title>Pick your check-in day</Title>
       <p className="lead">Once a week you look over your money and give what's new a job. It takes about three minutes.</p>
+      <Notices />
       <Form
         save={save}
         submit="Finish setup"

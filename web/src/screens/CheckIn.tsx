@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { coveredBy } from '../../../core/src/checkin.js'
 import type { Cents } from '../../../core/src/types.js'
 import { useApp } from '../lib/app.js'
@@ -19,7 +19,7 @@ export interface Ticks {
  * The weekly check-in, on a screen of its own. It stays on the one it opened with until that is finished, here or on
  * another device, and then says how it ended.
  */
-export function CheckIn({ notice, ticks: [ticks, keepTicks] }: { notice: ReactNode; ticks: Kept<Ticks> }) {
+export function CheckIn({ ticks: [ticks, keepTicks] }: { ticks: Kept<Ticks> }) {
   const { checkins } = useApp().data
   const { dueDate, isOpen, isUnderway } = useCheckinDue()
   const [doing, setDoing] = useState<string | null>(null)
@@ -38,18 +38,17 @@ export function CheckIn({ notice, ticks: [ticks, keepTicks] }: { notice: ReactNo
   const onNext = isOpen && dueDate !== doing ? () => (setMine(false), setDoing(dueDate)) : null
   return (
     <main className="page checkin">
-      {view === 'wait' && <CheckinWait notice={notice} onStart={() => setDoing(dueDate)} />}
+      {view === 'wait' && <CheckinWait onStart={() => setDoing(dueDate)} />}
       {doing !== null && !done && (
         <CheckinSteps
           key={doing}
           dueDate={doing}
-          notice={notice}
           matched={ticks?.dueDate === doing ? ticks.matched : {}}
           onMatched={(matched) => keepTicks(() => ({ dueDate: doing, matched }))}
           onFinished={() => setMine(true)}
         />
       )}
-      {done && <CheckinDone checkin={done} isMine={isMine} notice={notice} onNext={onNext} />}
+      {done && <CheckinDone checkin={done} isMine={isMine} onNext={onNext} />}
       <FocusTitle />
     </main>
   )

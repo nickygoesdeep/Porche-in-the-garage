@@ -6,6 +6,7 @@ import { continueWithGoogle } from '../lib/signIn.js'
 import { signInReturn } from '../lib/signInReturn.js'
 import { BackLink } from '../ui/BackLink.js'
 import { TextField } from '../ui/fields.js'
+import { Notices } from '../ui/Notices.js'
 import { Problem } from '../ui/Problem.js'
 import { Title } from '../ui/Title.js'
 import { ExportMoney } from './settings/ExportMoney.js'
@@ -80,6 +81,7 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
       <p className="lead">
         This deletes the {APP_NAME} account{email ? ` of ${email}` : ''} for good. You can't undo it.
       </p>
+      <Notices />
       <section className="card" aria-labelledby="what-goes">
         <h2 id="what-goes">What happens</h2>
         <ul className="points">

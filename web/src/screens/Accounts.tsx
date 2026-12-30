@@ -16,6 +16,7 @@ import { AccountSummary } from '../ui/AccountSummary.js'
 import { BalanceForm } from '../ui/BalanceForm.js'
 import { TextField } from '../ui/fields.js'
 import { Form, SaveError } from '../ui/Form.js'
+import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { Said } from '../ui/Said.js'
 import { Title } from '../ui/Title.js'
@@ -42,6 +43,7 @@ export function Accounts() {
           </button>
         )}
       </div>
+      <Notices />
       <Said said={said} />
       {panel.open === 'add' && (
         <Panel title="New account">

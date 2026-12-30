@@ -9,6 +9,7 @@ import { endWords, payWords } from '../../lib/promiseWords.js'
 import { moneyText } from '../../lib/typedMoney.js'
 import { RadioField, SelectField, TextField } from '../../ui/fields.js'
 import { Form } from '../../ui/Form.js'
+import { Notices } from '../../ui/Notices.js'
 import { Title } from '../../ui/Title.js'
 import { Words } from '../../ui/Words.js'
 import { BackButton, FINISH, type Nav } from './StepActions.js'
@@ -79,6 +80,7 @@ export function PromiseStep({ nav, last, before, settled, draft, onDraft, onFini
   return (
     <>
       <Title>This week's promise</Title>
+      <Notices />
       {last && settled && (
         <div className="card promise-end">
           <p className="hint">Last week: {promiseTitle(last, ledger)}</p>

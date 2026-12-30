@@ -472,7 +472,9 @@ test('says so when nothing can tell whether it was saved, and loads again', asyn
   network.fail('GET', '/ai_suggestions', 'refused', 2 * TRIES)
   await button(page, /^Approve/).click()
   await expect(page.getByRole('alert')).toHaveText("We couldn't check whether that was saved. Load again to see.", { timeout: 30_000 })
-  await expect(page.locator('.decide button:enabled')).toHaveText(['Load again'])
+  // The first is the app's own, in its notice under the title that the money couldn't be loaded again.
+  await expect(page.locator('.decide button:enabled')).toHaveText(['Try again', 'Load again'])
+  await expect(notices(page).getByRole('button')).toHaveText(['Try again'])
   await button(page, 'Load again').click()
   await expect(page.getByText('Nothing is waiting for you.')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)

@@ -10,6 +10,7 @@ import { linkTo } from '../../lib/useRoute.js'
 import { AccountSummary } from '../../ui/AccountSummary.js'
 import { BalanceForm } from '../../ui/BalanceForm.js'
 import { CheckField } from '../../ui/fields.js'
+import { Notices } from '../../ui/Notices.js'
 import { Panel } from '../../ui/Panel.js'
 import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
@@ -51,6 +52,7 @@ export function CatchUpStep({ nav, matched, onMatched, onLeave }: Props) {
       <Title>Catch up with your bank</Title>
       {isLongAway && <p>Good to see you. This one check-in covers everything since {formatDay(last, today)}.</p>}
       <p className="lead">Add anything new first. Then see whether each balance matches what your bank says.</p>
+      <Notices />
       <div className="job-actions">
         <a {...importLink} onClick={(event) => (onLeave(), importLink.onClick(event))} className="button outline">
           Import a bank file

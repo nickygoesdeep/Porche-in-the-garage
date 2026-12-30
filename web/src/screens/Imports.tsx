@@ -11,6 +11,7 @@ import { usePanel } from '../lib/usePanel.js'
 import { linkTo } from '../lib/useRoute.js'
 import { BackLink } from '../ui/BackLink.js'
 import { DidDo } from '../ui/EffectList.js'
+import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { Title } from '../ui/Title.js'
 import { UndoImport } from './activity/UndoImport.js'
@@ -30,6 +31,7 @@ export function Imports() {
           Import a bank file
         </a>
       </div>
+      <Notices />
       <DidDo done={done} />
       {imports.length === 0 && <p className="lead">You haven't imported a bank file yet.</p>}
       <ul className="cards">

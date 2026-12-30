@@ -22,7 +22,7 @@ const tabOf = (route: Route): Route => {
 }
 
 /** Four tabs along the bottom of a phone, or a bar along the top from 900 wide. */
-export function Shell({ route, notice, children }: { route: Route; notice: ReactNode; children: ReactNode }) {
+export function Shell({ route, children }: { route: Route; children: ReactNode }) {
   return (
     <div className="shell">
       <nav aria-label="Main">
@@ -40,7 +40,6 @@ export function Shell({ route, notice, children }: { route: Route; notice: React
         ))}
       </nav>
       <main className="page">
-        {notice}
         {route !== '/' && <CheckinBanner />}
         {children}
       </main>

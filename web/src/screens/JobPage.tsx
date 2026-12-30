@@ -11,6 +11,7 @@ import { CoverJob } from '../ui/CoverJob.js'
 import { Icon } from '../ui/Icon.js'
 import { JobTile } from '../ui/JobTile.js'
 import { MoveMoney } from '../ui/MoveMoney.js'
+import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { Title } from '../ui/Title.js'
 import { ArchiveJob, BringBack } from './job/ArchiveJob.js'
@@ -30,6 +31,7 @@ export function JobPage({ jobId }: { jobId: string }) {
         <>
           <Title>That job isn't here</Title>
           <p className="lead">It may have been removed on another device.</p>
+          <Notices />
         </>
       )}
     </>
@@ -66,6 +68,7 @@ function JobDetails({ job }: { job: Job }) {
   return (
     <>
       <Title>{job.name}</Title>
+      <Notices />
       <div className="job">
         <div className="job-side">
           <JobTile job={job} still />

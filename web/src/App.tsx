@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { lazy, Suspense, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentProps } from 'react'
 import type { AccountTools } from './lib/accountTools.js'
 import { startOfActivity } from './lib/activityView.js'
 import { AppContext, type App as AppValue } from './lib/app.js'
 import { afterTry, type Tried } from './lib/deleteAccount.js'
+import { NoticeContext } from './lib/notices.js'
 import { supabase } from './lib/supabase.js'
 import { useDeviceTimezone } from './lib/timezones.js'
 import type { SetupDraft } from './lib/setupPlace.js'
@@ -38,6 +39,7 @@ import { BackLink } from './ui/BackLink.js'
 import { PartMissing } from './ui/PartMissing.js'
 import { DataNotice } from './ui/DataNotice.js'
 import { Icon } from './ui/Icon.js'
+import { Notices } from './ui/Notices.js'
 import { Problem } from './ui/Problem.js'
 import { SaveNotice } from './ui/SaveNotice.js'
 import { Shell } from './ui/Shell.js'
@@ -133,39 +135,38 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
     // Nothing on these depends on the money, so there is none to load again after a save.
     const alone: AccountTools = { ...tools, refresh: async () => undefined }
     return (
-      <main className="page">
-        <div role="status" className="notices">
-          {saveNotices}
-        </div>
-        {isDeleting ? (
-          <DeleteAccount tools={alone} {...deletion} />
-        ) : route.startsWith('/settings') ? (
-          <AccountOnly tools={alone} problem={<LoadFailed isOnline={isOnline} onRetry={() => void refresh()} />} />
-        ) : (
-          <>
-            <Title>Something went wrong</Title>
-            <LoadFailed isOnline={isOnline} onRetry={() => void refresh()} />
-            <a {...linkTo('/settings')} className="button text start-line">
-              Export, disconnect AIs or delete your account
-            </a>
-          </>
-        )}
-      </main>
+      <NoticeContext value={saveNotices}>
+        <main className="page">
+          {isDeleting ? (
+            <DeleteAccount tools={alone} {...deletion} />
+          ) : route.startsWith('/settings') ? (
+            <AccountOnly tools={alone} problem={<LoadFailed isOnline={isOnline} onRetry={() => void refresh()} />} />
+          ) : (
+            <>
+              <Title>Something went wrong</Title>
+              <Notices />
+              <LoadFailed isOnline={isOnline} onRetry={() => void refresh()} />
+              <a {...linkTo('/settings')} className="button text start-line">
+                Export, disconnect AIs or delete your account
+              </a>
+            </>
+          )}
+        </main>
+      </NoticeContext>
     )
   }
 
   const { data, stale } = state
   const readOnly = stale !== null || writer.saving
   const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, unanswered, unansweredUndos, refresh, isSetUp }
-  const notices = (more: ReactNode) => (
-    // Always present, so that a change in it is read out.
-    <div role="status" className="notices">
+  const notices = (
+    <>
       <DataNotice stale={stale} loadedAt={data.loadedAt} onRetry={() => void refresh()} />
       {saveNotices}
-      {more}
-    </div>
+      {/* Only here, so that it never comes up in the middle of setting up or a check-in. Settings has the same offer in its own place. */}
+      {isSetUp && route !== '/check-in' && route !== '/settings' && <TimezoneNotice />}
+    </>
   )
-  const notice = notices(null)
   const settings = (
     <>
       {route === '/settings' && <Settings tools={tools} />}
@@ -175,43 +176,40 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   )
   return (
     <AppContext value={app}>
-      {!isSetUp && route.startsWith('/settings') ? (
-        // Someone who gives up half way must still be able to take their data, or delete it.
-        <main className="page setup">
-          {notice}
-          {route === '/settings' && <BackLink to="/">Setup</BackLink>}
-          {settings}
-        </main>
-      ) : !isSetUp ? (
-        <Setup notice={notice} kept={setupKept} />
-      ) : route === '/check-in' ? (
-        <CheckIn notice={notice} ticks={ticks} />
-      ) : (
-        <Shell
-          route={route}
-          // Only here, so that it never comes up in the middle of setting up or a check-in. Settings has the same offer in its own place.
-          notice={notices(route !== '/settings' && <TimezoneNotice />)}
-        >
-          {route === '/' && <Home />}
-          {route === '/give' && <Give />}
-          {route === '/suggestions' && <AiSuggestions />}
-          {route === '/jobs' && <Jobs />}
-          {jobId && <JobPage jobId={jobId} />}
-          {route === '/activity' && <Activity view={activity} onView={setActivity} />}
-          {txnId && <TxnPage txnId={txnId} onView={setActivity} />}
-          {route === '/activity/check' && <Check />}
-          {route === '/activity/import' && (
-            <Suspense fallback={<p role="status">Loading...</p>}>
-              <ImportFile />
-              <FocusTitle />
-            </Suspense>
-          )}
-          {route === '/activity/imports' && <Imports />}
-          {route === '/activity/rules' && <Rules />}
-          {route === '/accounts' && <Accounts />}
-          {settings}
-        </Shell>
-      )}
+      <NoticeContext value={notices}>
+        {!isSetUp && route.startsWith('/settings') ? (
+          // Someone who gives up half way must still be able to take their data, or delete it.
+          <main className="page setup">
+            {route === '/settings' && <BackLink to="/">Setup</BackLink>}
+            {settings}
+          </main>
+        ) : !isSetUp ? (
+          <Setup kept={setupKept} />
+        ) : route === '/check-in' ? (
+          <CheckIn ticks={ticks} />
+        ) : (
+          <Shell route={route}>
+            {route === '/' && <Home />}
+            {route === '/give' && <Give />}
+            {route === '/suggestions' && <AiSuggestions />}
+            {route === '/jobs' && <Jobs />}
+            {jobId && <JobPage jobId={jobId} />}
+            {route === '/activity' && <Activity view={activity} onView={setActivity} />}
+            {txnId && <TxnPage txnId={txnId} onView={setActivity} />}
+            {route === '/activity/check' && <Check />}
+            {route === '/activity/import' && (
+              <Suspense fallback={<p role="status">Loading...</p>}>
+                <ImportFile />
+                <FocusTitle />
+              </Suspense>
+            )}
+            {route === '/activity/imports' && <Imports />}
+            {route === '/activity/rules' && <Rules />}
+            {route === '/accounts' && <Accounts />}
+            {settings}
+          </Shell>
+        )}
+      </NoticeContext>
     </AppContext>
   )
 }

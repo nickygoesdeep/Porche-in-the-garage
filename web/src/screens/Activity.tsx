@@ -8,6 +8,7 @@ import { count } from '../lib/signed.js'
 import { usePanel } from '../lib/usePanel.js'
 import { linkTo } from '../lib/useRoute.js'
 import { DidDo } from '../ui/EffectList.js'
+import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { Title } from '../ui/Title.js'
 import { ToCheckLink } from '../ui/ToCheckLink.js'
@@ -50,6 +51,7 @@ export function Activity({ view, onView }: { view: ActivityView; onView: ChangeV
           </a>
         </div>
       </div>
+      <Notices />
       <DidDo done={view.done} />
       {panel.open === 'add' && (
         <Panel title="Add something">

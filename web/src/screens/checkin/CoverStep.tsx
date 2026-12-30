@@ -9,6 +9,7 @@ import { useSave } from '../../lib/useSave.js'
 import { CoverJob } from '../../ui/CoverJob.js'
 import { SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
+import { Notices } from '../../ui/Notices.js'
 import { Panel } from '../../ui/Panel.js'
 import { Title } from '../../ui/Title.js'
 import { StepActions, type Nav } from './StepActions.js'
@@ -35,6 +36,7 @@ export function CoverStep({ nav }: { nav: Nav }) {
       <p className="lead">
         {overspent.length > 0 ? 'It happens. Choose where the money comes from, so that every job tells the truth again.' : 'Nothing is overspent now.'}
       </p>
+      <Notices />
       <p role="status" className={`words ${left ? 'plain' : 'good'}`}>
         {moved && (
           <>

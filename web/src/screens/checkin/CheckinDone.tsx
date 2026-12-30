@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { neighboursOf, reviewDateOf, reviewedIn, type Checkin } from '../../../../core/src/checkin.js'
 import { formatDay } from '../../../../core/src/dates.js'
 import { formatCents } from '../../../../core/src/money.js'
@@ -10,6 +9,7 @@ import { usePanel } from '../../lib/usePanel.js'
 import { linkTo } from '../../lib/useRoute.js'
 import { CheckinDay } from '../../ui/CheckinDay.js'
 import { CheckinReminder } from '../../ui/CheckinReminder.js'
+import { Notices } from '../../ui/Notices.js'
 import { Panel } from '../../ui/Panel.js'
 import { Title } from '../../ui/Title.js'
 import { Words } from '../../ui/Words.js'
@@ -18,13 +18,12 @@ import { CheckinTop } from './CheckinTop.js'
 interface Props {
   checkin: Checkin
   isMine: boolean
-  notice: ReactNode
   /** Starts the next one, or null while that isn't due. */
   onNext: (() => void) | null
 }
 
 /** How the check-in ended, from what was saved, whichever device finished it. */
-export function CheckinDone({ checkin, isMine, notice, onNext }: Props) {
+export function CheckinDone({ checkin, isMine, onNext }: Props) {
   const { data, today } = useApp()
   const { ledger, promises, checkins } = data
   const { dueDate } = useCheckinDue()
@@ -35,8 +34,9 @@ export function CheckinDone({ checkin, isMine, notice, onNext }: Props) {
   const { line, more } = ended ? settledWords(ended, ledger, { on: checkin.finishedOn!, at: checkin.finishedAt! }, neighboursOf(ended, promises, checkins)) : {}
   return (
     <>
-      <CheckinTop notice={notice} />
+      <CheckinTop />
       <Title>Your check-in is done</Title>
+      <Notices />
       {onNext && (
         <section className="card next-ready" aria-label="A new check-in">
           <h2>Your next check-in is ready</h2>

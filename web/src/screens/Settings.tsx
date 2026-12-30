@@ -5,6 +5,7 @@ import { linkTo } from '../lib/useRoute.js'
 import { CheckinDay } from '../ui/CheckinDay.js'
 import { CheckinReminder } from '../ui/CheckinReminder.js'
 import { LegalLinks } from '../ui/LegalLinks.js'
+import { Notices } from '../ui/Notices.js'
 import { SignOutButton } from '../ui/SignOutButton.js'
 import { TimezoneForm } from '../ui/TimezoneForm.js'
 import { Title } from '../ui/Title.js'
@@ -16,6 +17,7 @@ export function Settings({ tools }: { tools: AccountTools }) {
   return (
     <>
       <Title>Settings</Title>
+      <Notices />
       {isSetUp && (
         <section className="card" aria-labelledby="check-in-day">
           <h2 id="check-in-day">Your check-in day</h2>
@@ -40,6 +42,7 @@ export function Settings({ tools }: { tools: AccountTools }) {
 export const AccountOnly = ({ tools, problem }: { tools: AccountTools; problem: ReactNode }) => (
   <>
     <Title>Your account</Title>
+    <Notices />
     {problem}
     <ConnectedAis tools={tools} loadedAt={null} waiting={0} />
     <DataAndAccount tools={tools} />

@@ -8,6 +8,7 @@ import { useSaid, type SaidState } from '../lib/useSaid.js'
 import { Icon } from '../ui/Icon.js'
 import { JobTile } from '../ui/JobTile.js'
 import { MoneyMap } from '../ui/MoneyMap.js'
+import { Notices } from '../ui/Notices.js'
 import { Said } from '../ui/Said.js'
 import { Suggestions } from '../ui/Suggestions.js'
 import { Title } from '../ui/Title.js'
@@ -38,6 +39,7 @@ export function Home() {
           <Icon name="settings" />
         </a>
       </div>
+      <Notices />
       <Said said={said} />
       <div className="columns">
         <div className="column home-main">

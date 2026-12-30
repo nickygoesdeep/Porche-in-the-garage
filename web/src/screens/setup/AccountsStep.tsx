@@ -10,6 +10,7 @@ import { AccountForm } from '../../ui/AccountForm.js'
 import { AccountSummary } from '../../ui/AccountSummary.js'
 import { SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
+import { Notices } from '../../ui/Notices.js'
 import { Panel } from '../../ui/Panel.js'
 import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
@@ -31,6 +32,7 @@ export function AccountsStep({ onNext }: StepProps) {
     <>
       <Title>Add your accounts</Title>
       <p className="lead">Start with what your bank shows today. Nothing here connects to your bank or moves money.</p>
+      <Notices />
       <Said said={said} />
       <ul className="cards">
         {accounts.map((account) => (

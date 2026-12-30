@@ -5,6 +5,7 @@ import { useSaid } from '../lib/useSaid.js'
 import { useSave } from '../lib/useSave.js'
 import { BackLink } from '../ui/BackLink.js'
 import { SaveError } from '../ui/Form.js'
+import { Notices } from '../ui/Notices.js'
 import { Said } from '../ui/Said.js'
 import { Title } from '../ui/Title.js'
 
@@ -22,6 +23,7 @@ export function Rules() {
           ? "You have none. When you give something a job, you can choose to always do the same for that merchant."
           : 'Imports from these start with the job beside them. You still check each one.'}
       </p>
+      <Notices />
       <Said said={said} />
       <ul className="cards">
         {inOrder.map((rule) => (

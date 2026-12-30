@@ -18,6 +18,7 @@ import { Form, SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
 import { JobForm } from '../../ui/JobForm.js'
 import { JobFormFields } from '../../ui/JobFormFields.js'
+import { Notices } from '../../ui/Notices.js'
 import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
@@ -77,6 +78,7 @@ export function JobsStep({ onNext, onBack, draft: { picked, own }, onDraft }: St
     <>
       <Title>Pick some jobs</Title>
       <p className="lead">A job is what a bit of your money is for. Pick a few to start. You can add more any time.</p>
+      <Notices />
       <Said said={said} />
       {jobs.length > 0 && (
         <ul className="cards">

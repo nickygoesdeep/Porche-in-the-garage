@@ -7,6 +7,7 @@ import { usePanel } from '../lib/usePanel.js'
 import { linkTo } from '../lib/useRoute.js'
 import { useSaid } from '../lib/useSaid.js'
 import { BackLink } from '../ui/BackLink.js'
+import { Notices } from '../ui/Notices.js'
 import { Said } from '../ui/Said.js'
 import { Title } from '../ui/Title.js'
 import { Group, type Decide } from './suggestions/Group.js'
@@ -81,6 +82,7 @@ export function AiSuggestions() {
           ? "Suggestions can't be shown offline. They'll be here once you're connected again."
           : suggestions.length === 0 ? 'Nothing is waiting for you.' : 'Nothing here has happened yet. You decide.'}
       </p>
+      <Notices />
       <Said said={said} />
       {hasApproved && (
         <a {...linkTo('/settings/ai-log')} className="button text start-line">
