@@ -68,7 +68,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
         <>
           {reason && (
             <p className="says">
-              <span className="hint">{agentName(s.agent)} says</span>“{reason}”
+              <span className="hint">{agentName(s.agent)} says</span> “{reason}”
             </p>
           )}
           {isChanging ? (
@@ -148,7 +148,7 @@ function Changes({ look, ctx, parts, doubles, agent, today, onEdit }: ChangesPro
           <>
             {quote && (
               <p className="says">
-                <span className="hint">{part.isMine ? 'In your words' : `In ${agent}'s words`}</span>“{quote}”
+                <span className="hint">{part.isMine ? 'In your words' : `In ${agent}'s words`}</span> “{quote}”
               </p>
             )}
             {!isOne && isPurchase ? <p className="hint">{inLine(facts)}</p> : <Facts facts={facts} />}

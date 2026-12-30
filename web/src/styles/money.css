@@ -653,9 +653,14 @@ p > a {
 .account-open:focus-visible {
   outline: none;
 }
-/* Close to the line, so that it never crosses the heading above. */
+/* Just inside the line, so that it never touches the heading above. */
 .account-open:focus-visible::after {
   outline: 2px solid var(--action-text);
+  outline-offset: -2px;
+}
+/* Its place is kept, so that nothing moves. */
+.account-open:disabled .icon {
+  visibility: hidden;
 }
 .account-rows [role='status']:not(:empty) {
   padding-bottom: 10px;

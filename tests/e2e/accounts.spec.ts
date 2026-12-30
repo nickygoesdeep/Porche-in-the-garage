@@ -103,6 +103,19 @@ test('a field says what is wrong with an outline, an icon and words', async ({ p
   await expect(page.locator('.problem').first().locator('svg')).toBeVisible()
 })
 
+test('choices of one question have a line between them, and each is a full target', async ({ page }) => {
+  await signIn(page)
+  await page.getByLabel('What kind of account is it?').selectOption({ label: 'Credit card' })
+  await page.getByLabel(/^How much/).fill('20')
+  const choices = page.getByRole('group', { name: 'How are you paying it off?' }).locator('.choice')
+  await expect(choices).toHaveCount(3)
+  const lines = await choices.evaluateAll((all) => all.map((e) => getComputedStyle(e).borderTopWidth))
+  expect(lines).toEqual(['0px', '1px', '1px'])
+  const boxes = await choices.evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })))
+  expect(boxes[1]!.top).toBe(boxes[0]!.bottom)
+  expect(await faults(page)).toEqual([])
+})
+
 async function several(page: Page, where: Where) {
   const w = new World(where)
   await w.account('Everyday', 'checking', usd(5757.73))
@@ -125,6 +138,34 @@ test('a line opens in place from anywhere on it, and closes again', async ({ pag
   await line.click({ position: { x: 20, y: 20 } })
   await expect(page.getByRole('button', { name: 'Change Everyday' })).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByLabel('What is the balance now?')).toHaveCount(0)
+})
+
+test('the ring around a line keeps clear of the heading above it', async ({ page, backend, person }) => {
+  await several(page, { backend, person })
+  await page.keyboard.press('Tab')
+  await page.getByRole('button', { name: 'Change Everyday' }).focus()
+  const { ring, line } = await cardOf(page, 'Everyday').locator('.account-line').evaluate((e) => {
+    const { outlineStyle, outlineOffset, outlineWidth } = getComputedStyle(e.querySelector('.account-open')!, '::after')
+    return { ring: outlineStyle, line: parseFloat(outlineOffset) + parseFloat(outlineWidth) }
+  })
+  expect(ring).toBe('solid')
+  // All of it is inside the line.
+  expect(line).toBeLessThanOrEqual(0)
+})
+
+test('offline, a line that cannot open shows no arrow, and nothing moves', async ({ page, backend, person, network }) => {
+  await several(page, { backend, person })
+  await page.getByRole('button', { name: 'Change Travel card' }).click()
+  const arrow = page.getByRole('button', { name: 'Change Everyday' }).locator('.icon')
+  const left = async () => (await cardOf(page, 'Everyday').locator('.amount').boundingBox())!.x
+  const before = await left()
+  await expect(arrow).toBeVisible()
+  await network.setOffline(true)
+  await expect(page.getByRole('button', { name: 'Change Everyday' })).toBeDisabled()
+  await expect(arrow).toBeHidden()
+  // This one can still close.
+  await expect(page.getByRole('button', { name: 'Close Travel card' }).locator('.icon')).toBeVisible()
+  expect(await left()).toBe(before)
 })
 
 test('money owed is a minus to see and "You owe" to hear', async ({ page, backend, person }) => {

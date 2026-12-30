@@ -107,7 +107,7 @@ test('approving saves it and says so, and focus goes to the next one', async ({ 
   await ai.suggest('plan', [move(w.jobs.Rent!, 100)])
   await open(page)
   const first = card(page, 'Purchase: Corner Cafe, $12')
-  await expect(first).toContainText('Claude says“On your June statement.”')
+  await expect(first).toContainText('Claude says “On your June statement.”')
   await expect(first).toContainText(figure('Everyday balance', '$1,000.00', '$988.00'))
   await expect(first).toContainText(figure('Dining holds', '$50.00', '$38.00'))
   expect(await w.free()).toBe(usd(950))

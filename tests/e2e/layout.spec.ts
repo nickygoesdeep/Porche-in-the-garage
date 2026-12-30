@@ -21,6 +21,14 @@ test('the checks see a small target and a spill outside the main part too', asyn
   expect(found).toContain('spills: Words')
 })
 
+test('the checks see text lying on other text, and not lines that stand close', async ({ page }) => {
+  const under = (space: number) => `<div class="card" style="font: 16px/1.4 Arial"><h2 style="font-size: 16px; margin: 0">Net worth</h2><p style="margin: ${space}px 0 0">Since the first day</p></div>`
+  await page.setContent(PHONE + under(-3) + '<div style="display: flex; font: 16px/1.1 Arial"><p>One line gypq</p><p>Another</p></div>')
+  expect(await faults(page)).toEqual([])
+  await page.setContent(PHONE + under(-10))
+  expect(await faults(page)).toEqual(['lies on other text: Since the first day on Net worth'])
+})
+
 test('nothing spills and every target is big enough, with long names and uneven amounts', async ({ page }) => {
   await signIn(page)
   await addAccount(page, 'Checking', `Everyday ${'account '.repeat(8)}`.trim(), '1,234,567.89')

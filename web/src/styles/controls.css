@@ -215,6 +215,19 @@ legend {
   padding: 11px 0;
   cursor: pointer;
 }
+/* A line between the answers to one question */
+.field:has(> .choice) {
+  gap: 0;
+}
+.field > .choice ~ .choice {
+  border-top: 1px solid var(--line);
+}
+.field > legend:has(+ .choice) {
+  margin-bottom: 2px;
+}
+.choice .hint {
+  margin-top: 2px;
+}
 .choice input {
   flex: none;
   display: grid;

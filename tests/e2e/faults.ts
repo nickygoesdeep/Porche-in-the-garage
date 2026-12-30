@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-/** Text running past the edge of its panel, box or block, amounts and words cut in two, anything wider than the screen, and targets under 44px. */
+/** Text running past the edge of its panel, box or block, text lying on other text, amounts and words cut in two, anything wider than the screen, and targets under 44px. */
 export const faults = (page: Page) =>
   page.evaluate(async () => {
     // The order can change with the width, and a day in a list only has its real height once it was drawn, a moment after.
@@ -57,6 +57,41 @@ export const faults = (page: Page) =>
         }
       }
     }
+    // Where letters can be, line by line: from the top of a capital to the foot of a g. Boxes may touch or overlap a little where lines stand close.
+    const pen = document.createElement('canvas').getContext('2d')!
+    const lines: { text: Text; left: number; right: number; top: number; bottom: number }[] = []
+    const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    while (all.nextNode()) {
+      const text = all.currentNode as Text
+      const element = text.parentElement!
+      // The tabs stand over the page, which scrolls under them.
+      if (!text.data.trim() || element.closest('.unseen, nav, option, script, style') || !element.checkVisibility({ contentVisibilityAuto: true })) continue
+      const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(element)
+      pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`
+      const ink = pen.measureText('Hg')
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      for (const r of range.getClientRects()) {
+        const line = { text, left: r.left, right: r.right, top: r.top + ink.fontBoundingBoxAscent - ink.actualBoundingBoxAscent, bottom: r.top + ink.fontBoundingBoxAscent + ink.actualBoundingBoxDescent }
+        // What a box cuts off isn't drawn.
+        for (let e: Element | null = element; e && e !== document.body; e = e.parentElement) {
+          if (getComputedStyle(e).overflowX === 'visible') continue
+          const box = e.getBoundingClientRect()
+          line.left = Math.max(line.left, box.left)
+          line.right = Math.min(line.right, box.right)
+          line.top = Math.max(line.top, box.top)
+          line.bottom = Math.min(line.bottom, box.bottom)
+        }
+        if (line.right > line.left && line.bottom > line.top) lines.push(line)
+      }
+    }
+    lines.sort((a, b) => a.top - b.top)
+    lines.forEach((a, i) => {
+      for (const b of lines.slice(i + 1)) {
+        if (b.top > a.bottom - 1) break
+        if (a.text !== b.text && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1) found.push(`lies on other text: ${b.text.data} on ${a.text.data}`)
+      }
+    })
     for (const target of document.querySelectorAll<HTMLElement>('button, a:not(p a), select, input')) {
       const { width, height } = (target.closest('label') ?? target).getBoundingClientRect()
       if (width > 0 && (width < 44 || height < 44)) found.push(`small target: ${target.outerHTML.slice(0, 100)}`)

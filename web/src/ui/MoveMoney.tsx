@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { availableIn, canAssign, jobAvailable, mostToMove, summary } from '../../../core/src/ledger.js'
 import { jobsInOrder } from '../../../core/src/listOrder.js'
 import { formatCents } from '../../../core/src/money.js'
+import { held } from '../lib/amounts.js'
 import { useApp } from '../lib/app.js'
 import { moveSteps } from '../lib/moveSteps.js'
 import { moneyText, readMoney } from '../lib/typedMoney.js'
@@ -76,15 +77,15 @@ export function MoveMoney({ start = {}, onSaved, onCancel, quiet }: Props) {
   return (
     <Form save={save} submit="Move money" onSubmit={submit} quiet={quiet} actions={cancel}>
       <SelectField label="From" value={from} onChange={setFrom} error={emptied}>
-        <option value={FREE}>No job yet ({formatCents(summary(ledger).noJobYet)})</option>
+        <option value={FREE}>No job yet ({held(summary(ledger).noJobYet)})</option>
         {holding.map((j) => (
           <option key={j.id} value={j.id}>
-            {j.name} ({formatCents(availableIn(ledger, j.id))})
+            {j.name} ({held(availableIn(ledger, j.id))})
           </option>
         ))}
         {isEmptied && (
           <option value={from}>
-            {nameOf(from) === undefined ? 'A job that was removed' : `${nameOf(from)} (${formatCents(availableIn(ledger, from))})`}
+            {nameOf(from) === undefined ? 'A job that was removed' : `${nameOf(from)} (${held(availableIn(ledger, from))})`}
           </option>
         )}
       </SelectField>

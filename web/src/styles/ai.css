@@ -57,14 +57,10 @@
 }
 .says .hint {
   display: inline;
-  margin-right: 0.25em;
   font-size: inherit;
 }
 .decide > [role='alert'] + .button {
   justify-self: start;
-}
-.log {
-  gap: 16px;
 }
 /* What AIs have changed: one panel for a piece of work, with its changes as lines */
 .log > .card > section {

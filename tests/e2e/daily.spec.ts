@@ -323,7 +323,7 @@ test.describe('figures that changed on another device', () => {
     await page.getByLabel('From', { exact: true }).selectOption({ label: 'Dining ($100)' })
     await w.spend('Dining', usd(138))
     await comeBack(page)
-    await expect(page.getByLabel('From', { exact: true }).locator('option:checked')).toHaveText('Dining (-$38)')
+    await expect(page.getByLabel('From', { exact: true }).locator('option:checked')).toHaveText('Dining (\u2212$38)')
     await expect(page.getByLabel('From', { exact: true })).toHaveValue(w.jobs.Dining!)
   })
 
