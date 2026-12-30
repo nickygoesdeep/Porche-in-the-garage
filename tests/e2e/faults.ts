@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-/** Text running past the edge of its tile or card, amounts and words cut in two, anything wider than the screen, and targets under 44px. */
+/** Text running past the edge of its panel, box or block, amounts and words cut in two, anything wider than the screen, and targets under 44px. */
 export const faults = (page: Page) =>
   page.evaluate(() => {
     const found: string[] = []
@@ -9,7 +9,7 @@ export const faults = (page: Page) =>
       const wide = [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > screen.width)
       found.push(`the page is wider than the screen: ${wide.at(-1)?.outerHTML.slice(0, 200)}`)
     }
-    for (const box of document.querySelectorAll<HTMLElement>('.tile, .card, .block, .free-money, .txn')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.tile, .card, .inset, .box, .notice, .block, .free-money, .txn')) {
       const outer = box.getBoundingClientRect()
       if (outer.width === 0) continue
       for (const text of box.querySelectorAll<HTMLElement>('span, strong, p, h2, dd, a, button')) {
@@ -17,6 +17,10 @@ export const faults = (page: Page) =>
         if (inner.width === 0 || text.closest('.unseen')) continue
         if (inner.right > outer.right + 1 || inner.bottom > outer.bottom + 1) found.push(`spills: ${text.textContent}`)
       }
+    }
+    // A name cut short with dots is meant to be wider than its space.
+    for (const words of document.querySelectorAll<HTMLElement>('.block:not(.cut) > *')) {
+      if (words.clientWidth > 0 && words.scrollWidth > words.clientWidth + 1) found.push(`spills: ${words.parentElement!.textContent}`)
     }
     for (const words of document.querySelectorAll<HTMLElement>('.bills .words')) {
       const icon = words.querySelector('.icon')?.getBoundingClientRect()
@@ -29,14 +33,14 @@ export const faults = (page: Page) =>
       if (icon && first && (first.top > icon.bottom || icon.top > first.bottom)) found.push(`icon alone: ${words.textContent}`)
     }
     for (const amount of document.querySelectorAll<HTMLElement>('strong, p, td, span')) {
-      if (amount.children.length > 0 || !/^-?\$[\d,.]+$/.test(amount.textContent) || amount.closest('.unseen')) continue
+      if (amount.children.length > 0 || !/^[-\u2212+]?\$[\d,.]+$/.test(amount.textContent) || amount.closest('.unseen')) continue
       const range = document.createRange()
       range.selectNodeContents(amount)
       if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) found.push(`an amount cut in two: ${amount.textContent}`)
     }
     // No real word is so long that it needs cutting. An invented name of 40 letters is, and so is a web address.
     const LONGEST_WORD = 20
-    for (const box of document.querySelectorAll<HTMLElement>('.card, .tile, .block, .notice, .lead, .title')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.card, .inset, .tile, .block, .notice, .lead, .title')) {
       const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
       while (texts.nextNode()) {
         const text = texts.currentNode
@@ -51,7 +55,7 @@ export const faults = (page: Page) =>
         }
       }
     }
-    for (const target of document.querySelectorAll<HTMLElement>('main button, main a:not(p a), select, input')) {
+    for (const target of document.querySelectorAll<HTMLElement>('button, a:not(p a), select, input')) {
       const { width, height } = (target.closest('label') ?? target).getBoundingClientRect()
       if (width > 0 && (width < 44 || height < 44)) found.push(`small target: ${target.outerHTML.slice(0, 100)}`)
     }

@@ -1,27 +1,23 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Page } from '@playwright/test'
+import { faults } from './faults.js'
 import { addAccount, expect, heading, signIn, test } from './fixtures.js'
 
-/** Everything that runs past its edges or is too small to tap. */
-const faults = (page: Page) =>
-  page.evaluate(() => {
-    const found: string[] = []
-    if (document.documentElement.scrollWidth > window.innerWidth) found.push('the page is wider than the screen')
-    for (const block of document.querySelectorAll<HTMLElement>('.block')) {
-      for (const text of block.children) {
-        const [inner, outer] = [text.getBoundingClientRect(), block.getBoundingClientRect()]
-        // A name cut short with dots is meant to be wider than its space.
-        const overflows = !block.classList.contains('cut') && text.scrollWidth > text.clientWidth + 1 && text.clientWidth > 0
-        if (overflows || inner.right > outer.right || inner.bottom > outer.bottom) found.push(`spills: ${block.textContent}`)
-      }
-    }
-    for (const target of document.querySelectorAll<HTMLElement>('button, a, select, input')) {
-      const { width, height } = (target.closest('label') ?? target).getBoundingClientRect()
-      if (width > 0 && (width < 44 || height < 44)) found.push(`small target: ${target.outerHTML.slice(0, 100)}`)
-    }
-    return found
-  })
+/** Without it a phone lays the page out 980 wide. */
+const PHONE = '<meta name="viewport" content="width=device-width">'
+
+test('the checks see an amount cut in two, whatever its sign', async ({ page }) => {
+  const amounts = ['$1,234.56', '-$1,234.56', '\u2212$1,234.56', '+$1,234.56']
+  await page.setContent(PHONE + amounts.map((a) => `<p style="width: 40px; font: 16px Arial; overflow-wrap: anywhere">${a}</p>`).join(''))
+  expect(await faults(page)).toEqual(amounts.map((a) => `an amount cut in two: ${a}`))
+})
+
+test('the checks see a small target and a spill outside the main part too', async ({ page }) => {
+  await page.setContent(PHONE + '<nav><a href="/" style="display: block; width: 20px; height: 20px">A</a></nav><div class="inset" style="width: 60px"><p style="width: 90px">Words</p></div>')
+  const found = await faults(page)
+  expect(found.some((f) => f.startsWith('small target: <a'))).toBe(true)
+  expect(found).toContain('spills: Words')
+})
 
 test('nothing spills and every target is big enough, with long names and uneven amounts', async ({ page }) => {
   await signIn(page)

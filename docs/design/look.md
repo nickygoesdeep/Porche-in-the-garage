@@ -1,47 +1,89 @@
-# The look: Blocks
+# The look: clean
 
-Chosen by Nicky on 2026-12-26 from three options. Money is drawn as shapes: the bigger the amount, the bigger the block. Money with no job is an empty dashed outline waiting to be filled.
+## What it is
 
-Pictures (invented figures): `blocks-light.png` (phone Home, Jobs, check-in; desktop Home), `blocks-desktop.png` (desktop Jobs, check-in), `blocks-dark.png` (phone, dark).
+White panels on a pale page, one typeface, thin lines and few colours, asked for so that "the app feels clean and we can build from there". The app is where someone gets a full picture of their money, so the figures are the loudest thing on the page. Heavy type, loud colours, thick dashed outlines, a card around every single item and several strong buttons competing on a screen are what it replaced.
+
+Nicky approved it on 2026-12-29. The reasons and every screen are in [the design](../superpowers/specs/2026-12-29-clean-look-design.md), and the pictures, with invented figures, are in [`clean-look/`](clean-look/). Where a picture and the design differ, the design wins.
 
 ## Colours
 
+They are in `web/src/styles/tokens.css` and nowhere else.
+
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| ground | `#EDF0F8` | `#101229` | page |
-| card | `#FFFFFF` | `#1D2044` | cards, tab bar, side rail |
-| ink | `#191B3A` | `#F1F2FB` | text |
-| muted | `#525673` | `#B0B5D2` | secondary text |
-| line | `#D3D8E8` | `#2E3358` | hairlines |
-| action | `#3347D6` | `#3347D6` | filled buttons, white text on it |
-| action text | `#3347D6` | `#A9B5FF` | links, dashed outlines, selected tab |
-| selected | `#E4E8FB` | `#2C3270` | selected tab background |
-| step to do | `#C5CCE4` | `#3A3F6B` | unfinished check-in and setup steps |
-| done | `#3347D6` | `#A9B5FF` | finished steps and filled promise parts, at least 3:1 against "to do" and the card |
-| warning | `#B83A1E` | `#FF9F8A` | short or overspent: outline, icon and words |
-| good | `#0C6650` | `#86DCC2` | ready: icon and words |
-| block: bill | `#FFCB47` | same | always with text `#191B3A` |
-| block: spending | `#9ADBC5` | same | always with text `#191B3A` |
-| block: goal, debt | `#3347D6` | same | always with white text |
-| fill: bill | `#FFCB47` (short: `#FFE7A8`) | `#6A5214` (short: `#57430F`) | level behind text in a job tile |
-| fill: spending | `#9ADBC5` | `#1E5C4D` | same |
-| fill: goal, debt | `#C9CFF5` | `#3A4388` | same |
+| `--ground` | `#F3F5F4` | `#121615` | page |
+| `--card` | `#FFFFFF` | `#1B201F` | panels, bars at the top and bottom |
+| `--ink` | `#1B2321` | `#EDF1EF` | text |
+| `--muted` | `#5D6865` | `#A3AEAA` | second line, notes |
+| `--line` | `#E6EAE8` | `#2A3130` | lines between rows |
+| `--edge` | `#DFE4E2` | `#2A3130` | panel outline |
+| `--field` | `#7B8783` | `#7A8782` | outline of fields and quiet buttons |
+| `--track` | `#E9EDEB` | `#2D3534` | empty part of a bar, disabled button |
+| `--action` | `#1D5B63` | `#8FC9CF` | filled button |
+| `--on-action` | `#FFFFFF` | `#0F2428` | words on it |
+| `--action-text` | `#1D5B63` | `#8FC9CF` | links, selected tab |
+| `--warning` | `#A63D2F` | `#F0A093` | overspent, overdue, too much assigned, failed |
+| `--bill`, `--spending`, `--goal` | `#6D93C4`, `#D6A94F`, `#5B9A8B` | `#83A7D6`, `#D9B267`, `#6FAE9F` | bars, small squares, the map's key |
+| `--bill-tint`, `--spending-tint`, `--goal-tint` | `#DAE5F3`, `#F5E8C9`, `#D5E7E2` | `#2C3D54`, `#51432A`, `#2A4841` | map blocks |
+| `--hatch` | `#DDE3E0` | `#333C3A` | lines in the "No job yet" block |
+| `--progress` | `#1D5B63` | `#8FC9CF` | finished steps and promise parts, the same as `--action-text` |
+| `--todo` | `#E9EDEB` | `#2D3534` | steps still to do, the same as `--track`, with a `--field` outline |
+
+`--pad` is the space inside a panel: 18px, and 20px on desktop.
+
+Rules:
+- Colour carries meaning. Blue is bills, gold is spending, green is goals and debt. Teal is something to press. Red is a problem, always with an icon and words.
+- "Short" is not a problem yet: grey, with a clock.
+- Something to look at that isn't wrong ("Needs a job", "Not checked yet", Things to check) has an icon and ordinary ink or grey words, not red. Keeping red for real problems makes those easier to see.
+- The promise's five parts are teal, like finished steps, not the job's colour.
+- Success is ink with a tick, not green.
+- Money in and out by month uses grey bars.
+- Text is at least 4.5:1 against what is behind it. Step bars, fields, buttons and icons are at least 3:1.
+- The light job bars are the one exception. On their track they measure 2.8 (green), 2.7 (blue) and 1.8 (gold). Dark enough to pass, gold turns brown. They are allowed because the amount and target are always written beside the bar, so nobody needs the bar to read the state.
 
 ## Type
 
-Bricolage Grotesque, weights 500 to 800, served with the app (no request to a font company), falling back to system sans. Tabular figures for money. Page title 26 on a phone, 36 to 44 on desktop, weight 800. Body 16 to 17. These are at the browser's usual text size: they are written in `rem`, and grow when the person chooses larger text. Nothing under 12, and only tab labels are that small.
+Hanken Grotesk in three weights only, 400, 500 and 600, served by the app, falling back to the system's own font. Figures that line up under each other are tabular.
 
-## Shapes
+| Use | Size and weight |
+|---|---|
+| Large figure, one a screen | `min(2.125rem, 12vw)`, 600 |
+| Front page headline | 2.125rem phone, 2.75rem desktop, 600 |
+| Screen title | 1.25rem phone, 1.5rem desktop, 600 |
+| Panel heading, body | 1rem, 600 and 400 |
+| Second lines, notes, labels, map words | .875rem |
+| Phone tab words | `min(.75rem, 4.4vw)`, the only text this small |
 
-- Corner radius: 12 blocks, 14 buttons, 16 cards and tiles.
-- Buttons are at least 54 high for the main action, and every target at least 44.
-- "No job yet" is always a 3px dashed outline in the action text colour on a card background. Nothing else uses that outline except a suggestion not placed yet.
-- Job tile: name at the top, amount and one line of status at the bottom, a level filling from the bottom. The warning outline sits on top of the fill.
-- The money map sizes blocks by amount. Any block too small for its label joins "N others"; a label never spills or shrinks below 13. A negative job has no area, so it is listed below the map with its warning. The map has a text equivalent for screen readers.
+Which function writes an amount:
+- `exact` (`web/src/lib/amounts.ts`): amounts in lists, and large figures. Always two decimals, so columns line up: `$1,650.00`, `−$16.90`.
+- `paid` (the same file): a purchase's own amount. Spending has no sign and money in has a plus: `$84.12`, `+$2,150.00`.
+- `formatCents` (`core/src/money.ts`): sentences, map blocks, and the free-money figure, which is part of a sentence: `$1,650`.
+
+Amounts in lists sit at the right and never wrap. A minus there is a real minus sign, next to the dollar sign.
+
+## Parts
+
+- **Panel** (`.card`): `--card`, 1px `--edge`, 10px corners, `--pad` inside, no shadow. It holds a group, never a single row of a list.
+- **Inset** (`.inset`): a grey box, 8px corners, for a form or question that opens inside a panel.
+- **Row** (`.rows`): 1px `--line` between rows, at least 44px high, name left, amount right, second line in `--muted`; the whole row is pressed. It has an arrow on a line that leads to another screen and on a row that opens in place, but not in lists of jobs, bills and purchases.
+- **Buttons** (`.button`, `.button.outline`, `.button.text`): filled, quiet and words only; 8px corners, 44px high, 600. When a form opens, the screen's other filled button turns quiet.
+- **Fields** (`.field` around `.box`): label above, box 46px high, 8px corners, `--field` outline, `$` inside at the left. A press anywhere inside the outline reaches the field. An error has a red outline, an icon and words underneath.
+- **Radio and tick** (`.choice`): a 20px mark in a 44px row, the whole row pressed.
+- **Bar** (`.meter`): 6px, rounded, hidden from screen readers because the words beside it say the same. None when a job has no target.
+- **Notice** (`.notice`): a panel under the title with an icon, words, and its actions as teal words.
+- **Question in place** (`.inset`): opens under what it is about, in the same panel. No pop-up windows.
+- **Icons** (`.icon`): one thin line style, sized in `rem`, all in `web/src/ui/Icon.tsx`.
+- **Focus** (`:focus-visible`): a 2px `--action-text` outline, 2px away; on a field it is around the whole `.box`.
+- **Movement** (`.block`): only the map settling, and off when the device asks for reduced motion.
 
 ## Rules
 
-- Status is never colour alone: always an icon and words.
-- Four tabs on a phone, a side rail with the same four plus Settings on desktop (from 900 wide). The check-in is full-screen with its own progress bar and a close button that keeps progress.
-- Follows the device's light or dark setting. Movement is brief and off when the device asks for reduced motion.
-- Tone: plain and warm. No guilt.
+- Status is never by colour alone: always an icon and words. With the device's high contrast on, marks and steps still show.
+- One large figure and one filled button a screen, at most.
+- No panel in a panel.
+- Every target is at least 44px each way.
+- Text is sized in `rem`, so it grows with the person's own setting.
+- It follows the device's light or dark setting. There is no switch.
+- Plain and warm words. No guilt.
+- Not Monarch's colours, icons, names or layouts: see [`monarch-notes.md`](monarch-notes.md).
