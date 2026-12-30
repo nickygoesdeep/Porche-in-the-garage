@@ -79,7 +79,7 @@ export function AiLog() {
           <ul ref={list} className="cards log">
             {blocks.map((block) =>
               block.group ? (
-                <UndoGroup key={block.id} block={block} hasMore={state.next !== null} pressing={pressing} />
+                <UndoGroup key={block.id} block={block} pressing={pressing} />
               ) : (
                 <CallCard key={block.id} call={block.calls[0]!} inGroup={false} pressing={pressing} />
               ),

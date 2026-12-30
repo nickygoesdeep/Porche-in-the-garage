@@ -10,17 +10,22 @@ export interface Agent {
   name: string
   access: Access
   connectedAt: string
-  /** When the person last approved something from it, or it changed something itself, as some once could. */
-  lastChangeAt: string | null
+  /** The last time the person approved something from it, or, when `isDirect`, it changed something itself, as some once could. */
+  lastChange: { at: string; isDirect: boolean } | null
 }
 
 export async function loadAgents(db: SupabaseClient): Promise<Agent[]> {
   const rows = await readAll(db, 'agent_grants', 'id,client_id,client_name,access,created_at,revoked_at')
   const agents = await Promise.all(
     rows.filter((r) => r.revoked_at === null).map(async (r): Promise<Agent> => {
-      const { data, error } = await db.from('agent_actions').select('created_at').eq('client_id', r.client_id).order('id', { ascending: false }).limit(1)
+      const { data, error } = await db.from('agent_actions').select('created_at,call_id').eq('client_id', r.client_id).order('id', { ascending: false }).limit(1)
       if (error) throw new LoadError(error.code || 'network')
-      return { clientId: r.client_id, name: r.client_name, access: accessNow(r.access), connectedAt: r.created_at, lastChangeAt: data[0]?.created_at ?? null }
+      const last = data[0]
+      // What was approved has the id of its suggestion.
+      const isDirect = last !== undefined && (await readAll(db, 'ai_suggestions', 'id', { column: 'id', is: last.call_id })).length === 0
+      return {
+        clientId: r.client_id, name: r.client_name, access: accessNow(r.access), connectedAt: r.created_at, lastChange: last ? { at: last.created_at, isDirect } : null,
+      }
     }),
   )
   // Without access there would seem to be none.

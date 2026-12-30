@@ -12,7 +12,7 @@ import { WillDo } from '../../ui/EffectList.js'
 import { Facts } from '../../ui/Facts.js'
 import { Icon } from '../../ui/Icon.js'
 import { Panel } from '../../ui/Panel.js'
-import { SuggestionCard } from './SuggestionCard.js'
+import { FINISH_FIRST, SuggestionCard } from './SuggestionCard.js'
 
 export interface Pressed {
   /** What was pressed: a suggestion or a group. */
@@ -32,6 +32,8 @@ interface Props {
   approving: Approving
   /** Open on the suggestion being changed. */
   panel: PanelState<string>
+  /** One of the suggestions on the page has its form open. */
+  isChanging: boolean
   decide: Decide
   troubleAt: (id: string) => ReactNode
   onOpen: () => void
@@ -67,7 +69,7 @@ export function Group(props: Props) {
   )
 }
 
-function Open({ group, ledger, ctx, approving, panel, decide, troubleAt, onEdit }: Props) {
+function Open({ group, ledger, ctx, approving, panel, isChanging, decide, troubleAt, onEdit }: Props) {
   const { today } = useApp()
   const { items, shown } = group
   const looks = useMemo(() => lookAtEach(shown, ledger, ctx), [shown, ledger, ctx])
@@ -84,6 +86,7 @@ function Open({ group, ledger, ctx, approving, panel, decide, troubleAt, onEdit 
             ctx={ctx}
             approving={approving}
             panel={panel}
+            isAnyChanging={isChanging}
             decide={decide}
             trouble={troubleAt(item.s.id)}
             onEdit={(parts) => onEdit(item.s.id, parts)}
@@ -118,6 +121,7 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, decide,
     return ended
   }
   const isChanging = shown.some(({ s }) => s.id === panel.open)
+  const waits = `waits-${id}`
   const n = shown.length
   const doubles = shown.reduce((sum, { s }) => sum + (ctx.doubles.get(s.id)?.size ?? 0), 0)
   const press = { at: id, ids: shown.map(({ s }) => s.id) }
@@ -153,15 +157,17 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, decide,
         </p>
       )}
       {trouble}
+      {isChanging && <p id={waits} className="hint">{FINISH_FIRST}</p>}
       <div className="actions">
         <button
           className="button"
           disabled={readOnly || isOff || isChanging}
+          aria-describedby={isChanging ? waits : undefined}
           onClick={() => void decide({ ...press, verb: 'saved', done: `All ${n} saved.` }, () => approving.approveAll(each))}
         >
           Approve all {n}
         </button>
-        <button ref={opener} className="button text" disabled={readOnly || isChanging} aria-expanded={isAsking} onClick={() => setIsAsking(!isAsking)}>
+        <button ref={opener} className="button text" disabled={readOnly || isChanging} aria-expanded={isAsking} aria-describedby={isChanging ? waits : undefined} onClick={() => setIsAsking(!isAsking)}>
           Decline all {n}
         </button>
       </div>

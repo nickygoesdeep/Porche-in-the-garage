@@ -28,6 +28,7 @@ export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
   const readOnly = tools.isOffline || (tools.writer.saving && !tools.writer.unconfirmed)
   const name = agentName(agent.name)
   const day = (at: string) => formatDay(todayIn(timezone, new Date(at)), today)
+  const last = agent.lastChange
   const change = `change-${agent.clientId}`
   const end = `end-${agent.clientId}`
   return (
@@ -35,7 +36,10 @@ export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
       <h3>{name}</h3>
       <p>{ACCESS_NAMES[agent.access]}</p>
       <p className="hint">
-        Connected {day(agent.connectedAt)}. {agent.lastChangeAt ? `You last approved something from it ${day(agent.lastChangeAt)}.` : "You haven't approved anything from it."}
+        Connected {day(agent.connectedAt)}.{' '}
+        {!last ? "You haven't approved anything from it."
+          : last.isDirect ? `It last changed something itself on ${day(last.at)}.`
+          : `You last approved something from it on ${day(last.at)}.`}
       </p>
       <div className="row-actions">
         <button {...panel.opener(change)} className="button text" disabled={readOnly} aria-label={`Change what ${name} may do`}>
@@ -59,6 +63,9 @@ export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
   )
 }
 
+/** An AI's app often keeps the list of tools it got when a conversation began, or when it was connected. */
+const HOW_TO_START = "Start a new conversation with it. If it still can't suggest, disconnect it and connect it again in the AI's app."
+
 type ChangeProps = Pick<Props, 'tools' | 'agent' | 'onDone'> & { readOnly: boolean; name: string }
 
 function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
@@ -77,7 +84,7 @@ function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
       onSubmit={() =>
         void save
           .run({ set: () => changeAccess(db, agent.clientId, access) })
-          .then((ok) => onDone(ok ? { tone: 'good', text: access === 'read' ? `${name} can now only look.` : `${name} can now look and suggest.` } : null))
+          .then((ok) => onDone(ok ? { tone: 'good', text: access === 'read' ? `${name} can now only look.` : `${name} can now look and suggest. ${HOW_TO_START}` } : null))
       }
     >
       <RadioField legend="What may it do?" hideLegend options={ACCESS_OPTIONS} value={access} onChange={setAccess} />

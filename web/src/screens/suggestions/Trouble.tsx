@@ -20,6 +20,7 @@ function whyNot({ outcome, reason, done, verb }: WhatWentWrong): string {
     case 'changed': return 'Your figures have changed. Look again, then approve.'
     case 'already': return isDeclining ? `${it} was already approved, so it couldn't be declined.` : `${it} was already approved.`
     case 'decided': return `${it} was already decided, here or on another device.`
+    case 'unanswered': return `We got no answer${done > 0 ? ' about the next one' : ''}, and it isn't ${verb} so far. Look again before trying again.`
     case 'unknown': return `We couldn't check whether that was ${verb}. Load again to see.`
     case 'failed':
       // The usual words say that nothing was saved, which is untrue after the first.

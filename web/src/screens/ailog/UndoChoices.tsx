@@ -17,6 +17,8 @@ interface Props {
   inGroup: boolean
   /** How many others are undone after this one. */
   more: number
+  /** Some of the group is undone already, and stays so. */
+  hasBegun: boolean
   onAnswer: (choices: Choice[]) => void
   onCancel: () => void
 }
@@ -25,7 +27,7 @@ interface Props {
 const STEP = 50
 
 /** Asks about each thing that is different by now, but once about all that they only checked. The person's own version stays unless they say otherwise. */
-export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, more, onAnswer, onCancel }: Props) {
+export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, more, hasBegun, onAnswer, onCancel }: Props) {
   const { data, today, stale, readOnly } = useApp()
   const [putBack, setPutBack] = useState<ReadonlySet<string>>(new Set())
   const [most, setMost] = useState(STEP)
@@ -112,7 +114,7 @@ export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, m
             Undo
           </button>
           <button type="button" className="button text" onClick={onCancel}>
-            Cancel
+            {hasBegun ? 'Stop here' : 'Cancel'}
           </button>
         </div>
       </form>

@@ -12,8 +12,10 @@ export interface AgentChange {
 export interface CallGroup {
   id: string
   title: string | null
-  /** Those in it that are approved and not undone, by call, the last approved first. One that changed nothing has no entries in the log. */
+  /** Those in it that are approved and not undone, by call, the last approved first. */
   approved: string[]
+  /** Those of them known to have no entries in the log. */
+  changedNothing: string[]
   /** Once none is left to undo: whether the person kept something of those undone. */
   hasKept: boolean
 }
@@ -52,10 +54,13 @@ async function readFor(db: SupabaseClient, table: string, columns: string, colum
 /** The group of each of these calls. One with no suggestion is left out. */
 async function loadGroups(db: SupabaseClient, callIds: string[]): Promise<Map<string, CallGroup>> {
   const own = await readFor(db, 'ai_suggestions', 'id,group_id,group_title', 'id', callIds)
-  const groups = new Map(own.map((r): [string, CallGroup] => [r.group_id, { id: r.group_id, title: r.group_title, approved: [], hasKept: false }]))
+  const groups = new Map(own.map((r): [string, CallGroup] => [r.group_id, { id: r.group_id, title: r.group_title, approved: [], changedNothing: [], hasKept: false }]))
   const all = await readFor(db, 'ai_suggestions', 'id,group_id,state,decided_at', 'group_id', [...groups.keys()])
   const lastFirst = all.filter((r) => r.state === 'approved').toSorted((a, b) => (a.decided_at < b.decided_at ? 1 : a.decided_at > b.decided_at ? -1 : 0))
   for (const r of lastFirst) groups.get(r.group_id)!.approved.push(r.id)
+  const others = lastFirst.filter((r) => !callIds.includes(r.id))
+  const written = new Set((await readFor(db, 'agent_actions', 'id,call_id', 'call_id', others.map((r) => r.id))).map((r) => r.call_id))
+  for (const r of others) if (!written.has(r.id)) groups.get(r.group_id)!.changedNothing.push(r.id)
   const groupOf = new Map(all.filter((r) => r.state === 'undone' && groups.get(r.group_id)!.approved.length === 0).map((r) => [r.id, groups.get(r.group_id)!]))
   for (const r of await readFor(db, 'agent_actions', 'id,call_id,kept', 'call_id', [...groupOf.keys()])) if (r.kept) groupOf.get(r.call_id)!.hasKept = true
   return new Map(own.map((r) => [r.id, groups.get(r.group_id)!]))

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { loadAgentCalls, loadStanding, type AgentCall } from '../../../data/agentLog.js'
+import { loadAgentCall, loadAgentCalls, loadStanding, type AgentCall, type CallGroup } from '../../../data/agentLog.js'
 import { LoadError } from '../../../data/loadLedger.js'
 
 const PAGE = 20
@@ -11,12 +11,25 @@ export type AgentLog =
   /** `next` is where the following page starts, or null when all of it is here. */
   | { kind: 'ready'; calls: AgentCall[]; next: number | null; more: 'idle' | 'loading' | 'failed' }
 
+type Ready = Extract<AgentLog, { kind: 'ready' }>
+
+/** Newest first, each once, and every one of a group with that group as it was last read. */
+function joined(calls: AgentCall[], more: AgentCall[], read: CallGroup[] = more.flatMap((c) => c.group ?? [])): AgentCall[] {
+  const groups = new Map(read.map((g) => [g.id, g]))
+  const known = new Set(calls.map((c) => c.id))
+  return [...calls, ...more.filter((c) => !known.has(c.id))]
+    .map((c) => ({ ...c, group: (c.group && groups.get(c.group.id)) ?? c.group }))
+    .toSorted((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+}
+
 const record = (error: unknown) => console.warn('could not load the AI log', error instanceof LoadError ? error.code : 'unexpected')
 
 /** What AIs changed, newest first, a page at a time. */
 export function useAgentLog(db: SupabaseClient) {
   const [state, setState] = useState<AgentLog>({ kind: 'loading' })
   const latest = useRef(0)
+  /** The last load that nobody asked for. */
+  const quiet = useRef(0)
 
   const start = useCallback(async () => {
     const turn = ++latest.current
@@ -30,22 +43,23 @@ export function useAgentLog(db: SupabaseClient) {
     }
   }, [db])
 
-  const calls = useRef<AgentCall[]>([])
+  const shown = useRef<AgentLog>(state)
   useEffect(() => {
-    calls.current = state.kind === 'ready' ? state.calls : []
+    shown.current = state
   }, [state])
+  const shownCalls = () => (shown.current.kind === 'ready' ? shown.current.calls : [])
 
   /** Adds the next page. The answer is the first new one on it, or null if it didn't come. */
   async function showMore(): Promise<string | null> {
     if (state.kind !== 'ready' || state.next === null || state.more === 'loading') return null
     const turn = latest.current
     setState({ ...state, more: 'loading' })
-    const update = (change: (now: Extract<AgentLog, { kind: 'ready' }>) => AgentLog) => {
+    const update = (change: (now: Ready) => AgentLog) => {
       if (turn === latest.current) setState((now) => (now.kind === 'ready' ? change(now) : now))
     }
     try {
       const page = await loadAgentCalls(db, state.next, PAGE)
-      update((now) => ({ kind: 'ready', calls: [...now.calls, ...page.calls], next: page.next, more: 'idle' }))
+      update((now) => ({ kind: 'ready', calls: joined(now.calls, page.calls), next: page.next, more: 'idle' }))
       return page.calls[0]?.id ?? null
     } catch (error) {
       record(error)
@@ -54,14 +68,22 @@ export function useAgentLog(db: SupabaseClient) {
     }
   }
 
-  /** Reads one call, or those of a group, again after trying to undo it. If that fails nothing on screen can be trusted, so it starts afresh. */
+  /**
+   * Reads one call, or those of a group, again after trying to undo it, and adds what was approved in it elsewhere since:
+   * nothing can be undone here that wasn't shown. If that fails nothing on screen can be trusted, so it starts afresh.
+   */
   async function recheck(at: string): Promise<void> {
-    const ids = calls.current.filter((c) => c.id === at || c.group?.id === at).map((c) => c.id)
+    // What a load under way read may be older than this.
+    quiet.current++
+    const own = shownCalls().filter((c) => c.id === at || c.group?.id === at)
     try {
-      const standing = await loadStanding(db, ids)
-      const groups = new Map([...standing.values()].flatMap(({ group }) => (group ? [[group.id, group] as const] : [])))
+      const standing = await loadStanding(db, own.map((c) => c.id))
+      const known = new Set(own.flatMap((c) => [c.id, ...(c.group?.approved ?? [])]))
+      const groups = [...standing.values()].flatMap(({ group }) => group ?? [])
+      const added = new Set(groups.flatMap((g) => g.approved.filter((id) => !known.has(id) && !g.changedNothing.includes(id))))
+      const news = (await Promise.all([...added].map((id) => loadAgentCall(db, id)))).filter((c) => c !== null)
       setState((now) =>
-        now.kind !== 'ready' ? now : { ...now, calls: now.calls.map((c) => ({ ...c, group: (c.group && groups.get(c.group.id)) ?? c.group, ...standing.get(c.id) })) },
+        now.kind !== 'ready' ? now : { ...now, calls: joined(now.calls.map((c) => ({ ...c, ...standing.get(c.id) })), news, groups) },
       )
     } catch (error) {
       record(error)
@@ -70,8 +92,26 @@ export function useAgentLog(db: SupabaseClient) {
   }
 
   useEffect(() => {
+    /** As the ledger does: another app may have changed things while this was out of sight. What is on screen stays until then. */
+    const comeBack = async () => {
+      if (document.visibilityState !== 'visible' || shown.current.kind === 'loading') return
+      if (shown.current.kind === 'failed') return start()
+      const [turn, own] = [latest.current, ++quiet.current]
+      try {
+        const page = await loadAgentCalls(db, null, Math.max(PAGE, shown.current.calls.length))
+        if (turn !== latest.current || own !== quiet.current) return
+        setState((now) => (now.kind === 'ready' && now.more !== 'loading' ? { kind: 'ready', ...page, more: 'idle' } : now))
+      } catch (error) {
+        record(error)
+      }
+    }
+    const listen = () => void comeBack()
     void start()
-    return () => void latest.current++
-  }, [start])
+    document.addEventListener('visibilitychange', listen)
+    return () => {
+      latest.current++
+      document.removeEventListener('visibilitychange', listen)
+    }
+  }, [db, start])
   return { state, start, showMore, recheck }
 }

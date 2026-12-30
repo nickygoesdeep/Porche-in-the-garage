@@ -13,6 +13,7 @@ import { usd, World, type Where } from './world.js'
 const TRIES = 4
 const SLOW = { timeout: 15_000 }
 const CHANGED = 'Your figures have changed. Look again, then approve.'
+const NO_ANSWER = "We got no answer, and it isn't saved so far. Look again before trying again."
 const ALREADY = 'That was already approved.'
 const TITLE = 'Suggestions from your AIs'
 
@@ -291,7 +292,7 @@ test('one that never arrived is still there, and can be approved again', async (
   await open(page)
   network.fail('POST', '/approve_suggestion', 'late')
   await button(page, /^Approve/).click()
-  await expect(page.getByRole('alert')).toContainText('Nothing was saved.')
+  await expect(page.getByRole('alert')).toHaveText(NO_ANSWER)
   // The first press arrives after all, before the second, which has another amount.
   await network.deliverLate()
   await button(page, /^Change it/).click()
@@ -305,13 +306,70 @@ test('one that never arrived is still there, and can be approved again', async (
   await expect(page.getByRole('main')).toContainText('$12')
 })
 
+test('one that arrives after all is not said to be unsaved once the page looks again', async ({ page, backend, person, network }) => {
+  const w = await world({ backend, person })
+  await (await helper({ backend, person })).suggest('purchases', [buy(w, 12)])
+  await open(page)
+  network.fail('POST', '/approve_suggestion', 'late')
+  await button(page, /^Approve/).click()
+  await expect(page.getByRole('alert')).toHaveText(NO_ANSWER)
+  await network.deliverLate()
+  await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByText('Nothing is waiting for you.')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText(ALREADY)
+  await expect(page.getByRole('link', { name: 'See what was saved' })).toBeVisible()
+})
+
+test('declining that got no answer says so, and goes quiet once it turns out to have arrived', async ({ page, backend, person, network }) => {
+  const w = await world({ backend, person })
+  await (await helper({ backend, person })).suggest('purchases', [buy(w, 12)])
+  await open(page)
+  network.fail('POST', '/decline_suggestion', 'late')
+  await button(page, /^Decline/).click()
+  await expect(page.getByRole('alert')).toHaveText("We got no answer, and it isn't declined so far. Look again before trying again.")
+  await network.deliverLate()
+  await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByText('Nothing is waiting for you.')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('nothing sent is said to be nothing saved', async ({ page, backend, person, network }) => {
+  test.setTimeout(60_000)
+  const w = await world({ backend, person })
+  await (await helper({ backend, person })).suggest('purchases', [buy(w, 12)])
+  await open(page)
+  network.fail('POST', '/ledger_mark', 'refused')
+  await button(page, /^Approve/).click()
+  await expect(page.getByRole('alert')).toContainText('Nothing was saved.', { timeout: 30_000 })
+  expect((await w.load()).txns).toEqual([])
+})
+
+test('while one is being changed the others wait for it, and say why', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  await plan(await helper({ backend, person }), w)
+  await open(page)
+  const others = page.locator('.decide li.card').getByRole('button', { name: /^Change it/ })
+  await others.first().click()
+  await expect(others).toHaveCount(2)
+  for (const one of await others.all()) {
+    await expect(one).toBeDisabled()
+    await expect(one).toHaveAccessibleDescription("Finish the one you're changing first.")
+  }
+  await expect(button(page, 'Approve all 3')).toHaveAccessibleDescription("Finish the one you're changing first.")
+  expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+  await button(page, 'Cancel').click()
+  await expect(others).toHaveCount(3)
+  for (const one of await others.all()) await expect(one).toBeEnabled()
+  await expect(page.getByText('Finish the one')).toHaveCount(0)
+})
+
 test('a second press with other amounts, whose answer is lost, is not taken for the first', async ({ page, backend, person, network }) => {
   const w = await world({ backend, person })
   await (await helper({ backend, person })).suggest('purchases', [buy(w, 12)])
   await open(page)
   network.fail('POST', '/approve_suggestion', 'late')
   await button(page, /^Approve/).click()
-  await expect(page.getByRole('alert')).toContainText('Nothing was saved.')
+  await expect(page.getByRole('alert')).toHaveText(NO_ANSWER)
   await button(page, /^Change it/).click()
   await page.getByLabel('Amount', { exact: true }).fill('9')
   await button(page, 'Use these changes').click()
@@ -432,7 +490,7 @@ test("when one of them can't be saved, it says which were", async ({ page, backe
   await plan(await helper({ backend, person }), w)
   await open(page)
   await throughTwo(page, () => network.fail('POST', '/approve_suggestion', 'refused'))
-  await expect(page.getByRole('alert')).toHaveText("2 of 3 saved. The rest are still here. The next one didn't get through.")
+  await expect(page.getByRole('alert')).toHaveText("2 of 3 saved. The rest are still here. We got no answer about the next one, and it isn't saved so far. Look again before trying again.")
   await expect(page.locator('.decide h3')).toHaveText(['Move $150 to Tires'])
   await expect(page.getByRole('heading', { name: 'Move $150 to Tires' })).toBeFocused()
   expect(await w.free()).toBe(usd(700))

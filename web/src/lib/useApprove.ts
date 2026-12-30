@@ -14,9 +14,10 @@ import { useSave } from './useSave.js'
 /**
  * `changed`: the figures are no longer the ones on screen, so nothing was sent. `already`: it was approved,
  * perhaps by an earlier press, so what was saved may not be what this screen says. `decided`: declined or taken back before this.
- * `failed`: refused, and `reason` says why. `unknown`: no answer came, and what became of it couldn't be read.
+ * `failed`: refused or never sent, and `reason` says why. `unanswered`: no answer came, and it is still waiting. It could
+ * still arrive. `unknown`: no answer came, and what became of it couldn't be read.
  */
-export type Outcome = 'saved' | 'changed' | 'already' | 'decided' | 'failed' | 'unknown'
+export type Outcome = 'saved' | 'changed' | 'already' | 'decided' | 'failed' | 'unanswered' | 'unknown'
 /** `done` are those that went through before it stopped, or all of them. */
 export interface Ended {
   outcome: Outcome
@@ -31,6 +32,8 @@ export interface Approving {
   /** One at a time, in this order, up to the first that doesn't go through. */
   approveAll(all: Look[]): Promise<Ended>
   declineAll(all: AiSuggestion[]): Promise<Ended>
+  /** What became of one that got no answer, or null when that can't be read. */
+  lookAgain(id: string): Promise<SuggestionState | null>
 }
 
 class Stopped extends Error {
@@ -69,7 +72,11 @@ async function decide(db: SupabaseClient, id: string, wanted: SuggestionState[],
     if (state === 'approved' && !(isFirst && wanted.includes(state))) throw new Stopped('already', new WriteError('already_decided'))
     if (isChanged && (state === null || state === 'waiting')) throw new Stopped('changed', reason)
     if (state === null) throw new Stopped('unknown', new WriteError('unconfirmed', reason.dbCode))
-    if (state === 'waiting') throw new Stopped('failed', new WriteError('cancelled', reason.dbCode))
+    if (state === 'waiting') {
+      // With a code the database did answer, and refused it.
+      if (reason.code === 'failed' && reason.dbCode === null) throw new Stopped('unanswered', new WriteError('unconfirmed'))
+      throw new Stopped('failed', new WriteError('cancelled', reason.dbCode))
+    }
     if (!wanted.includes(state)) throw new Stopped('decided', new WriteError('already_decided'))
   }
 }
@@ -126,6 +133,7 @@ export function useApprove(): Approving {
   return {
     approve: (s, changes, shown) => approveAll([{ s, changes, worked: shown, on: data.ledger }]),
     approveAll,
+    lookAgain: (id) => stateOf(db, id),
     // One that its AI took back meanwhile is gone too, and nothing in it happened.
     declineAll: (all) => runAll(all, (s) => decide(db, s.id, ['declined', 'withdrawn'], unanswered.current, () => declineSuggestion(db, s.id))),
   }

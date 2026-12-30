@@ -16,14 +16,13 @@ export function effects(before: Ledger, after: Ledger): Effects {
   const found: Effects = { bills: [], overspent: [], archived: [] }
   for (const job of after.jobs) {
     const was = before.jobs.find((j) => j.id === job.id)
-    if (!was) continue
     const [had, available] = [jobAvailable(before, job.id), jobAvailable(after, job.id)]
     if (job.archived) {
       if (available > 0 && available > had) found.archived.push({ jobId: job.id, holds: available })
       continue
     }
     if (available < 0 && available < had) found.overspent.push({ jobId: job.id, by: -available })
-    if (job.kind !== 'bill') continue
+    if (job.kind !== 'bill' || !was) continue
     const [from, to] = [billStatus(was, before).nextDue, billStatus(job, after).nextDue]
     if (from !== to) found.bills.push({ jobId: job.id, from, to })
   }

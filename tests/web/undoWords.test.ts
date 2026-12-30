@@ -156,7 +156,7 @@ describe('the other half of a transfer', () => {
 })
 
 describe('what stands together in the log', () => {
-  const of = (id: string, group: string | null, approved: string[] = [id]): AgentCall => ({ ...call(), id, group: group === null ? null : { id: group, title: null, approved, hasKept: false } })
+  const of = (id: string, group: string | null, approved: string[] = [id]): AgentCall => ({ ...call(), id, group: group === null ? null : { id: group, title: null, approved, changedNothing: [], hasKept: false } })
   it('is what came from one piece of work, where the newest of it is', () => {
     const [a, b, c, d] = [of('a', 'g', ['a', 'c']), of('b', 'h'), of('c', 'g', ['a', 'c']), of('d', null)]
     expect(toBlocks([a, b, c, d], null).map((x) => [x.id, x.group?.id ?? null, x.calls.map((y) => y.id)])).toEqual([

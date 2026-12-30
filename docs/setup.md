@@ -311,8 +311,9 @@ Use the spare account, not your own: this is the first time an AI gets in.
    and allow it.
 4. **Try it.** In a new conversation, turn the connector on (Claude: the plus by the message box, then **Connectors**. ChatGPT: type `@` and choose it) and
    ask: "Use the tool called Check the connection, and tell me the client id it gives". Then ask what the account's balance is, and compare it with the site.
-5. **Try a suggestion.** In the site's Settings, change the connection to "Can look and suggest". Then ask the AI, in one message, to suggest an invented
-   purchase, a new job, and money for that job, all as one piece of work. It should say that they are waiting for you, and nothing on the site should have
+5. **Try a suggestion.** In the site's Settings, change the connection to "Can look and suggest". Start a new conversation: an AI
+   often keeps the tools it had when the last one began. If it still can't suggest, disconnect the site and connect it again in the AI's app. Then ask
+   the AI, in one message, to suggest an invented purchase, a new job, and money for that job, all as one piece of work. It should say that they are waiting for you, and nothing on the site should have
    changed. Open `https://app.example.com/suggestions`, or the card on Home. Change one part, approve them all, and see that the figures are those the page
    showed. Then open "What AIs have changed" in Settings, undo the whole group, and see that the figures are back as they were.
 6. **Write down** what `docs/decisions/001-ai-sign-in.md` asks for, whether it worked or not.

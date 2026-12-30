@@ -86,7 +86,7 @@ test.describe('connected AIs', () => {
     await expect(page.getByRole('radio', { name: 'Can look', exact: false }).first()).toBeChecked()
     await page.getByRole('radio', { name: /^Can look and suggest/ }).check()
     await button(page, 'Save').click()
-    await expect(ais(page).getByText('Helper can now look and suggest.')).toBeVisible()
+    await expect(ais(page).getByText("Helper can now look and suggest. Start a new conversation with it. If it still can't suggest, disconnect it and connect it again in the AI's app.")).toBeVisible()
     await suggest(backend, who, w)
     await spend(backend, who, w)
     // Nothing on the page still says that it can make changes.
@@ -440,6 +440,40 @@ test.describe('undoing from the log', () => {
     expect((await undone(where)).toSorted()).toEqual(ids.toSorted())
   })
 
+  test('one approved elsewhere since is shown before it can be undone', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const ids = await plan(where, w, [move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7), move(w.jobs.Dining!, 11)], [0, 1])
+    await open(page, LOG)
+    await button(page, 'Undo all 2').waitFor()
+    await approve(backend.db, person, ids[2]!)
+    await button(page, 'Undo all 2').click()
+    await expect(said(page, 'All 2 undone.')).toBeVisible()
+    expect((await undone(where)).toSorted()).toEqual([ids[0], ids[1]].toSorted())
+    const group = page.getByRole('region', { name: 'From Claude' })
+    await expect(group).toContainText('1 approved')
+    await expect(group.locator('li.card')).toHaveCount(3)
+    await expect(group.locator('li.card').first()).toContainText('Moved $11')
+    await expect(page.getByText(/shown here|changed nothing/)).toHaveCount(0)
+  })
+
+  test('the log loads again when the page comes back, and what it shows stays until then', async ({ page, backend, person, network }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const ids = await plan(where, w, [move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7), move(w.jobs.Dining!, 11)], [0, 1])
+    await open(page, LOG)
+    await button(page, 'Undo all 2').waitFor()
+    await approve(backend.db, person, ids[2]!)
+    const comeBack = () => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+    const release = network.hold('/agent_actions', 'GET')
+    await comeBack()
+    await release.reached
+    await expect(button(page, 'Undo all 2')).toBeVisible()
+    release('sent')
+    await expect(button(page, 'Undo all 3')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'From Claude' }).locator('li.card')).toHaveCount(3)
+  })
+
   test('when it reaches one with changes it stops and asks, and says how far it got', async ({ page, backend, person }) => {
     const where = { backend, person }
     const w = await world(where)
@@ -460,7 +494,8 @@ test.describe('undoing from the log', () => {
     expect((await undone(where)).toSorted()).toEqual([ids[3], ids[4]].toSorted())
     await expect(page.getByText(/^Undone /)).toHaveCount(1)
 
-    await button(page, 'Cancel').click()
+    await expect(button(page, 'Cancel')).toHaveCount(0)
+    await button(page, 'Stop here').click()
     await expect(said(page, '2 of 5 undone.')).toBeVisible()
     await button(page, 'Undo all 3').click()
     await page.getByRole('radio', { name: 'Put the old one back' }).check()
@@ -573,7 +608,7 @@ test.describe('undoing from the log', () => {
     await open(page, LOG)
     await button(page, 'Undo all 2').click()
     await expect(said(page, '1 of 2 undone.')).toBeVisible()
-    await button(page, 'Cancel').click()
+    await button(page, 'Stop here').click()
     await expect(button(page, 'Undo: Changed the job "Dining"')).toBeFocused()
   })
 
@@ -658,6 +693,10 @@ test.describe('undoing from the log', () => {
     await direct(where, await rename(backend, who, w))
     await open(page, LOG)
     await expect(card(page, 'Helper')).toContainText('Changed directly ')
+    await page.goto('/settings')
+    await expect(row(page, 'Helper')).toContainText(/It last changed something itself on [A-Z][a-z]{2} \d/)
+    await expect(row(page, 'Helper')).not.toContainText('You last approved')
+    await page.goto(LOG)
     await button(page, /^Undo/).click()
     await expect(page.getByText(/^Undone /)).toBeVisible()
     expect((await w.find('Rent')).name).toBe('Rent')
@@ -1114,6 +1153,8 @@ test.describe('the consent page', () => {
     await expect(page.getByText(/name, picture and email address/)).toBeVisible()
     await expect(page.getByText(/promises, rules and imports, .+ the log of what you approved from it/)).toBeVisible()
     await expect(page.getByText(/ends that access too/)).toBeVisible()
+    await expect(page.getByText("What it suggests is kept here until you delete your account, without its changes if you decline it. Disconnecting it or deleting something here doesn't delete what that company already has.")).toBeVisible()
+    await expect(page.getByText(/changes to jobs that are there.*you can undo it afterwards, though something you have used or changed since may have to stay/)).toBeVisible()
     await expect(page.getByRole('radio', { name: /^Can look/ }).first()).toBeChecked()
     expect(await faults(page)).toEqual([])
     await page.reload()

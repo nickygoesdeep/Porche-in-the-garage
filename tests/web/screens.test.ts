@@ -64,7 +64,7 @@ it('choosing to let an AI suggest says that nothing changes until they approve i
   const option = ACCESS_OPTIONS.find(({ value }) => value === 'suggest')!
   expect(option.label).toBe('Can look and suggest')
   expect(option.hint).toBe(
-    'It can also suggest purchases, jobs, a promise, moving money between jobs, and which job a purchase was for. Nothing changes until you approve it here, and you can undo it afterwards.',
+    'It can also suggest purchases, new jobs, changes to jobs that are there, a promise, moving money between jobs, and which job a purchase was for. Nothing changes until you approve it here, and you can undo it afterwards, though something you have used or changed since may have to stay.',
   )
   expect(NEVER).toContain("it can't change your money by itself, move real money, finish a check-in")
   for (const screen of [Privacy, Terms]) expect(renderToStaticMarkup(createElement(screen))).not.toMatch(/make\s+changes/)

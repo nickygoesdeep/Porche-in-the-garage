@@ -69,7 +69,7 @@ export function CallCard({ call, inGroup, pressing }: { call: AgentCall; inGroup
       {undone && !done && <Words said={{ tone: 'good', text: undone }} />}
       {wrong && <Problem>{wrong}</Problem>}
       {at?.asks ? (
-        <UndoChoices question={at.asks} inGroup={false} more={0} onAnswer={pressing.answer} onCancel={pressing.cancel} />
+        <UndoChoices question={at.asks} inGroup={false} more={0} hasBegun={false} onAnswer={pressing.answer} onCancel={pressing.cancel} />
       ) : (
         !undone && (
           <button

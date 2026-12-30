@@ -10,19 +10,21 @@ import { UndoChoices } from './UndoChoices.js'
 
 interface Props {
   block: Block
-  /** Whether the log goes on after what is on the page. */
-  hasMore: boolean
   pressing: Pressing
 }
 
+const notShown = (n: number) => `${n === 1 ? "1 of these isn't" : `${n.toLocaleString('en-US')} of these aren't`} shown here`
+
 /** What was approved from one piece of work, to undo all at once or one by one. */
-export function UndoGroup({ block: { id, group, calls }, hasMore, pressing }: Props) {
+export function UndoGroup({ block: { id, group, calls }, pressing }: Props) {
   const { readOnly } = useApp()
-  const { approved, hasKept, title } = group!
+  const { approved, changedNothing, hasKept, title } = group!
   const at = pressing.undo.now?.at === id ? pressing.undo.now : null
   const n = approved.length
   const onPage = new Set(calls.map((c) => c.id))
-  const absent = approved.filter((a) => !onPage.has(a)).length
+  const absent = approved.filter((a) => !onPage.has(a))
+  const empty = absent.filter((a) => changedNothing.includes(a)).length
+  const later = absent.length - empty
   const far = at && farWords(at)
   const wrong = at && stopWords(at)
   const heading = `log-${id}`
@@ -39,17 +41,18 @@ export function UndoGroup({ block: { id, group, calls }, hasMore, pressing }: Pr
         </div>
         <DidDo done={at && far ? { text: far, before: at.before } : null} />
         {wrong && <Problem>{wrong}</Problem>}
-        {at?.asks && <UndoChoices question={at.asks} inGroup more={at.left.length - 1} onAnswer={pressing.answer} onCancel={pressing.cancel} />}
+        {at?.asks && <UndoChoices question={at.asks} inGroup more={at.left.length - 1} hasBegun={at.done > 0} onAnswer={pressing.answer} onCancel={pressing.cancel} />}
         {!at?.asks && (n > 1 || at?.isRunning) && (
           <button className="button outline" data-undo={id} aria-describedby={heading} disabled={readOnly || pressing.isBusy} onClick={() => pressing.press(id, approved)}>
             {/* Once the last is done it is still loading. */}
             {at?.isRunning ? `Undoing ${Math.min(at.done + 1, at.of)} of ${at.of}...` : `Undo all ${n}`}
           </button>
         )}
-        {absent > 0 && !at?.isRunning && (
-          <p className="hint">
-            {absent === 1 ? "1 of these isn't" : `${absent.toLocaleString('en-US')} of these aren't`} shown here{hasMore ? '' : `, because ${absent === 1 ? 'it' : 'they'} changed nothing`}.
-          </p>
+        {!at?.isRunning && (
+          <>
+            {empty > 0 && <p className="hint">{notShown(empty)}, because {empty === 1 ? 'it' : 'they'} changed nothing.</p>}
+            {later > 0 && <p className="hint">{notShown(later)}.</p>}
+          </>
         )}
         <ul className="cards">
           {calls.map((call) => (

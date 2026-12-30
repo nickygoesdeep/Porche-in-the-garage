@@ -31,11 +31,17 @@ const send = (who: Caller) => sendSuggestion(db.client(who), { kind: 'plan', gro
 describe('connected AIs', () => {
   it('are listed with their name, access, when they connected and when the person last approved something', async () => {
     const ai = await join('suggest', 'Helper')
-    expect(await grantOf(ai)).toMatchObject({ name: 'Helper', access: 'suggest', connectedAt: expect.stringMatching(/^20/), lastChangeAt: null })
+    expect(await grantOf(ai)).toMatchObject({ name: 'Helper', access: 'suggest', connectedAt: expect.stringMatching(/^20/), lastChange: null })
     await send(ai)
-    expect(await grantOf(ai)).toMatchObject({ lastChangeAt: null })
+    expect(await grantOf(ai)).toMatchObject({ lastChange: null })
     await approved(db, w, [move(1)], ai)
-    expect(await grantOf(ai)).toMatchObject({ lastChangeAt: expect.stringMatching(/^20/) })
+    expect(await grantOf(ai)).toMatchObject({ lastChange: { at: expect.stringMatching(/^20/), isDirect: false } })
+  })
+
+  it('that once changed something itself are not said to have had it approved', async () => {
+    const { call } = await oldChange(db, w, (sql) => sql('update jobs set target = target + 1 where id = $1', [w.rent]))
+    const [ai] = await db.owner('select client_id from agent_actions where call_id = $1', [call])
+    expect(await grantOf(ai as Caller)).toMatchObject({ lastChange: { at: expect.stringMatching(/^20/), isDirect: true } })
   })
 
   it('can be changed from looking to suggesting and back, from the next call on', async () => {
@@ -137,8 +143,8 @@ describe('the log', () => {
     for (const id of [second, first, same, alone]) await approve(db, world.me, id)
     const { call } = await oldChange(db, world, (sql) => sql("update jobs set name = 'Five' where id = $1", [world.dining]))
     const groupsNow = async () => Object.fromEntries((await loadAgentCalls(mine, null, 10)).calls.map((c) => [c.id, c.group]))
-    const group = { id: expect.any(String), title: 'June plan', approved: [same, first, second], hasKept: false }
-    expect(await groupsNow()).toEqual({ [first]: group, [second]: group, [alone]: { id: expect.any(String), title: null, approved: [alone], hasKept: false }, [call]: null })
+    const group = { id: expect.any(String), title: 'June plan', approved: [same, first, second], changedNothing: [same], hasKept: false }
+    expect(await groupsNow()).toEqual({ [first]: group, [second]: group, [alone]: { id: expect.any(String), title: null, approved: [alone], changedNothing: [], hasKept: false }, [call]: null })
     expect((await loadAgentCall(mine, first))!.group).toEqual(group)
 
     await undoCall(mine, call, [])
@@ -146,8 +152,8 @@ describe('the log', () => {
     await undoCall(mine, same, [])
     await undoCall(mine, first, [])
     const now = await loadStanding(mine, [first, second, same, call])
-    expect(now.get(first)).toEqual({ undoneAt: expect.any(String), kept: 'none', group: { ...group, approved: [second] } })
-    expect(now.get(second)).toEqual({ undoneAt: null, kept: 'none', group: { ...group, approved: [second] } })
+    expect(now.get(first)).toEqual({ undoneAt: expect.any(String), kept: 'none', group: { ...group, approved: [second], changedNothing: [] } })
+    expect(now.get(second)).toEqual({ undoneAt: null, kept: 'none', group: { ...group, approved: [second], changedNothing: [] } })
     expect(now.get(call)).toEqual({ undoneAt: expect.any(String), kept: 'none', group: null })
     expect(now.has(same)).toBe(false)
     const undone = await Promise.all([first, second, same, waiting, call].map((id) => isUndone(mine, id)))

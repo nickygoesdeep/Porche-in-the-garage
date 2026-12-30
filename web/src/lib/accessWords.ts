@@ -14,7 +14,7 @@ export const ACCESS_OPTIONS: { value: Access; label: string; hint: string }[] = 
   {
     value: 'suggest',
     label: ACCESS_NAMES.suggest,
-    hint: "It can also suggest purchases, jobs, a promise, moving money between jobs, and which job a purchase was for. Nothing changes until you approve it here, and you can undo it afterwards.",
+    hint: "It can also suggest purchases, new jobs, changes to jobs that are there, a promise, moving money between jobs, and which job a purchase was for. Nothing changes until you approve it here, and you can undo it afterwards, though something you have used or changed since may have to stay.",
   },
 ]
 

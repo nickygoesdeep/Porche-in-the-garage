@@ -159,6 +159,10 @@ function Ask({ request }: { request: ConsentRequest }) {
         <p>{NEVER}</p>
         <p>{WHO_YOU_ARE}</p>
         <p className="hint">What it reads goes to the company that runs it, and is then under that company's terms. You can disconnect it in Settings.</p>
+        <p className="hint">
+          What it suggests is kept here until you delete your account, without its changes if you decline it. Disconnecting it or deleting something here
+          doesn't delete what that company already has.
+        </p>
       </div>
       <div className="actions">
         <button className="button" disabled={busy} onClick={() => void decide(access)}>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../lib/app.js'
 import { useFocusNext } from '../lib/focus.js'
 import { around, toGroups, toItems, type Edits, type Part } from '../lib/suggestionGroups.js'
@@ -45,6 +45,29 @@ export function AiSuggestions() {
     focusNext(() => headings()[place])
   }
 
+  // One that got no answer can arrive later. Once it is gone from the page, what was said about it may no longer be so.
+  const { lookAgain } = approving
+  const lost = wrong?.outcome === 'unanswered' || wrong?.outcome === 'unknown' ? wrong.ids[wrong.done]! : null
+  const isLostGone = lost !== null && suggestions !== null && !suggestions.some((s) => s.id === lost)
+  useEffect(() => {
+    if (!isLostGone) return
+    let isCurrent = true
+    void lookAgain(lost).then((state) => {
+      if (!isCurrent) return
+      setWrong((now) => {
+        if (!now) return now
+        if (state === null) return { ...now, outcome: 'unknown' }
+        if (state === 'approved') return { ...now, outcome: 'already' }
+        return now.verb === 'declined' && (state === 'declined' || state === 'withdrawn') ? null : { ...now, outcome: 'decided' }
+      })
+    })
+    return () => {
+      isCurrent = false
+    }
+    // Asked once for each, not again for every new `lookAgain`.
+  }, [isLostGone, lost])
+
+  const isChanging = groups.some((g) => g.isOpen && g.shown.some(({ s, parts }) => parts !== null && s.id === panel.open))
   const isOnPage = wrong && groups.some((g) => g.isOpen && (g.id === wrong.at ? g.shown.length > 1 : g.shown.some((i) => i.s.id === wrong.at)))
   const isAnyLeft = items.some(({ s }) => wrong?.ids.includes(s.id))
   const trouble = wrong && <Trouble wrong={wrong} isAnyLeft={isAnyLeft} onLoad={() => setWrong(null)} />
@@ -73,6 +96,7 @@ export function AiSuggestions() {
           ctx={ctx}
           approving={approving}
           panel={panel}
+          isChanging={isChanging}
           decide={decide}
           troubleAt={(id) => (wrong?.at === id ? trouble : null)}
           onOpen={() => {

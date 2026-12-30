@@ -25,6 +25,13 @@ describe('effects', () => {
     expect(effects(world(), over).overspent).toEqual([{ jobId: 'dining', by: usd(8) }])
     expect(effects(over, withNew(over, { accountId: 'checking', date: '2026-01-06', amount: usd(-1), counted: true })).overspent).toEqual([])
   })
+
+  it('names a new job that is overspent from the start', () => {
+    const l = { ...world(), jobs: [...world().jobs, job('tires')] }
+    const after = withNew(l, { accountId: 'checking', date: '2026-01-06', amount: usd(-9), counted: true, splits: [{ jobId: 'tires', amount: usd(-9) }] })
+    expect(effects(world(), after)).toEqual({ bills: [], overspent: [{ jobId: 'tires', by: usd(9) }], archived: [] })
+    expect(effects(world(), l).overspent).toEqual([])
+  })
 })
 
 describe('an archived job', () => {

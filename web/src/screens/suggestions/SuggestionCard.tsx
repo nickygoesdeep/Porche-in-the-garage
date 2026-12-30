@@ -24,17 +24,23 @@ interface Props {
   ctx: Around
   approving: Approving
   panel: PanelState<string>
+  /** This one or another has its form open. */
+  isAnyChanging: boolean
   decide: Decide
   trouble: ReactNode
   onEdit: (parts: Part[]) => void
 }
 
+export const FINISH_FIRST = "Finish the one you're changing first."
+
 /** One suggestion: what it would change, what is in the way, and what to do with it. */
-export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving, panel, decide, trouble, onEdit }: Props) {
+export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving, panel, isAnyChanging, decide, trouble, onEdit }: Props) {
   const { readOnly } = useApp()
   const words = look && suggestionWords(look.changes, look.worked, look.on, today, ctx.newJobs)
   const title = look && words ? headline(look.changes, words) : "This version of the app can't show this one."
   const isChanging = panel.open === s.id
+  const mustWait = isAnyChanging && !isChanging && look !== null
+  const waits = `waits-${s.id}`
   const isSound = look !== null && look.worked.problems.length === 0
   const isShown = look !== null && words !== null && isAllShown(look.changes, words)
   const reason = plainText(s.reason, 200)
@@ -84,6 +90,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
         </p>
       )}
       {trouble}
+      {mustWait && <p id={waits} className="hint">{FINISH_FIRST}</p>}
       {!isChanging && (
         <div className="actions">
           {isSound && isShown && (
@@ -97,7 +104,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
             </button>
           )}
           {look && (
-            <button {...panel.opener(s.id)} className="button outline" disabled={readOnly} aria-label={`Change it: ${title}`}>
+            <button {...panel.opener(s.id)} className="button outline" disabled={readOnly || mustWait} aria-label={`Change it: ${title}`} aria-describedby={mustWait ? waits : undefined}>
               Change it
             </button>
           )}
