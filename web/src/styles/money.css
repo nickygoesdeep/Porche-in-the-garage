@@ -61,7 +61,7 @@
   display: -webkit-box;
   min-width: 0;
   overflow: hidden;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -70,7 +70,7 @@
 .tile-amount {
   display: block;
   font-size: 1.625rem;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
@@ -83,7 +83,7 @@
 .tile-words {
   display: block;
   font-size: 0.8125rem;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -111,7 +111,7 @@
   align-items: center;
   min-height: 44px;
   color: var(--action-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 .home,
 .home-main,
@@ -289,11 +289,11 @@ a.button {
   flex: 1;
   min-height: 44px;
   color: var(--action-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 p > a {
   color: var(--action-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 .back {
   display: inline-flex;
@@ -305,7 +305,7 @@ p > a {
   margin: -12px 0 -12px -6px;
   padding-right: 8px;
   color: var(--action-text);
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
 }
 .job-actions {
@@ -340,14 +340,14 @@ p > a {
 .facts dd {
   min-width: 0;
   margin: 0;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
   overflow-wrap: anywhere;
 }
 .due {
   font-size: 1.25rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 @media (prefers-reduced-motion: no-preference) {
   .level {

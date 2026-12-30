@@ -26,11 +26,12 @@ nav .rail-only {
   border-radius: 14px;
   color: var(--muted);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 400;
   text-decoration: none;
 }
 .tab[aria-current] {
   background: var(--selected);
   color: var(--action-text);
+  font-weight: 600;
 }
 

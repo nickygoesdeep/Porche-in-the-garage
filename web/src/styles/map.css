@@ -15,10 +15,10 @@
   overflow: hidden;
   border-radius: 12px;
   color: var(--block-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 .block strong {
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }

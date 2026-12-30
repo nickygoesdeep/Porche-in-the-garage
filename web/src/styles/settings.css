@@ -24,7 +24,7 @@
   margin-bottom: 0;
 }
 .address {
-  font-weight: 600;
+  font-weight: 500;
 }
 .address,
 .lead,
@@ -62,7 +62,7 @@
 }
 .was {
   color: var(--muted);
-  font-weight: 500;
+  font-weight: 400;
 }
 .was .icon {
   width: 0.875rem;
@@ -88,7 +88,7 @@
   min-width: 44px;
   min-height: 44px;
   color: var(--action-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 .consent,
 .legal {
@@ -104,5 +104,5 @@
   border-radius: 4px;
   background: none;
   color: var(--warning);
-  font-weight: 700;
+  font-weight: 600;
 }

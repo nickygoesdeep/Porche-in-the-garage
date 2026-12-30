@@ -10,7 +10,7 @@
   border-radius: 14px;
   background: var(--action);
   color: #ffffff;
-  font-weight: 700;
+  font-weight: 600;
   text-align: center;
   cursor: pointer;
 }
@@ -60,7 +60,7 @@ form {
 }
 .field > label:not(.choice),
 legend {
-  font-weight: 700;
+  font-weight: 600;
 }
 legend {
   padding: 0;
@@ -100,7 +100,7 @@ legend {
   top: 50%;
   translate: 0 -50%;
   color: var(--muted);
-  font-weight: 700;
+  font-weight: 600;
 }
 .field .money-input input:not([type='radio']) {
   padding-left: 30px;
@@ -113,7 +113,7 @@ legend {
   top: 50%;
   translate: 0 -50%;
   color: var(--muted);
-  font-weight: 700;
+  font-weight: 600;
 }
 .field .percent-input input:not([type='radio']) {
   padding-right: 36px;
@@ -121,8 +121,8 @@ legend {
 }
 .problem {
   color: var(--warning);
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 .field-row {
   display: grid;

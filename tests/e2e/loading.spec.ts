@@ -57,6 +57,8 @@ test('the app opens without a connection after a single visit', async ({ page, n
   await network.setOffline(true)
   await page.reload()
   await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+  const hasFont = () => document.fonts.load('1rem "Hanken Grotesk"').then((faces) => faces.length > 0, () => false)
+  expect(await page.evaluate(hasFont)).toBe(true)
 })
 
 test('an expired session with no connection still opens the saved copy', async ({ page, network }) => {

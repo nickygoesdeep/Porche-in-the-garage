@@ -11,10 +11,14 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllEnvs())
 
-/** Builds the site as for real, except that nothing is written, and returns its page. */
-async function buildPage(): Promise<string> {
+/** Builds the site as for real, except that nothing is written, and returns its files. */
+async function buildSite() {
   const { output } = (await build({ configFile, logLevel: 'silent', build: { write: false } })) as Rolldown.RolldownOutput
-  const page = output.find((file) => file.fileName === 'index.html')
+  return output
+}
+
+async function buildPage(): Promise<string> {
+  const page = (await buildSite()).find((file) => file.fileName === 'index.html')
   return page?.type === 'asset' ? String(page.source) : ''
 }
 
@@ -28,6 +32,15 @@ it('the page allows its own files and this database, and nothing else', { timeou
   // It counts only for what comes after it.
   expect(page.indexOf('Content-Security-Policy')).toBeLessThan(page.search(/<(script|link)/))
   expect(page.indexOf('charset')).toBeLessThan(1024)
+})
+
+it('serves its own fonts, and puts none inside the css, where the policy would stop it', { timeout: 30_000 }, async () => {
+  const output = await buildSite()
+  const css = output.flatMap((file) => (file.type === 'asset' && file.fileName.endsWith('.css') ? [String(file.source)] : [])).join()
+  expect(css).toContain('Hanken Grotesk')
+  expect(css).not.toContain('data:font')
+  const fonts = output.map((file) => file.fileName).filter((name) => name.endsWith('.woff2'))
+  expect(fonts.map((name) => /^assets\/hanken-grotesk-(.+)-wght-normal-/.exec(name)?.[1]).toSorted()).toEqual(['latin', 'latin-ext', 'vietnamese'])
 })
 
 it.each([

@@ -17,11 +17,11 @@ th,
 td {
   padding: 8px 0;
   border-top: 1px solid var(--line);
-  font-weight: 500;
+  font-weight: 400;
   text-align: left;
 }
 td {
-  font-weight: 700;
+  font-weight: 600;
   text-align: right;
 }
 .accounts,

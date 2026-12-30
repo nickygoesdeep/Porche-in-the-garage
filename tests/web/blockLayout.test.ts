@@ -26,6 +26,11 @@ describe('layoutBlocks', () => {
     expect(undrawn).toEqual([])
   })
 
+  it('leaves enough room for the widest signs of the font', () => {
+    const [block] = layoutBlocks([item('#'.repeat(20), 100_000)], { width: 206, height: 200 }).blocks
+    expect(block!.cut).toBe(true)
+  })
+
   it('lists what is too small even together, never hiding it', () => {
     const { blocks, undrawn } = layoutBlocks([item('Fund', 1_000_000), item('Gas', 10), item('Fun', 5)], PHONE)
     expect(labels(blocks)).toEqual(['Fund'])

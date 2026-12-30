@@ -46,7 +46,8 @@ const AMOUNT_LINE = 1.15
 function textWidth(text: string, size: number): number {
   let ems = 0
   for (const char of text) {
-    if (/[ .,:;'!|iIjl]/.test(char)) ems += 0.36
+    if (/[#Q]/.test(char)) ems += 0.8
+    else if (/[ .,:;'!|iIjl]/.test(char)) ems += 0.36
     else if (/[mwMW@%]/.test(char)) ems += 1.02
     else if (/[A-Z&]/.test(char)) ems += 0.78
     else if (/[\x20-\x7e]/.test(char)) ems += 0.66
