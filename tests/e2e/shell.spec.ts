@@ -126,6 +126,39 @@ test('899 wide is still one column with tabs at the bottom', async ({ page, back
   await expect(menu(page).getByRole('link')).toHaveCount(4)
 })
 
+/** A phone held sideways: the page has the whole screen, and part of it lies under the camera and the round corners. */
+test('nothing goes under the camera of a phone held sideways, and nothing moves without one', async ({ page, backend, person, context }) => {
+  await page.goto('/')
+  const device = await context.newCDPSession(page)
+  const edges = (selector: string) =>
+    page.locator(selector).first().evaluate((e) => {
+      const { left, right } = e.getBoundingClientRect()
+      const { paddingLeft, paddingRight } = getComputedStyle(e)
+      return [left + parseFloat(paddingLeft), innerWidth - right + parseFloat(paddingRight)].map(Math.round)
+    })
+  const insets = (left: number, right: number) => device.send('Emulation.setSafeAreaInsetsOverride', { insets: { left, right, leftMax: left, rightMax: right } })
+  const look = async (selector: string, narrow: number, wide: number) => {
+    for (const [width, own] of [[844, narrow], [932, wide]] as const) {
+      await page.setViewportSize({ width, height: 430 })
+      await insets(0, 0)
+      expect(await edges(selector), `${selector}, ${width} wide`).toEqual([own, own])
+      await insets(59, 44)
+      expect(await edges(selector), `${selector}, ${width} wide with a camera`).toEqual([59, 44])
+    }
+  }
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+  await look('.brand-top', 18, 24)
+  await look('.landing', 18, 24)
+  await insets(0, 0)
+  await open(page, { backend, person }, 844)
+  await look('nav', 6, 24)
+  await look('main.page', 14, 24)
+  // On a page wider than its content there is room enough already.
+  await page.setViewportSize({ width: 1400, height: 844 })
+  expect(await edges('main.page')).toEqual([100, 100])
+  expect(await edges('nav')).toEqual([100, 100])
+})
+
 for (const width of [320, 390, 900, 1280]) {
   test(`every place can be pressed and read at ${width} wide, at both sizes of text`, async ({ page, backend, person }) => {
     await open(page, { backend, person }, width)

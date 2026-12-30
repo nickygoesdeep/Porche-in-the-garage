@@ -85,7 +85,21 @@ export function Activity({ view, onView }: { view: ActivityView; onView: ChangeV
         </Panel>
       )}
       <div className="columns">
-        {/* Each part keeps its place here, so that the search keeps its focus when the width changes. */}
+        {/* First, as on a phone, so that it isn't reached only after every purchase. The list keeps its place here, so that the search keeps its words and focus when the width changes. */}
+        {isWide && (
+          <div className="column at-right">
+            <div className="card line-links">
+              <ToCheckLink asRow />
+              {MORE.map(({ to, name }) => (
+                <a key={to} {...linkTo(to)}>
+                  {name}
+                  <Icon name="next" />
+                </a>
+              ))}
+            </div>
+            <CashFlow isWide />
+          </div>
+        )}
         <div className="column">
           {!isWide && (
             <div className="card line-links">
@@ -138,20 +152,6 @@ export function Activity({ view, onView }: { view: ActivityView; onView: ChangeV
             </div>
           )}
         </div>
-        {isWide && (
-          <div className="column">
-            <div className="card line-links">
-              <ToCheckLink asRow />
-              {MORE.map(({ to, name }) => (
-                <a key={to} {...linkTo(to)}>
-                  {name}
-                  <Icon name="next" />
-                </a>
-              ))}
-            </div>
-            <CashFlow isWide />
-          </div>
-        )}
       </div>
     </>
   )

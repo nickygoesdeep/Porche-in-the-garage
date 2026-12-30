@@ -104,10 +104,19 @@ legend {
   min-height: 44px;
   padding: 0 12px;
   border: 0;
-  outline: 0;
   appearance: none;
   background: none;
   text-overflow: ellipsis;
+}
+/* Safari draws an empty date as today's, and only pales it when the field has a background of its own. Its corners stay inside the outline. */
+.box input[type='date'] {
+  border-radius: 8px;
+  background: var(--card);
+}
+/* An iPhone would put it in the middle. */
+.box input::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: left;
 }
 /* Room for the arrow, which grows with the text. */
 .box select {
@@ -144,9 +153,16 @@ legend {
   margin-left: auto;
   white-space: nowrap;
 }
-.box:has(input:focus-visible, select:focus-visible) {
-  outline: 2px solid var(--action-text);
-  outline-offset: 2px;
+/* The mark of focus is around the whole box. A browser too old for that keeps the one around the field itself. */
+@supports selector(:has(*)) {
+  .box input,
+  .box select {
+    outline: 0;
+  }
+  .box:has(input:focus-visible, select:focus-visible) {
+    outline: 2px solid var(--action-text);
+    outline-offset: 2px;
+  }
 }
 .box:has([aria-invalid]) {
   border-color: var(--warning);

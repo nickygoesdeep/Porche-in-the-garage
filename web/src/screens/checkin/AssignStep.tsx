@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { shortBills } from '../../../../core/src/checkin.js'
 import { formatDay } from '../../../../core/src/dates.js'
 import { summary } from '../../../../core/src/ledger.js'
@@ -19,8 +20,8 @@ export function AssignStep({ nav }: { nav: Nav }) {
   const { noJobYet } = summary(ledger)
   const bills = shortBills(ledger, today)
   const leave = noJobYet > 0 ? `Leave ${formatCents(noJobYet)} for later` : noJobYet < 0 ? 'Sort this out later' : undefined
-  // "Take it all back" is the filled button while it shows.
-  const isTakingAllBack = noJobYet < 0 && offersAll(suggest(ledger, today))
+  // "Take it all back" is the filled button while it shows. Kept between renders, since it goes through every row there is.
+  const isTakingAllBack = useMemo(() => noJobYet < 0 && offersAll(suggest(ledger, today)), [noJobYet, ledger, today])
   return (
     <>
       <Title>Give your money jobs</Title>

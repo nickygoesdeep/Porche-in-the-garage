@@ -47,6 +47,23 @@ async function deadPoints(page: Page, label: string): Promise<string[]> {
   return dead
 }
 
+test('a date has the background of its box, so that Safari can draw an empty one paler than a filled one', async ({ page, backend, person }) => {
+  await world({ backend, person })
+  await open(page, '/activity')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const date = page.getByLabel('Date', { exact: true })
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    const [own, box] = await date.evaluate((e) => [e, e.closest('.box')!].map((x) => getComputedStyle(x).backgroundColor))
+    expect(own).toBe(box)
+    expect(own).toBe(colorScheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(27, 32, 31)')
+  }
+  // It stays inside the outline, round corners and all.
+  const [inner, outer] = await date.evaluate((e) => [e, e.closest('.box')!].map((x) => x.getBoundingClientRect().toJSON()))
+  expect([inner.left - outer.left, inner.top - outer.top, outer.right - inner.right, outer.bottom - inner.bottom].map(Math.round)).toEqual([1, 1, 1, 1])
+  expect(await date.evaluate((e) => getComputedStyle(e).borderRadius)).toBe('8px')
+})
+
 for (const text of [16, 32]) {
   test(`a press anywhere inside its outline reaches the field, with text at ${text}`, async ({ page, backend, person }) => {
     const w = await world({ backend, person })

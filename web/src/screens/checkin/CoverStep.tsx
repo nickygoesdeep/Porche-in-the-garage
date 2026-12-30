@@ -64,7 +64,7 @@ export function CoverStep({ nav }: { nav: Nav }) {
                     <button
                       {...opener}
                       className="button text"
-                      aria-label={`Cover ${job.name}`}
+                      aria-label={`Cover it: ${job.name}`}
                       disabled={readOnly}
                       onClick={() => (setMoved(null), onClick())}
                     >
@@ -98,7 +98,7 @@ function Archived({ job, onBack }: { job: Job; onBack: () => void }) {
       <p className="hint">It's archived, so bring it back to cover it.</p>
       <SaveError save={save} />
       <div className="actions">
-        <button type="button" className="button outline" aria-label={`Bring back ${job.name}`} disabled={readOnly} onClick={() => void bringBack()}>
+        <button type="button" className="button outline" aria-label={`Bring it back: ${job.name}`} disabled={readOnly} onClick={() => void bringBack()}>
           Bring it back
         </button>
       </div>

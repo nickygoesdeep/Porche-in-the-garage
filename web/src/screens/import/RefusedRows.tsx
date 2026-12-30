@@ -58,7 +58,7 @@ export function RefusedRows({ errors, text, accountId, panel, added, onAdded }: 
                   <span>Added by hand.</span>
                 </p>
               ) : (
-                <button type="button" {...panel.opener(name)} className="button text" disabled={readOnly} aria-label={`Add line ${line} by hand`}>
+                <button type="button" {...panel.opener(name)} className="button text" disabled={readOnly} aria-label={`Add it by hand: line ${line}`}>
                   Add it by hand
                 </button>
               )}

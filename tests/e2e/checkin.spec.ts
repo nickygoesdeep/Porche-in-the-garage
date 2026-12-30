@@ -229,7 +229,7 @@ test.describe('keeping the place', () => {
     await reaches(page, TITLES.cover)
     await expect.poll(async () => (await kept(w))?.step).toBe('cover')
     const release = network.hold('/rpc/assign_money')
-    await button(page, 'Cover Fun').click()
+    await button(page, 'Cover it: Fun').click()
     await button(page, 'Move money').click()
     await button(page, 'Leave it for later').click()
     await page.getByRole('link', { name: 'Close the check-in' }).click()
@@ -808,7 +808,7 @@ test('every step there is something for, in order, with the work done in each', 
 
   await reaches(page, TITLES.cover)
   await expect(progress(page)).toHaveText('Step 3 of 6')
-  await button(page, 'Cover Fun').click()
+  await button(page, 'Cover it: Fun').click()
   await expect(page.getByLabel('Amount')).toHaveValue('38')
   await button(page, 'Move money').click()
   await expect(page.getByText('Nothing is overspent now.')).toBeVisible()
@@ -863,7 +863,7 @@ const LAST: { title: string; opens: string; filled: string; prepare: (w: World) 
     },
   },
   {
-    title: TITLES.cover, opens: 'Cover Fun', filled: 'Move money',
+    title: TITLES.cover, opens: 'Cover it: Fun', filled: 'Move money',
     prepare: async (w) => {
       await w.job('Fun', 'spending')
       await w.spend('Fun', usd(38))
@@ -959,7 +959,7 @@ for (const text of [16, 32] as const) {
     await fits('a new bill')
     await button(page, /^Leave/).click()
     await reaches(page, TITLES.cover)
-    await button(page, 'Cover Fun').click()
+    await button(page, 'Cover it: Fun').click()
     await fits('covering')
     await button(page, /^Leave/).click()
     await reaches(page, TITLES.assign)
@@ -1274,11 +1274,11 @@ test('an archived job that is overspent can be brought back and covered', async 
   await next(page)
   await reaches(page, TITLES.cover)
   await expect(page.getByText("It's archived, so bring it back to cover it.")).toBeVisible()
-  await expect(button(page, 'Cover Fun')).toHaveCount(0)
+  await expect(button(page, 'Cover it: Fun')).toHaveCount(0)
   expect(await faults(page)).toEqual([])
-  await button(page, 'Bring back Fun').click()
-  await expect(button(page, 'Cover Fun')).toBeFocused()
-  await button(page, 'Cover Fun').click()
+  await button(page, 'Bring it back: Fun').click()
+  await expect(button(page, 'Cover it: Fun')).toBeFocused()
+  await button(page, 'Cover it: Fun').click()
   await button(page, 'Move money').click()
   await expect(page.getByText('Nothing is overspent now.')).toBeVisible()
   expect((await w.find('Fun')).archived).toBe(false)

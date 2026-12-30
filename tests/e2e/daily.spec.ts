@@ -4,7 +4,7 @@ import { billStatus } from '../../core/src/shortfall.js'
 import { updateAccount } from '../../data/accounts.js'
 import { removeJob } from '../../data/jobs.js'
 import { markBillPaid, updateJob } from '../../data/writes.js'
-import { faults } from './faults.js'
+import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
 import { expect, giveAll, heading, notices, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
 
@@ -112,7 +112,7 @@ test.describe('an overspent job', () => {
     expect(await w.free()).toBe(usd(562))
     await signIn(page)
     await expect(page.getByRole('link', { name: /^Dining −\$38\.00 Overspent$/ })).toBeVisible()
-    await page.getByRole('link', { name: 'Cover Dining' }).click()
+    await page.getByRole('link', { name: 'Cover it: Dining' }).click()
     await expect(heading(page, 'Dining')).toBeVisible()
     await button(page, 'Cover $38').click()
     await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('38')
@@ -181,7 +181,7 @@ test.describe('an overspent job', () => {
     await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Spending'])
     await expect(main.getByText('$562 has no job yet')).toHaveCount(1)
     expect(await faults(page)).toEqual([])
-    await main.getByRole('link', { name: 'Cover Dining' }).click()
+    await main.getByRole('link', { name: 'Cover it: Dining' }).click()
     await expect(heading(page, 'Dining')).toBeFocused()
   })
 })
@@ -786,9 +786,43 @@ test.describe('Home', () => {
     await expect(list.locator('.job-line')).toHaveCount(isWide(page) ? 3 : 2)
     await expect(list).toContainText(`$500 short, due ${formatDay(addDays(today, 10), today)}`)
     await expect(list.getByRole('link', { name: 'See all jobs' })).toHaveCount(isWide(page) ? 0 : 1)
-    await expect(page.getByRole('link', { name: 'Cover Dining' })).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Cover it: Dining' })).toHaveCount(1)
     expect(await faults(page)).toEqual([])
   })
+
+  test('offers no way to cover an archived job, whose line still opens it', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await updateJob(w.db, w.jobs.Dining!, { archived: true }, { today })
+    await w.spend('Dining', usd(138))
+    await signIn(page)
+    const list = page.getByRole('region', { name: isWide(page) ? 'Jobs' : 'Needs attention' })
+    const line = list.getByRole('link', { name: /^Dining −\$\d+\.00 / })
+    await expect(line).toBeVisible()
+    await expect(page.getByRole('link', { name: /^Cover/ })).toHaveCount(0)
+    expect(await faults(page)).toEqual([])
+    await line.click()
+    await expect(heading(page, 'Dining')).toBeFocused()
+    await expect(button(page, 'Bring it back')).toBeVisible()
+  })
+
+  for (const size of [16, 32] as const) {
+    test(`the next bills, one with a long name, fit every width with text of ${size}px`, async ({ page, backend, person }) => {
+      test.skip(isWide(page), 'a panel of a phone')
+      const w = await everyday({ backend, person })
+      await w.account('Rainy day', 'savings', usd(5000))
+      const bill = { target: usd(1234.56), dueDate: addDays(today, 10), repeat: 'monthly' } as const
+      await w.job('Homeowners insurance for the house and the garage', 'bill', bill, usd(1234.56))
+      await w.job('Rent', 'bill', { ...bill, target: usd(500) }, usd(500))
+      await setTextSize(page, size)
+      await signIn(page)
+      const bills = page.getByRole('region', { name: 'Next bills' })
+      await expect(bills.getByRole('link', { name: /^Homeowners .* Ready$/ })).toBeVisible()
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+      // They were there to be looked at in one column.
+      await page.setViewportSize({ width: 320, height: 844 })
+      await expect(bills.locator('.bills .words')).toHaveCount(2)
+    })
+  }
 
   test('shows the next bills on a phone when nothing needs attention', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })

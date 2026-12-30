@@ -608,6 +608,13 @@ p.words.note > .icon,
   outline: 2px solid var(--action-text);
   outline-offset: 2px;
 }
+/* For a browser too old for that, since the field with the focus can't be seen. */
+@supports not selector(:has(*)) {
+  .file-choice .button:focus-within {
+    outline: 2px solid var(--action-text);
+    outline-offset: 2px;
+  }
+}
 .refused {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

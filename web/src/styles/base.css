@@ -88,7 +88,7 @@ h3:focus {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   max-width: 75rem;
-  padding: 12px 14px 24px;
+  padding: 12px max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left));
 }
 /* One column, or a wide one with a narrow one beside it */
 .columns,
@@ -100,8 +100,8 @@ h3:focus {
 }
 @media (min-width: 56.25em) {
   .page {
-    width: calc(100% - 48px);
-    margin: 0 auto;
+    /* In the middle once it is as wide as it gets, and before that clear of a phone's camera. */
+    margin: 0 max(24px, env(safe-area-inset-right), calc((100% - 75rem) / 2)) 0 max(24px, env(safe-area-inset-left), calc((100% - 75rem) / 2));
     padding: 20px 0 32px;
     gap: 16px;
   }
@@ -111,6 +111,10 @@ h3:focus {
   }
   .column {
     gap: 16px;
+  }
+  /* The narrow one, where it comes first for the keyboard and for screen readers */
+  .column.at-right {
+    grid-area: 1 / 2;
   }
 }
 @media (min-width: 68.75em) {
@@ -315,10 +319,14 @@ h3:focus {
   grid-column: 2;
   display: flex;
   flex-wrap: wrap;
-  margin: 0 0 -10px -13px;
+  margin: 0 -7px -10px -13px;
   font-size: 1rem;
 }
-/* With nothing to say it still has to exist, so that what comes into it is read out, but takes no room. */
+/* So that the words of two of them stand 20px apart. */
+.notice-actions > .button.text {
+  padding-right: 6px;
+}
+/* With nothing to say they take no room. A status has to exist before there are words in it, or they aren't read out. */
 .notices:empty,
 [role='status']:empty {
   position: absolute;

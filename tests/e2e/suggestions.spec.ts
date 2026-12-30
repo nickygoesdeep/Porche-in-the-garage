@@ -656,6 +656,27 @@ test('what approving does to the figures is a table of now and after', async ({ 
   await expect(card(page, '2 purchases').getByRole('table', { name: 'Altogether' })).toContainText(figure('Everyday balance', '$1,000.00', '$997.00'))
 })
 
+test('"Decline all" waits too while a form is open in another piece of work, and says why', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  await ai.suggest('purchases', [buy(w, 1)], 'June')
+  await ai.suggest('purchases', [buy(w, 2, 'Bakery')], 'June')
+  await ai.suggest('purchases', [buy(w, 3, 'Book Nook')])
+  await open(page)
+  await button(page, /^Change it: .*Book Nook/).click()
+  const decline = button(page, 'Decline all 2')
+  await expect(decline).toBeDisabled()
+  await expect(decline).toHaveAccessibleDescription("Finish the one you're changing first.")
+  await expect(together(page, 2).getByText("Finish the one you're changing first.")).toBeVisible()
+  // Approving them needs no question, so it still works.
+  await expect(button(page, 'Approve all 2')).toBeEnabled()
+  expect(await faults(page)).toEqual([])
+  await button(page, 'Cancel').click()
+  await expect(together(page, 2).getByText('Finish the one')).toHaveCount(0)
+  await decline.click()
+  await expect(page.getByRole('region', { name: 'Decline all 2?' })).toBeVisible()
+})
+
 test('only the first open group has a filled button, and a form or question takes its place', async ({ page, backend, person }) => {
   const w = await world({ backend, person })
   const ai = await helper({ backend, person })

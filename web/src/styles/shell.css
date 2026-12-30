@@ -8,7 +8,7 @@ nav {
   inset: auto 0 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 6px 6px max(16px, env(safe-area-inset-bottom));
+  padding: 6px max(6px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
   border-top: 1px solid var(--edge);
   background: var(--card);
 }
@@ -60,7 +60,7 @@ nav .bar-only {
     flex-wrap: wrap;
     align-items: center;
     gap: 0 32px;
-    padding: 0 max(24px, calc((100% - 75rem) / 2));
+    padding: 0 max(24px, env(safe-area-inset-right), calc((100% - 75rem) / 2)) 0 max(24px, env(safe-area-inset-left), calc((100% - 75rem) / 2));
     border-top: 0;
     border-bottom: 1px solid var(--edge);
   }

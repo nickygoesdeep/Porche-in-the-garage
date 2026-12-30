@@ -108,17 +108,22 @@ function Open({ group, ledger, ctx, approving, panel, isChanging, isWide, isFill
       </div>
       {shown.length > 1 && (
         <div className="column together">
-          <Together {...{ group, ledger, ctx, approving, panel, isFilled, isAsking, onAsk, decide, looks }} trouble={troubleAt(group.id)} />
+          <Together {...{ group, ledger, ctx, approving, panel, isFilled, isAsking, onAsk, decide, looks }} isAnyChanging={isChanging} trouble={troubleAt(group.id)} />
         </div>
       )}
     </div>
   )
 }
 
-type TogetherProps = Pick<Props, 'group' | 'ledger' | 'ctx' | 'approving' | 'panel' | 'isFilled' | 'isAsking' | 'onAsk' | 'decide'> & { looks: ReturnType<typeof lookAtEach>; trouble: ReactNode }
+type TogetherProps = Pick<Props, 'group' | 'ledger' | 'ctx' | 'approving' | 'panel' | 'isFilled' | 'isAsking' | 'onAsk' | 'decide'> & {
+  looks: ReturnType<typeof lookAtEach>
+  /** One of these, or one in another group, has its form open. */
+  isAnyChanging: boolean
+  trouble: ReactNode
+}
 
 /** What all of those shown come to, one after another. */
-function Together({ group: { id, shown }, ledger, ctx, approving, panel, isFilled, isAsking, onAsk, decide, looks, trouble }: TogetherProps) {
+function Together({ group: { id, shown }, ledger, ctx, approving, panel, isFilled, isAsking, onAsk, decide, looks, isAnyChanging, trouble }: TogetherProps) {
   const { readOnly, today } = useApp()
   const { each, total } = useMemo(() => lookAtAll(shown, ledger, ctx), [shown, ledger, ctx])
   const inTheWay = each.filter((e) => e.worked.problems.length > 0)
@@ -173,7 +178,7 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, isFille
         </p>
       )}
       {trouble}
-      {isChanging && <p id={waits} className="hint">{FINISH_FIRST}</p>}
+      {isAnyChanging && <p id={waits} className="hint">{FINISH_FIRST}</p>}
       <div className="actions">
         <button
           className={isFilled ? 'button' : 'button outline'}
@@ -183,7 +188,8 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, isFille
         >
           Approve all {n}
         </button>
-        <button ref={opener} className="button text" disabled={readOnly || isChanging} aria-expanded={isAsking} aria-describedby={isChanging ? waits : undefined} onClick={() => onAsk(!isAsking)}>
+        {/* A form anywhere on the page takes the place of its question. */}
+        <button ref={opener} className="button text" disabled={readOnly || isAnyChanging} aria-expanded={isAsking} aria-describedby={isAnyChanging ? waits : undefined} onClick={() => onAsk(!isAsking)}>
           Decline all {n}
         </button>
       </div>

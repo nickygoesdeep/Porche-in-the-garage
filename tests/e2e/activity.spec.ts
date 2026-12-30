@@ -205,6 +205,34 @@ test.describe('the list', () => {
     await expect(filled).toHaveText(['Add it'])
   })
 
+  test('is reached by keyboard after what stands beside it on a desktop, and stays at the left', async ({ page, backend, person }, { project }) => {
+    test.skip(project.name !== 'desktop', 'one column on a phone')
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    const order = [
+      page.getByRole('link', { name: /^Things to check/ }), page.getByRole('link', { name: 'Past imports' }), page.getByRole('link', { name: '"Always do this" rules' }),
+      page.getByLabel('Search'),
+    ]
+    await button(page, 'Add').focus()
+    for (const next of order) {
+      await page.keyboard.press('Tab')
+      await expect(next).toBeFocused()
+    }
+    const texts = await page.locator('main').innerText()
+    expect(texts.indexOf('Money in and out')).toBeLessThan(texts.indexOf('Corner Cafe'))
+    // Drawn as before: the list at the left and those at the right, both from the same line.
+    for (const width of [1280, 900]) {
+      await page.setViewportSize({ width, height: 844 })
+      const list = (await page.locator('.column', { has: page.locator('.activity-list') }).last().boundingBox())!
+      const side = (await page.locator('.column', { has: page.locator('.cash-flow') }).last().boundingBox())!
+      expect(side.y).toBe(list.y)
+      expect(side.x).toBeCloseTo(list.x + list.width + 16, 0)
+      expect(side.width).toBeCloseTo(width === 1280 ? 360 : 300, 0)
+    }
+  })
+
   test('keeps the search, and the place in it, when the window is made narrow', async ({ page, backend, person }, { project }) => {
     test.skip(project.name !== 'desktop', 'a phone does not change width like this')
     const w = await everyday({ backend, person })
@@ -214,6 +242,11 @@ test.describe('the list', () => {
     await page.getByLabel('Search').fill('cafe')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(button(page, 'Filters')).toBeVisible()
+    await expect(page.getByLabel('Search')).toHaveValue('cafe')
+    await expect(page.getByLabel('Search')).toBeFocused()
+    // And wide again.
+    await page.setViewportSize({ width: 900, height: 844 })
+    await expect(page.locator('.columns > .column')).toHaveCount(2)
     await expect(page.getByLabel('Search')).toHaveValue('cafe')
     await expect(page.getByLabel('Search')).toBeFocused()
   })

@@ -265,7 +265,7 @@
   display: flex;
   align-items: center;
   min-height: 3.5rem;
-  padding-inline: 18px;
+  padding-inline: max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right));
 }
 .landing {
   gap: 32px;
@@ -305,7 +305,7 @@
 @media (max-width: 56.1875em) {
   /* Nothing here is a panel, so all of it stands in line with the name. */
   .landing {
-    padding: 18px 18px 24px;
+    padding: 18px max(18px, env(safe-area-inset-right)) 24px max(18px, env(safe-area-inset-left));
   }
   .landing > .legal-links {
     margin-top: -20px;
@@ -328,7 +328,7 @@
     min-height: 3.75rem;
     border-bottom: 1px solid var(--edge);
     background: var(--card);
-    padding-inline: max(24px, calc((100% - 75rem) / 2));
+    padding-inline: max(24px, env(safe-area-inset-left), calc((100% - 75rem) / 2)) max(24px, env(safe-area-inset-right), calc((100% - 75rem) / 2));
   }
   .landing {
     grid-template-columns: minmax(0, 29fr) minmax(0, 43fr);

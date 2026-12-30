@@ -81,7 +81,7 @@ test('a file with one bad row: seen first, imported, not imported twice, and und
 test('a refused row is added by hand, before importing', async ({ page, backend, person }) => {
   const w = await start(page, { backend, person })
   await choose(page, 'Everyday', bankFile('one-bad-row'))
-  await button(page, 'Add line 5 by hand').click()
+  await button(page, 'Add it by hand: line 5').click()
   await expect(page.getByRole('heading', { name: 'Line 5, by hand' })).toBeFocused()
   await expect(page.locator('main .button:not(.outline, .text)')).toHaveText(['Add it'])
   await page.getByLabel('Who did you pay?').fill('Juniper Bakery')
@@ -104,7 +104,7 @@ test('a row being added by hand stays open while the rest is imported, with the 
   await choose(page, 'Everyday', bankFile('one-bad-row'))
   const filled = page.locator('main .button:not(.outline, .text)')
   await expect(filled).toHaveText(['Import 4 transactions'])
-  await button(page, 'Add line 5 by hand').click()
+  await button(page, 'Add it by hand: line 5').click()
   await page.getByLabel('Who did you pay?').fill('Juniper Bakery')
   await button(page, 'Import 4 transactions').click()
   await expect(page.getByRole('heading', { name: 'Imported 4 transactions' })).toBeFocused()
@@ -399,7 +399,7 @@ for (const size of [16, 32] as const) {
       })
       expect(under, `under the last line at ${width}`).toBeCloseTo(0, 0)
     }
-    await button(page, 'Add line 5 by hand').click()
+    await button(page, 'Add it by hand: line 5').click()
     await expect(page.getByRole('heading', { name: 'Line 5, by hand' })).toBeVisible()
     expect(await faultsAtEveryWidth(page), 'a line by hand').toEqual({})
     await button(page, 'Cancel').click()
