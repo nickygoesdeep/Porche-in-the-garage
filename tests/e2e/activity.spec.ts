@@ -6,7 +6,7 @@ import { enterBalance } from '../../data/accounts.js'
 import { dismiss, loadDismissals } from '../../data/suggestions.js'
 import { removeJob } from '../../data/jobs.js'
 import { loadRules } from '../../data/rules.js'
-import { addTxns, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
+import { addTxns, deleteTxn, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
 import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
 import { expect, heading, notices, signIn, test } from './fixtures.js'
 import { difference } from './pixels.js'
@@ -1017,16 +1017,57 @@ test.describe('things to check', () => {
       await w.job('Dining', 'spending', {}, usd(100))
       await w.ready()
       await add(w, 'Corner Cafe', 50, { on: 'Visa', job: 'Dining', confirmed: false })
+      if (way === 'together') await add(w, 'Lantern Books', 25, { on: 'Visa', job: 'Dining', confirmed: false })
       await signIn(page)
       await activity(page)
       await page.getByRole('link', { name: /^Things to check/ }).click()
-      await expect(page.getByText('$50 of it comes off the old balance on Visa, so it goes to no job.').first()).toBeVisible()
-      await button(page, way === 'together' ? "That one's right" : "That's right").click()
+      await expect(page.getByText(`${way === 'together' ? '$75' : '$50'} of it comes off the old balance on Visa, so it goes to no job.`)).toBeVisible()
+      await button(page, way === 'together' ? 'All 2 are right' : "That's right").click()
       await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
       expect(await find(w, 'Corner Cafe')).toMatchObject({ confirmed: true, debtPortion: usd(50), splits: [{ jobId: null, amount: usd(50) }] })
       expect([await w.holds('Dining'), await w.free()]).toEqual([usd(100), usd(900)])
     })
   }
+
+  test('one purchase with a job already chosen is asked about once, and two can be confirmed together', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await expect(button(page, "That's right")).toHaveCount(1)
+    await expect(page.getByText(/already chose a job/)).toHaveCount(0)
+    await expect(button(page, /(is|are|one's) right$/)).toHaveCount(0)
+
+    await add(w, 'Lantern Books', -20, { job: 'Dining', confirmed: false })
+    await page.reload()
+    await expect(page.getByText('Your "always do this" rules, or an AI, already chose a job for 2 transactions. Look them over below first.')).toBeVisible()
+    // One of them is deleted on another device, so what was asked for is refused and only one is left.
+    await deleteTxn(w.db, await find(w, 'Lantern Books'))
+    await button(page, 'All 2 are right').click()
+    await expect(button(page, "That's right")).toHaveCount(1)
+    await expect(page.getByText(/already chose a job/)).toHaveCount(0)
+    await expect(page.getByRole('main').getByRole('alert')).toBeVisible()
+    await button(page, "That's right").click()
+    await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+    expect(await find(w, 'Corner Cafe')).toMatchObject({ confirmed: true })
+  })
+
+  test('the only one with a job already chosen says itself what confirming it does', async ({ page, backend, person }) => {
+    const w = new World({ backend, person })
+    await w.account('Everyday', 'checking', usd(1000))
+    await w.account('Visa', 'card', usd(-500), usd(500))
+    await w.job('Dining', 'spending', {}, usd(100))
+    await w.ready()
+    await add(w, 'Big Shop', -120, { job: 'Dining' })
+    await add(w, 'Corner Cafe', 50, { on: 'Visa', job: 'Dining', confirmed: false })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    const refund = page.getByRole('listitem').filter({ hasText: 'Corner Cafe' })
+    await expect(refund).toContainText('$50 of it comes off the old balance on Visa, so it goes to no job.')
+    await expect(refund).toContainText('Dining will be overspent by $20.')
+  })
 
   test('a job that is overspent is offered with a real minus', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })

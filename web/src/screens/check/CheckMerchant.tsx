@@ -25,11 +25,13 @@ import { TxnRow } from '../../ui/TxnRow.js'
 
 interface Props {
   group: CheckGroup
+  /** The only purchase with a job already chosen. With more, what confirming them does is said above the list. */
+  isOnlyPicked: boolean
   onDone: (text: string, before: Ledger) => void
 }
 
 /** Rows from one merchant, to give one job. A job a rule chose is filled in already. */
-export function CheckMerchant({ group, onDone }: Props) {
+export function CheckMerchant({ group, isOnlyPicked, onDone }: Props) {
   const { db, data, today, readOnly } = useApp()
   const { ledger, rules } = data
   const { rows, bankName, total, isSplit } = group
@@ -97,7 +99,7 @@ export function CheckMerchant({ group, onDone }: Props) {
         <p className="hint">Did you pay this from another account? Then open {rows.length === 1 ? 'it' : 'each one'} and say it's a move between your accounts.</p>
       )}
       {canRule && <CheckField label={`Always do this for ${bankName}`} checked={always} onChange={setAlways} />}
-      {typed !== null && <WillDo after={withJobs(ledger, given)} />}
+      {(typed !== null || isOnlyPicked) && <WillDo after={withJobs(ledger, given)} />}
       <SaveError save={save} />
       <div className="actions">
         {!isUnfinished && (

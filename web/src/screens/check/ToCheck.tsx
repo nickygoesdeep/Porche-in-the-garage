@@ -79,20 +79,27 @@ export function ToCheck({ onAsking }: { onAsking?: (isOpen: boolean) => void }) 
         {groups.length > 0 && (
           <section className="card">
             <h2>What was it for?</h2>
-            {picked.length > 0 && (
+            {picked.length > 1 && (
               <div className="chosen">
-                <p>Your "always do this" rules, or your assistant, already chose a job for {count(picked.length, 'transaction')}. Look them over below first.</p>
+                <p>Your "always do this" rules, or an AI, already chose a job for {count(picked.length, 'transaction')}. Look them over below first.</p>
                 <OldBalanceNote given={picked} />
                 <WillDo after={withJobs(ledger, picked)} />
                 <SaveError save={save} />
                 <button className="button outline" disabled={readOnly || save.busy} onClick={confirmPicked}>
-                  {picked.length === 1 ? "That one's right" : `All ${picked.length.toLocaleString('en-US')} are right`}
+                  All {picked.length.toLocaleString('en-US')} are right
                 </button>
               </div>
             )}
+            {/* Confirming them together can fail with only one of them left, and the block gone. */}
+            {picked.length === 1 && <SaveError save={save} />}
             <ul className="asks">
               {groups.slice(0, shown).map((group, i) => (
-                <CheckMerchant key={group.key} group={group} onDone={(text, before) => answered(pairs.length + i, text)(before)} />
+                <CheckMerchant
+                  key={group.key}
+                  group={group}
+                  isOnlyPicked={picked.length === 1 && picked[0]!.txn.id === group.rows[0]!.id}
+                  onDone={(text, before) => answered(pairs.length + i, text)(before)}
+                />
               ))}
             </ul>
             {groups.length > shown && (

@@ -514,7 +514,7 @@ test.describe('a bill', () => {
     await page.getByLabel('How much is it?').fill('520')
     await page.getByLabel('How often').selectOption({ label: 'Every week' })
     await button(page, 'Save').click()
-    await expect(page.getByText('Saved. Check the next due date below.')).toBeVisible()
+    await expect(page.getByText('Saved. Check the next due date.', { exact: true })).toBeVisible()
     await expect(page.getByText(`${day(due)}, then ${day(addDays(due, 7))}`)).toBeVisible()
     await expect(page.getByText(`$20 short, due ${day(due)}`)).toBeVisible()
     expect(await w.find('Rent')).toMatchObject({ target: usd(520), repeat: 'weekly', dueDate: due, name: 'Rent' })
@@ -662,6 +662,19 @@ test.describe('archiving', () => {
     await button(page, 'Archive it').click()
     await expect(page.getByText('This job is archived')).toBeVisible()
     expect((await w.find('Trip')).archived).toBe(true)
+  })
+
+  test('a goal with no date says how far it is from its target, until it was reached and spent', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.job('Trip', 'goal', { target: usd(400) }, usd(100))
+    await signIn(page)
+    await openJob(page, 'Trip')
+    await expect(page.getByText('Trip is $300 from its target.')).toBeVisible()
+    await w.assign(null, 'Trip', usd(300))
+    await w.spend('Trip', usd(400))
+    await page.reload()
+    await expect(page.getByText('You reached this goal and used it')).toBeVisible()
+    await expect(page.getByText('from its target')).toHaveCount(0)
   })
 })
 

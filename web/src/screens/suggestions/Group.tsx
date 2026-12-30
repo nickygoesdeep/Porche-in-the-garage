@@ -156,7 +156,7 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, isFille
           </p>
         ) : (
           <p>
-            <Words said={{ tone: 'note', text: "They can't be approved all at once until each one above can be." }} />
+            <Words said={{ tone: 'note', text: "They can't be approved all at once until each one by itself can be." }} />
           </p>
         )
       ) : (
@@ -174,7 +174,7 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, isFille
       )}
       {doubles > 0 && (
         <p>
-          <Words said={{ tone: 'note', text: doubles === 1 ? '1 of these may be a double. It says so above.' : `${doubles.toLocaleString('en-US')} of these may be doubles. Each says so above.` }} />
+          <Words said={{ tone: 'note', text: doubles === 1 ? '1 of these may be a double. It says so on its own card.' : `${doubles.toLocaleString('en-US')} of these may be doubles. Each says so on its own card.` }} />
         </p>
       )}
       {trouble}

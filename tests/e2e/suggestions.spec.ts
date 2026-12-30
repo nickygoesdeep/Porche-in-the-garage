@@ -178,13 +178,13 @@ test('what may be there already, or be suggested twice, is said and stops nothin
   await expect(known).toHaveCount(1)
   const twice = page.getByText(`This may be the same as in another suggestion here: Books, $30, ${formatDay(w.today, w.today)}`)
   await expect(twice).toHaveCount(1)
-  await expect(together(page, 3)).toContainText('2 of these may be doubles. Each says so above.')
+  await expect(together(page, 3)).toContainText('2 of these may be doubles. Each says so on its own card.')
 
   await button(page, /^Change it: 2 purchases/).click()
   await page.getByRole('checkbox', { name: 'Leave this out: Purchase: Cafe, $12.50' }).check()
   await button(page, 'Use these changes').click()
   await expect(known).toHaveCount(0)
-  await expect(together(page, 3)).toContainText('1 of these may be a double. It says so above.')
+  await expect(together(page, 3)).toContainText('1 of these may be a double. It says so on its own card.')
   await button(page, 'Approve all 3').click()
   await expect(said(page, 'All 3 saved.')).toBeVisible()
 })
@@ -511,6 +511,16 @@ test('the group shows what all of it does together', async ({ page, backend, per
   await expect(card(page, 'Move $150 to Tires')).toContainText(figure('Free money', '$950.00', '$800.00'))
   await expect(card(page, 'Move $150 to Tires').getByRole('button', { name: /^Approve/ })).toHaveCount(0)
   await expect(together(page, 3)).toContainText(figure('Free money', '$950.00', '$550.00'))
+})
+
+test("one that can't be approved by itself stops all of them, and it says so", async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  await ai.suggest('plan', [move(w.jobs.Rent!, 2000)], 'Plan')
+  await ai.suggest('plan', [move(w.jobs.Dining!, 1)], 'Plan')
+  await open(page)
+  await expect(together(page, 2)).toContainText("They can't be approved all at once until each one by itself can be.")
+  await expect(button(page, 'Approve all 2')).toBeDisabled()
 })
 
 test('two that are too much together say so, and one by itself has nothing for all', async ({ page, backend, person }) => {

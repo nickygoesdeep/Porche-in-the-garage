@@ -53,7 +53,8 @@ function JobDetails({ job }: { job: Job }) {
   const isWide = useIsWide()
   const standing = jobStanding(job, ledger, today)
   const { available, overspent, state } = standing
-  const need = overspent || job.archived ? null : needNow(job, ledger, today)
+  // A goal that was reached and used is not behind, though it is empty.
+  const need = overspent || job.archived || state === 'spent' ? null : needNow(job, ledger, today)
 
   const isPart = hasCovered && overspent && !stale
   const news = !hasCovered ? said?.text : stale ? 'Money moved.' : isPart ? `Money moved. It's still overspent by ${formatCents(-available)}.` : 'Covered.'
@@ -153,7 +154,7 @@ function JobDetails({ job }: { job: Job }) {
           )}
           {panel.open === 'edit' && (
             <Panel title="Edit this job">
-              <EditJob job={job} onDone={done(job.kind === 'bill' ? 'Saved. Check the next due date below.' : 'Saved.')} onCancel={close} />
+              <EditJob job={job} onDone={done(job.kind === 'bill' ? 'Saved. Check the next due date.' : 'Saved.')} onCancel={close} />
             </Panel>
           )}
           {panel.open === 'archive' && (
