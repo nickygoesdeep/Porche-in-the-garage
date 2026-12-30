@@ -106,3 +106,53 @@ section {
   border: 1px solid var(--muted);
   background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 4px);
 }
+
+/* How full a job is. The words beside it say the same. */
+.meter {
+  display: block;
+  height: 6px;
+  margin: 7px 0 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--track);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--goal);
+}
+.meter.bill i {
+  background: var(--bill);
+}
+.meter.spending i {
+  background: var(--spending);
+}
+
+/* A status in words, always with an icon unless it is plain */
+.words {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.words > span {
+  min-width: 0;
+}
+.words .icon {
+  margin-top: 1px;
+}
+.words.good {
+  color: inherit;
+}
+.words.warning {
+  color: var(--warning);
+}
+.words.soon,
+.words.note,
+.words.plain {
+  color: var(--muted);
+  font-weight: 400;
+}

@@ -70,11 +70,14 @@ Amounts in lists sit at the right and never wrap. A minus there is a real minus 
 - **Buttons** (`.button`, `.button.outline`, `.button.text`): filled, quiet and words only; 8px corners, 44px high, 600. When a form opens, the screen's other filled button turns quiet.
 - **Fields** (`.field` around `.box`): label above, box 46px high, 8px corners, `--field` outline, `$` inside at the left. A press anywhere inside the outline reaches the field. An error has a red outline, an icon and words underneath.
 - **Radio and tick** (`.choice`): a 20px mark in a 44px row, the whole row pressed.
+- **Large figure** (`.figure`): the amount on a line of its own, then the words that finish its sentence.
+- **Job row** (`.job-line`): name and amount, bar, then status; one line where the list is at least 36rem wide. An overspent one has a second link, "Cover it", in the same row.
+- **Status** (`.words`): `warning` is red with a triangle, `soon` grey with a clock, `note` grey with a circled exclamation mark, `good` ink with a tick, `plain` grey without an icon.
 - **Bar** (`.meter`): 6px, rounded, hidden from screen readers because the words beside it say the same. None when a job has no target.
 - **Notice** (`.notice`): a panel under the title with an icon, words, and its actions as teal words.
 - **Question in place** (`.inset`): opens under what it is about, in the same panel. No pop-up windows.
 - **Icons** (`.icon`): one thin line style, sized in `rem`, all in `web/src/ui/Icon.tsx`.
-- **Focus** (`:focus-visible`): a 2px `--action-text` outline, 2px away; on a field it is around the whole `.box`.
+- **Focus** (`:focus-visible`): a 2px `--action-text` outline, 2px away; on a field it is around the whole `.box`, and on a row of the job lists it touches the row, so that it never crosses the heading above.
 - **Movement** (`.block`): only the map settling, and off when the device asks for reduced motion.
 
 ## Money map

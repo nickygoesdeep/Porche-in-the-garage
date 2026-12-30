@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { jobStanding } from '../../core/src/standing.js'
 import type { Job, Ledger } from '../../core/src/types.js'
 import { changesTo, emptyJobFields, fieldsOfJob, readJobFields } from '../../web/src/lib/jobFields.js'
-import { billWords, tileWords } from '../../web/src/lib/jobWords.js'
+import { billWords, jobWords } from '../../web/src/lib/jobWords.js'
 import { freeMoneyTitle } from '../../web/src/lib/moneyBlocks.js'
 import { homeTiles } from '../../web/src/lib/homeTiles.js'
 import { failedNews } from '../../web/src/lib/saveNews.js'
@@ -13,18 +13,18 @@ import { account, assign, job, jobTxn, ledger, usd } from '../core/build.js'
 const TODAY = '2026-01-20'
 const world = (over: Partial<Ledger>) => ledger({ accounts: [account('checking', 'checking', usd(5000))], ...over })
 const bill = (over: Partial<Job> = {}) => job('b', { kind: 'bill', target: usd(100), dueDate: '2026-02-01', repeat: 'monthly', ...over })
-const say = (j: Job, over: Partial<Ledger> = {}) => tileWords(j, jobStanding(j, world({ jobs: [j], ...over }), TODAY), TODAY)
+const say = (j: Job, over: Partial<Ledger> = {}) => jobWords(j, jobStanding(j, world({ jobs: [j], ...over }), TODAY), TODAY)
 const sayBill = (j: Job, over: Partial<Ledger> = {}) => billWords(jobStanding(j, world({ jobs: [j], ...over }), TODAY))
 
-describe('what a tile says', () => {
+describe("what a job's status says", () => {
   it('for bills', () => {
-    expect(say(bill())).toEqual({ text: '$100 short, Feb 1', tone: 'warning' })
+    expect(say(bill())).toEqual({ text: '$100 short, due Feb 1', tone: 'soon' })
     expect(say(bill(), { assignments: [assign(null, 'b', usd(100))] })).toEqual({ text: 'Ready for Feb 1', tone: 'good' })
     expect(say(bill({ dueDate: '2026-01-10' }))).toEqual({ text: 'Overdue since Jan 10, $100 short', tone: 'warning' })
     expect(say(bill({ target: null })).text).toBe('No amount yet, due Feb 1')
     expect(say(bill({ dueDate: null })).text).toBe('No due date yet')
     expect(sayBill(bill({ dueDate: '2026-01-10' }), { assignments: [assign(null, 'b', usd(100))] })).toEqual({ text: 'Overdue', tone: 'warning' })
-    expect(sayBill(bill())).toEqual({ text: '$100 short', tone: 'warning' })
+    expect(sayBill(bill())).toEqual({ text: '$100 short', tone: 'soon' })
   })
 
   it('for the others, with overspent before anything else', () => {

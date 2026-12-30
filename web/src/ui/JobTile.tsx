@@ -2,7 +2,7 @@ import { formatCents } from '../../../core/src/money.js'
 import { jobStanding } from '../../../core/src/standing.js'
 import type { Job } from '../../../core/src/types.js'
 import { useApp } from '../lib/app.js'
-import { tileWords } from '../lib/jobWords.js'
+import { jobWords } from '../lib/jobWords.js'
 import { linkTo } from '../lib/useRoute.js'
 import { Icon } from './Icon.js'
 
@@ -13,7 +13,7 @@ const sizeOf = (amount: string) => (amount.length <= 8 ? '' : amount.length <= 1
 export function JobTile({ job, still = false }: { job: Job; still?: boolean }) {
   const { data, today } = useApp()
   const standing = jobStanding(job, data.ledger, today)
-  const { text, tone } = tileWords(job, standing, today)
+  const { text, tone } = jobWords(job, standing, today)
   const amount = formatCents(standing.available)
   const isShort = standing.state === 'short' || standing.state === 'overdue'
   const className = `tile ${job.kind}${isShort ? ' short' : ''}${tone === 'warning' ? ' warned' : ''}${still ? ' still' : ''}`

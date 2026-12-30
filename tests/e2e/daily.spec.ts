@@ -132,6 +132,21 @@ test.describe('an overspent job', () => {
     await expect(page.getByText('Covered.')).toBeVisible()
     expect([await w.holds('Dining'), await w.free()]).toEqual([0, 0])
   })
+
+  test('in Jobs has a way to cover it beside the way to open it', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.spend('Dining', usd(138))
+    await signIn(page)
+    await page.getByRole('navigation').getByRole('link', { name: 'Jobs' }).click()
+    const main = page.getByRole('main')
+    await expect(main.getByRole('link', { name: /^Dining −\$38\.00 Overspent$/ })).toBeVisible()
+    await expect(main.getByRole('link', { name: /^Groceries \$300\.00 of \$480 a month$/ })).toBeVisible()
+    await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Spending'])
+    await expect(main.getByText('$562 has no job yet')).toHaveCount(1)
+    expect(await faults(page)).toEqual([])
+    await main.getByRole('link', { name: 'Cover Dining' }).click()
+    await expect(heading(page, 'Dining')).toBeFocused()
+  })
 })
 
 test.describe('leftover money after setup', () => {
@@ -426,7 +441,7 @@ test.describe('a bill', () => {
     await button(page, 'Save').click()
     await expect(page.getByText('Saved. Check the next due date below.')).toBeVisible()
     await expect(page.getByText(`${day(due)}, then ${day(addDays(due, 7))}`)).toBeVisible()
-    await expect(page.getByText(`$20 short, ${day(due)}`)).toBeVisible()
+    await expect(page.getByText(`$20 short, due ${day(due)}`)).toBeVisible()
     expect(await w.find('Rent')).toMatchObject({ target: usd(520), repeat: 'weekly', dueDate: due, name: 'Rent' })
   })
 
@@ -666,11 +681,56 @@ for (const count of [0, 1, 40]) {
     const check = async (where: string) => expect(await faults(page), where).toEqual([])
     await check('Home')
     await page.getByRole('navigation').getByRole('link', { name: 'Jobs' }).click()
-    await expect(page.getByRole('main').locator('.tile')).toHaveCount(count)
+    await expect(page.getByRole('main').locator('.job-line')).toHaveCount(count)
     await check('Jobs')
     if (count === 0) return
-    await page.getByRole('main').locator('.tile').first().click()
+    await page.getByRole('main').locator('.job-line a').first().click()
     await button(page, 'Edit').click()
     await check('a job')
   })
 }
+
+test('Jobs with no jobs asks for one first, and the new job opens above everything else', async ({ page, backend, person }) => {
+  const w = new World({ backend, person })
+  await w.account('Everyday', 'checking', usd(500))
+  await w.ready()
+  await signIn(page)
+  await page.getByRole('navigation').getByRole('link', { name: 'Jobs' }).click()
+  await expect(button(page, 'Add a job')).toHaveClass('button')
+  const give = page.getByRole('main').getByRole('link', { name: 'Give it a job' })
+  await expect(give).toHaveClass('button outline')
+  await button(page, 'Add a job').click()
+  const form = (await page.locator('.panel').boundingBox())!
+  expect(form.y + form.height).toBeLessThanOrEqual((await give.boundingBox())!.y)
+})
+
+test('Jobs lines up its rows at every width, and says what an archived job still holds', async ({ page, backend, person }) => {
+  const w = await everyday({ backend, person })
+  await w.job('Old trip', 'goal', {}, usd(45))
+  await backend.db.as(person, (sql) => sql('update jobs set archived = true where id = $1', [w.jobs['Old trip']!]))
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await signIn(page)
+  await page.getByRole('navigation').getByRole('link', { name: 'Jobs' }).click()
+  const main = page.getByRole('main')
+  await expect(main.getByRole('link', { name: 'Old trip $45.00 still in it', exact: true })).toBeVisible()
+  await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Spending', 'Archived'])
+  const row = (name: string) => page.locator('.job-line', { hasText: name })
+  const at = (name: string, part: string) => row(name).locator(part).evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect)
+  const free = () => page.locator('.free-money').evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect)
+  const panel = () => page.locator('.columns .card:not(.free-money)').evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect)
+  // Dining has no target, so it has no bar.
+  await expect(row('Dining').locator('.meter')).toHaveCount(0)
+  expect((await at('Dining', '.words')).left).toBeCloseTo((await at('Groceries', '.words')).left, 0)
+  expect((await at('Dining', '.amount')).right).toBeCloseTo((await at('Groceries', '.amount')).right, 0)
+  expect((await at('Groceries', '.words')).top).toBeLessThan((await at('Groceries', '.amount')).bottom)
+  expect((await free()).left).toBeGreaterThan((await panel()).right)
+  await page.setViewportSize({ width: 390, height: 844 })
+  // Now a line on the page, once the screen has been drawn again.
+  await expect(page.locator('.free-money')).not.toHaveClass(/card/)
+  expect((await free()).bottom).toBeLessThanOrEqual((await panel()).top)
+  for (const name of ['Dining', 'Groceries']) {
+    expect((await at(name, '.words')).top, name).toBeGreaterThanOrEqual((await at(name, '.amount')).bottom)
+    expect((await at(name, '.words')).left, name).toBeCloseTo((await at(name, '.job-name')).left, 0)
+  }
+  expect(await faults(page)).toEqual([])
+})

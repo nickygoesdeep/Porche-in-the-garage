@@ -3,18 +3,24 @@ import { formatCents } from '../../../core/src/money.js'
 import type { Standing } from '../../../core/src/standing.js'
 import type { Job } from '../../../core/src/types.js'
 
-/** `warning` and `good` always come with an icon beside the words. */
+/**
+ * Every tone but `plain` comes with an icon beside the words.
+ * - `warning`: something is wrong, such as overspent or overdue. The only red one.
+ * - `soon`: not a problem yet, such as a bill that is short.
+ * - `note`: something to look at that isn't wrong.
+ */
 export interface Words {
   text: string
-  tone: 'warning' | 'good' | 'plain'
+  tone: 'warning' | 'soon' | 'note' | 'good' | 'plain'
 }
 
 const plain = (text: string): Words => ({ text, tone: 'plain' })
 const good = (text: string): Words => ({ text, tone: 'good' })
 const warning = (text: string): Words => ({ text, tone: 'warning' })
+const soon = (text: string): Words => ({ text, tone: 'soon' })
 
-/** One line on a job's tile, after the amount it holds. */
-export function tileWords(job: Job, s: Standing, today: string): Words {
+/** Where a job stands, in one line that follows the amount it holds. */
+export function jobWords(job: Job, s: Standing, today: string): Words {
   const { state } = s
   if (s.overspent) return warning('Overspent')
   const day = s.due && formatDay(s.due, today)
@@ -25,7 +31,7 @@ export function tileWords(job: Job, s: Standing, today: string): Words {
   if (job.kind === 'bill') {
     if (state === 'paid') return good('Paid')
     if (state === 'overdue') return warning(`Overdue since ${day}${s.short > 0 ? `, ${short} short` : ''}`)
-    if (state === 'short') return warning(`${short} short, ${day}`)
+    if (state === 'short') return soon(`${short} short, due ${day}`)
     if (state === 'ready') return good(`Ready for ${day}`)
     if (state === 'saving') return plain(`Needs ${short} this month, due ${day}`)
     if (state === 'on_track') return good(`On track for ${day}`)
@@ -46,7 +52,7 @@ export function tileWords(job: Job, s: Standing, today: string): Words {
 /** A bill beside its date, on Home. */
 export function billWords({ state, short }: Standing): Words {
   if (state === 'overdue') return warning(short > 0 ? `Overdue, ${formatCents(short)} short` : 'Overdue')
-  if (state === 'short') return warning(`${formatCents(short)} short`)
+  if (state === 'short') return soon(`${formatCents(short)} short`)
   if (state === 'ready') return good('Ready')
   if (state === 'on_track') return good('On track')
   if (state === 'saving') return plain(`${formatCents(short)} this month`)

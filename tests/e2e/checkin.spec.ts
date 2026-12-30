@@ -713,6 +713,8 @@ test('every step there is something for, in order, with the work done in each', 
 
   await reaches(page, TITLES.assign)
   await expect(page.getByRole('region', { name: 'Bills coming up' })).toContainText('$45 short')
+  // Not due yet, so not a problem yet.
+  await expect(page.getByRole('region', { name: 'Bills coming up' }).locator('.words')).toHaveClass('words soon')
   await button(page, /^Give \$45 to Phone/).click()
   await expect(page.getByText('Bills coming up')).toHaveCount(0)
   expect(await faults(page)).toEqual([])

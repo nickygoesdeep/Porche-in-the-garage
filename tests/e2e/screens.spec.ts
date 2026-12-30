@@ -90,6 +90,25 @@ test('the job tiles on Home cut no word in two at the narrowest they are shown',
   await noFaults(page, w)
 })
 
+/** Checked at every width of the design with text twice the size, too. */
+const redrawn: ((w: World) => string)[] = [() => '/jobs']
+
+for (const width of [320, 900, 1280]) {
+  test(`the redrawn screens fit ${width} wide with text twice the size`, async ({ page, backend, person, clock }) => {
+    const w = await world({ backend, person })
+    await clock.to('2027-01-10T18:00:00Z', w)
+    await page.setViewportSize({ width, height: 844 })
+    const browser = await page.context().newCDPSession(page)
+    await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+    await open(page)
+    for (const path of redrawn.map((of) => of(w))) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      expect(await faults(page), path).toEqual([])
+    }
+  })
+}
+
 test('nothing moves on any main screen for someone who asked for less motion', async ({ page, backend, person, clock }) => {
   const w = await world({ backend, person })
   await clock.to('2027-01-10T18:00:00Z', w)

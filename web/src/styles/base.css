@@ -158,6 +158,18 @@ h3:focus {
 .title-row .title {
   flex: 1 1 8.75rem;
 }
+/* On a phone a quiet button beside the title is words only. */
+@media (max-width: 56.1875em) {
+  .title-row .button.outline {
+    min-width: 44px;
+    padding-inline: 0;
+    border-color: transparent;
+    background: none;
+  }
+  .title-row .button.outline:not(:disabled) {
+    color: var(--action-text);
+  }
+}
 .lead {
   color: var(--muted);
   max-width: 60ch;

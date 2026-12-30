@@ -33,7 +33,7 @@ export function AssignStep({ nav }: { nav: Nav }) {
                     {due < today ? 'Was due' : 'Due'} {formatDay(due, today)}
                   </span>
                 </span>
-                <Words said={{ text: `${formatCents(short)} short`, tone: 'warning' }} />
+                <Words said={{ text: `${formatCents(short)} short`, tone: due < today ? 'warning' : 'soon' }} />
               </li>
             ))}
           </ul>
