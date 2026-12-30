@@ -65,7 +65,7 @@ export function CallCard({ call, inGroup, pressing }: { call: AgentCall; inGroup
           {left > STEP ? `Show ${STEP} more of the other ${left.toLocaleString('en-US')}` : `Show the other ${left}`}
         </button>
       )}
-      <DidDo done={done} />
+      <DidDo done={done} isUndo />
       {undone && !done && <Words said={{ tone: 'good', text: undone }} />}
       {wrong && <Problem>{wrong}</Problem>}
       {at?.asks ? (

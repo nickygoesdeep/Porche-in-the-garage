@@ -39,7 +39,7 @@ export function UndoGroup({ block: { id, group, calls }, pressing }: Props) {
           <span className="hint">{n === 0 ? (hasKept ? 'Nothing left to undo' : 'All undone') : `${n.toLocaleString('en-US')} approved`}</span>
           {name && <p>“{name}”</p>}
         </div>
-        <DidDo done={at && far ? { text: far, before: at.before } : null} />
+        <DidDo done={at && far ? { text: far, before: at.before } : null} isUndo />
         {wrong && <Problem>{wrong}</Problem>}
         {at?.asks && <UndoChoices question={at.asks} inGroup more={at.left.length - 1} hasBegun={at.done > 0} onAnswer={pressing.answer} onCancel={pressing.cancel} />}
         {!at?.asks && (n > 1 || at?.isRunning) && (

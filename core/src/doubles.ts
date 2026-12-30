@@ -12,28 +12,41 @@ interface Entry {
   amount: Cents
 }
 
-/** What is there to be the same as. */
+/** Adds to the list of that name. */
+function put<T>(lists: Map<string, T[]>, name: string, one: T): void {
+  const list = lists.get(name)
+  if (list) list.push(one)
+  else lists.set(name, [one])
+}
+
+/** What is there to be the same as, in order. */
 function shelf<B extends Entry>(there: B[] = []) {
-  const byAmount = new Map<string, Map<string, B[]>>()
+  const byAmount = new Map<string, B[]>()
   const nameOf = (e: Entry) => `${e.accountId} ${e.amount}`
-  const add = (b: B) => {
-    const dates = byAmount.get(nameOf(b)) ?? new Map<string, B[]>()
-    byAmount.set(nameOf(b), dates)
-    const known = dates.get(b.date)
-    if (known) known.push(b)
-    else dates.set(b.date, [b])
-  }
+  const add = (b: B) => put(byAmount, nameOf(b), b)
   there.forEach(add)
-  /** Takes the nearest there is for each of these, the closest pairs first. */
+  /** Takes the nearest there is for each of these, the closest pairs first. A tie goes by the order there, then by that of these. */
   function take<A extends Entry>(some: A[]): Map<A, B> {
     const pairs = new Map<A, B>()
-    for (let gap = 0; gap <= DAYS; gap++) {
-      for (const a of some) {
-        const dates = byAmount.get(nameOf(a))
-        if (!dates || pairs.has(a)) continue
-        const b = dates.get(addDays(a.date, -gap))?.shift() ?? dates.get(addDays(a.date, gap))?.shift()
-        if (b) pairs.set(a, b)
+    const alike = new Map<string, A[]>()
+    for (const a of some) put(alike, nameOf(a), a)
+    for (const [name, own] of alike) {
+      let left = byAmount.get(name) ?? []
+      for (let gap = 0; gap <= DAYS && left.length > 0 && own.some((a) => !pairs.has(a)); gap++) {
+        /** Those still without one, in order, by each day that far away. */
+        const near = new Map<string, A[]>()
+        for (const a of own) {
+          if (pairs.has(a)) continue
+          for (const day of new Set([addDays(a.date, -gap), addDays(a.date, gap)])) put(near, day, a)
+        }
+        left = left.filter((b) => {
+          const those = near.get(b.date) ?? []
+          while (those.length > 0 && pairs.has(those[0]!)) those.shift()
+          if (those.length > 0) pairs.set(those[0]!, b)
+          return those.length === 0
+        })
       }
+      byAmount.set(name, left)
     }
     return pairs
   }

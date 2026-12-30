@@ -28,8 +28,6 @@ const record = (error: unknown) => console.warn('could not load the AI log', err
 export function useAgentLog(db: SupabaseClient) {
   const [state, setState] = useState<AgentLog>({ kind: 'loading' })
   const latest = useRef(0)
-  /** The last load that nobody asked for. */
-  const quiet = useRef(0)
 
   const start = useCallback(async () => {
     const turn = ++latest.current
@@ -73,8 +71,6 @@ export function useAgentLog(db: SupabaseClient) {
    * nothing can be undone here that wasn't shown. If that fails nothing on screen can be trusted, so it starts afresh.
    */
   async function recheck(at: string): Promise<void> {
-    // What a load under way read may be older than this.
-    quiet.current++
     const own = shownCalls().filter((c) => c.id === at || c.group?.id === at)
     try {
       const standing = await loadStanding(db, own.map((c) => c.id))
@@ -91,27 +87,60 @@ export function useAgentLog(db: SupabaseClient) {
     }
   }
 
-  useEffect(() => {
-    /** As the ledger does: another app may have changed things while this was out of sight. What is on screen stays until then. */
-    const comeBack = async () => {
-      if (document.visibilityState !== 'visible' || shown.current.kind === 'loading') return
-      if (shown.current.kind === 'failed') return start()
-      const [turn, own] = [latest.current, ++quiet.current]
-      try {
-        const page = await loadAgentCalls(db, null, Math.max(PAGE, shown.current.calls.length))
-        if (turn !== latest.current || own !== quiet.current) return
-        setState((now) => (now.kind === 'ready' && now.more !== 'loading' ? { kind: 'ready', ...page, more: 'idle' } : now))
-      } catch (error) {
-        record(error)
+  /**
+   * Reads all that is on the page again, as far back as it goes, and what is new. That stays on screen until then, and for
+   * good if this fails or `isCurrent` says that it came too late.
+   */
+  async function reload(isCurrent: () => boolean): Promise<void> {
+    const now = shown.current
+    if (now.kind === 'loading') return
+    if (now.kind === 'failed') return start()
+    const turn = latest.current
+    try {
+      let page = await loadAgentCalls(db, null, Math.max(PAGE, now.calls.length))
+      // Newer ones may have taken the place of the last.
+      while (page.next !== null && page.next > (now.next ?? 0)) {
+        const rest = await loadAgentCalls(db, page.next, PAGE)
+        page = { calls: joined(page.calls, rest.calls), next: rest.next }
       }
+      if (turn === latest.current && isCurrent()) setState({ kind: 'ready', ...page, more: 'idle' })
+    } catch (error) {
+      record(error)
     }
-    const listen = () => void comeBack()
+  }
+
+  useEffect(() => {
     void start()
-    document.addEventListener('visibilitychange', listen)
     return () => {
       latest.current++
-      document.removeEventListener('visibilitychange', listen)
     }
-  }, [db, start])
-  return { state, start, showMore, recheck }
+  }, [start])
+  return { state, start, showMore, recheck, reload }
+}
+
+/**
+ * Loads the log again when the page comes back, as the ledger does: another app may have changed things while this was out
+ * of sight. While `isHeld` it waits, and a load under way counts for nothing, so that nothing the person is in the middle of is lost.
+ */
+export function useComingBack(reload: (isCurrent: () => boolean) => Promise<void>, isHeld: boolean): void {
+  /** How often it came back since the last load. */
+  const [due, setDue] = useState(0)
+  useEffect(() => {
+    const listen = () => {
+      if (document.visibilityState === 'visible') setDue((n) => n + 1)
+    }
+    document.addEventListener('visibilitychange', listen)
+    return () => document.removeEventListener('visibilitychange', listen)
+  }, [])
+  useEffect(() => {
+    if (due === 0 || isHeld) return
+    let isCurrent = true
+    void reload(() => isCurrent).then(() => {
+      if (isCurrent) setDue(0)
+    })
+    return () => {
+      isCurrent = false
+    }
+    // Once for each time, not again for every new `reload`.
+  }, [due, isHeld])
 }

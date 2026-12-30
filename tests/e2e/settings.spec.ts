@@ -274,6 +274,24 @@ test.describe('undoing from the log', () => {
     expect(await w.holds('Dining')).toBe(-usd(20))
   })
 
+  test('an undo that leaves less than no free money says so, whatever was undone', async ({ page, backend, person }) => {
+    const w = await world({ backend, person })
+    const { who } = await connected({ backend, person }, 'Helper')
+    await approved(backend.db, { me: person }, [{ ...move(w.jobs.Dining!, 50), from_job_id: w.jobs.Rent! }], who)
+    await approved(backend.db, { me: person }, [{ ...purchase(w, 'Refund'), amount: usd(100), job_id: null }], who)
+    await w.spend('Dining', usd(220))
+    await w.assign(null, 'Rent', usd(1900))
+    await open(page, LOG)
+    await button(page, /^Undo: Moved/).click()
+    await expect(said(page, /^Undone .*Dining is overspent by \$20\./)).toContainText("You've assigned $20 more than you have.")
+    await button(page, /^Undo: Added/).click()
+    const words = said(page, /^Undone .*You've assigned \$120 more than you have\./)
+    await expect(words).toBeVisible()
+    await expect(words.locator('li.warning')).toHaveCount(1)
+    await expect(words.locator('li.warning svg')).toBeVisible()
+    expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+  })
+
   test('asks about each thing changed since', async ({ page, backend, person }) => {
     const w = await world({ backend, person })
     const { who } = await connected({ backend, person }, 'Helper')
@@ -472,6 +490,74 @@ test.describe('undoing from the log', () => {
     release('sent')
     await expect(button(page, 'Undo all 3')).toBeVisible()
     await expect(page.getByRole('region', { name: 'From Claude' }).locator('li.card')).toHaveCount(3)
+  })
+
+  const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  /** Too many for one page of the log, each on its own. */
+  async function many(where: Where, w: World, n: number): Promise<Caller> {
+    const { who } = await connected(where, 'Claude')
+    for (let i = 1; i <= n; i++) await spend(where.backend, who, w, `Shop ${i}`)
+    return who
+  }
+
+  test('earlier changes that were asked for stay when the log loads again', async ({ page, backend, person, network }) => {
+    const w = await world({ backend, person })
+    const who = await many({ backend, person }, w, 23)
+    await open(page, LOG)
+    const cards = page.locator('li.card')
+    await expect(cards).toHaveCount(20)
+    const release = network.hold('/agent_actions', 'GET')
+    await comeBack(page)
+    await release.reached
+    await button(page, 'Show earlier changes').click()
+    await expect(cards).toHaveCount(23)
+    const first = cards.nth(20).getByRole('heading', { level: 2 })
+    await expect(first).toBeFocused()
+    release('sent')
+    // One that is new here shows that it did load again.
+    await spend(backend, who, w, 'Shop 24')
+    await comeBack(page)
+    await expect(card(page, 'at Shop 24')).toBeVisible()
+    await expect(cards).toHaveCount(24)
+    await expect(cards.nth(21).getByRole('heading', { level: 2 })).toBeFocused()
+  })
+
+  test('the log waits to load again while a question is open or an undo is running', async ({ page, backend, person, network }) => {
+    const w = await world({ backend, person })
+    const { who } = await connected({ backend, person }, 'Claude')
+    await approved(backend.db, { me: person }, [change(w.jobs.Rent!, { name: 'Rent and water' })], who)
+    await updateJob(w.db, w.jobs.Rent!, { name: 'Home' }, { today: w.today })
+    for (let i = 1; i <= 19; i++) await spend(backend, who, w, `Shop ${i}`)
+    await open(page, LOG)
+    const cards = page.locator('li.card')
+    await expect(cards).toHaveCount(20)
+    // A load that is under way when the question opens is left too.
+    const release = network.hold('/agent_actions', 'GET')
+    await comeBack(page)
+    await release.reached
+    await cards.last().getByRole('button', { name: /^Undo/ }).click()
+    const old = about(page, 'The job "Home"').getByRole('radio', { name: 'Put the old one back' })
+    await old.check()
+    await spend(backend, who, w, 'Shop 20')
+    release('sent')
+    await comeBack(page)
+    // Long enough for a load, if there were one.
+    await page.waitForTimeout(1_000)
+    await expect(old).toBeChecked()
+    await expect(card(page, 'at Shop 20')).toHaveCount(0)
+
+    const undoing = network.hold('/undo_agent_action')
+    await button(page, 'Undo').click()
+    await undoing.reached
+    await comeBack(page)
+    await page.waitForTimeout(1_000)
+    await expect(card(page, 'at Shop 20')).toHaveCount(0)
+    undoing('sent')
+    await expect(said(page, /^Undone /)).toBeVisible()
+    await expect(card(page, 'at Shop 20')).toBeVisible()
+    await expect(cards).toHaveCount(21)
+    await expect(card(page, 'Rent and water').getByRole('heading', { level: 2 })).toBeFocused()
+    expect((await w.find('Rent')).name).toBe('Rent')
   })
 
   test('when it reaches one with changes it stops and asks, and says how far it got', async ({ page, backend, person }) => {

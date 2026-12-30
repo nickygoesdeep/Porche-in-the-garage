@@ -354,16 +354,11 @@ describe('the AI log and undo', () => {
     }
   })
 
-  it('undoes covering an overspent job only once there is free money for it', async () => {
+  it('undoes covering an overspent job, back to the real figures', async () => {
     await assignMoney(me, { fromJobId: null, toJobId: w.rent, amount: 100_000, date: DAY, key: 'a' })
     await addOne({ amount: -3_800, splits: [{ jobId: w.dining, amount: -3_800 }] })
-    const cover = await approved(db, w, [{ type: 'move', from_job_id: w.rent, to_job_id: w.dining, amount: 3_800 }])
-    const before = await everything()
-    await fails(undoCall(me, cover, []), 'money_has_a_job')
-    expect(await everything()).toEqual(before)
-    await assignMoney(me, { fromJobId: w.rent, toJobId: null, amount: 3_800, date: DAY, key: 'b' })
-    await undoCall(me, cover, [])
-    expect(await free()).toBe(0)
+    await undoCall(me, await approved(db, w, [{ type: 'move', from_job_id: w.rent, to_job_id: w.dining, amount: 3_800 }]), [])
+    expect(await free()).toBe(-3_800)
   })
 
   it('refuses when a row has changed since, and then changes nothing, but skips one that is gone', async () => {

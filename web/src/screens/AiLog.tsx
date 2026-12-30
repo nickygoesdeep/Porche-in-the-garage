@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useApp } from '../lib/app.js'
 import { useFocusNext } from '../lib/focus.js'
 import { toBlocks } from '../lib/logBlocks.js'
-import { useAgentLog } from '../lib/useAgentLog.js'
+import { useAgentLog, useComingBack } from '../lib/useAgentLog.js'
 import { useUndo, type Undoing } from '../lib/useUndo.js'
 import { BackLink } from '../ui/BackLink.js'
 import { Problem } from '../ui/Problem.js'
@@ -14,9 +14,10 @@ import { UndoGroup } from './ailog/UndoGroup.js'
 /** Everything connected AIs changed, newest first, each of which can be undone, and a whole piece of work at once. */
 export function AiLog() {
   const { db, stale, writer } = useApp()
-  const { state, start, showMore, recheck } = useAgentLog(db)
+  const { state, start, showMore, recheck, reload } = useAgentLog(db)
   const undo = useUndo(recheck)
   const isBusy = undo.now?.isRunning ?? false
+  useComingBack(reload, isBusy || Boolean(undo.now?.asks) || (state.kind === 'ready' && state.more === 'loading'))
   const focusNext = useFocusNext(writer.saving || isBusy)
   const list = useRef<HTMLUListElement>(null)
   const held = undo.now?.at ?? null

@@ -233,6 +233,72 @@ describe('undoing what nobody has touched', () => {
     expect(jobAvailable(await loadLedger(me), w.dining)).toBe(100_000)
   })
 
+  describe('undoing a move that leaves less than no free money', () => {
+    const by = (fromJobId: string | null, toJobId: string | null, amount: number) => assignMoney(me, { fromJobId, toJobId, amount, date: DAY, key: randomUUID() })
+    const spend = (jobId: string | null, amount: number) => db.as(w.me, (sql) => addTxn(sql, w.checking, -amount, {}, [[jobId, -amount]]))
+    const free = async () => summary(await loadLedger(me)).noJobYet
+    let trip: string
+    beforeEach(async () => {
+      trip = (await db.as(w.me, (sql) => addJob(sql, 'Trip'))).id as string
+      await by(null, w.rent, 60_000)
+      await by(null, w.dining, 40_000)
+    })
+
+    it('is allowed when a job has spent it', async () => {
+      const id = await approve(move(w.dining, 10_000, w.rent))
+      await spend(w.dining, 45_000)
+      await undoCall(me, id, [])
+      expect(await free()).toBe(-5_000)
+    })
+
+    it('is allowed when it was spent with no job', async () => {
+      const id = await approve(move(null, 10_000, w.rent))
+      await spend(null, 10_000)
+      await undoCall(me, id, [])
+      expect(await free()).toBe(-10_000)
+    })
+
+    it('is refused when a job has passed it on, to another job or to none that then gave it away', async () => {
+      const id = await approve(move(w.dining, 10_000, w.rent))
+      await by(w.dining, trip, 50_000)
+      await changesNothing(() => undoCall(me, id, []), 'money_has_a_job')
+      await by(trip, null, 50_000)
+      await by(null, trip, 50_000)
+      await changesNothing(() => undoCall(me, id, []), 'money_has_a_job')
+      // As the words say to do.
+      await by(trip, null, 10_000)
+      await undoCall(me, id, [])
+      expect(await free()).toBe(0)
+    })
+
+    it('does not mind what was moved before it, or out and back again', async () => {
+      await by(w.dining, trip, 20_000)
+      const [cover, back] = [await approve(move(w.dining, 10_000, w.rent)), await approve(move(null, 10_000, w.rent))]
+      await by(w.dining, trip, 5_000)
+      await by(trip, w.dining, 5_000)
+      await by(null, trip, 5_000)
+      await by(trip, null, 5_000)
+      await spend(w.dining, 30_000)
+      await spend(null, 10_000)
+      await undoCall(me, back, [])
+      await undoCall(me, cover, [])
+      expect(await free()).toBe(-20_000)
+    })
+
+    it('goes by where all of its moves together left the money', async () => {
+      // Dining only had it in between, so what it gives away after is its own.
+      const id = await approve(move(w.dining, 10_000, w.rent), move(trip, 10_000, w.dining))
+      await by(w.dining, null, 1_000)
+      await spend(trip, 10_000)
+      await undoCall(me, id, [])
+      expect(await free()).toBe(-9_000)
+
+      const other = await approve(move(w.dining, 2_000, w.rent), move(trip, 11_000, w.rent))
+      await by(trip, w.dining, 1_000)
+      await changesNothing(() => undoCall(me, other, []), 'money_has_a_job')
+    })
+  })
+
   it('gives money back, or leaves it where it is, even when there is less than none', async () => {
     const give = await approve(move(w.dining, 60_000))
     const between = await approve(move(w.rent, 10_000, w.dining))
@@ -556,6 +622,15 @@ describe('what the log says was kept', () => {
     await deleteTxn(me, await txn(gone))
     await undo(id, false)
     expect(await keptOf(id)).toBe('none')
+  })
+
+  it('all of it, when the rest was gone already', async () => {
+    const id = await approve(purchase({ jobId: w.dining }), purchase({ amount: -700, jobId: w.dining }))
+    const [renamed, gone] = (await added(id)) as [string, string]
+    await updateTxn(me, renamed, { merchant: 'By hand' })
+    await deleteTxn(me, await txn(gone))
+    await undo(id, true)
+    expect(await keptOf(id)).toBe('all')
   })
 
   it('says of a group whether anything in it was kept, once none of it is left', async () => {

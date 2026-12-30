@@ -53,9 +53,9 @@ $$;
 -- Tidying what was sent
 ------------------------------------------------------------------------------------------------------
 
--- Cuts every number of nine digits or more, such as a card's, to its last four, however it is spaced. Whole dates and
--- amounts stay as they are. What still gets through is a number split by anything else, such as commas, slashes or letters,
--- because lists and dates would be cut too, and one that is written as several dates or amounts.
+-- Cuts every number of nine digits or more, such as a card's, to its last four, however it is spaced. Whole dates,
+-- times and amounts stay as they are. What still gets through is a number split by anything else, such as commas, slashes or
+-- letters, because lists and dates would be cut too, and one that is written as several dates, times or amounts.
 create function private.hide_numbers(p text) returns text
 language sql immutable set search_path = '' as $$
   with plain as (
@@ -67,14 +67,14 @@ language sql immutable set search_path = '' as $$
         -- What can't be seen: control, zero-width, direction and private-use characters.
         '[\u0001-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uE000-\uF8FF\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\U000E0000-\U000E0FFF\U000F0000-\U0010FFFF]',
         '', 'g') as words,
-      '(?<![\d.-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4}|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$?\d{1,9}\.\d{2}|\$\d{1,9})(?![\d-]|\.\d)|(?<![\d./-])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/-]|\.\d)' as date_or_amount
+      '(?<![\d.-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4}|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$?\d{1,9}\.\d{2}|\$\d{1,9})(?![\d-]|\.\d)|(?<![\d./-])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/-]|\.\d)|(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])' as stays
   )
   -- Each piece between two of those, and the one that follows it.
   select string_agg(
     regexp_replace(x.piece, replace('\d(?:GAP\d){4,}GAP(\d)GAP(\d)GAP(\d)GAP(\d)', 'GAP', '[] .*·_:()[{}<>-]*'), '…\1\2\3\4', 'g')
       || coalesce(x.whole[1], ''), '' order by x.n)
   from plain, rows from (
-    regexp_split_to_table(plain.words, plain.date_or_amount), regexp_matches(plain.words, plain.date_or_amount, 'g')
+    regexp_split_to_table(plain.words, plain.stays), regexp_matches(plain.words, plain.stays, 'g')
   ) with ordinality x(piece, whole, n)
 $$;
 

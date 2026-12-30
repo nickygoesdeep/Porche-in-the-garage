@@ -21,6 +21,7 @@ const NOTES: Record<SuggestionState, string> = {
 }
 
 const NOT_USED = 'You sent another reason or group this time, and it was not used.'
+const NOT_COMPARED = "The details couldn't be compared with those sent before. If this is something else, use a new key."
 const NOT_SHOWN = "The app couldn't show this to the person, so nothing was suggested. A name, description or text may have nothing in it that can be read. Change that and send it again."
 
 /** What every suggesting tool takes beside its own fields. */
@@ -55,9 +56,10 @@ export async function leave(
   const sent = asked === null
     ? { ...first!, isNew: false, hasSameWords: (input.group ?? null) === first!.groupTitle && (input.reason ?? null) === first!.reason }
     : await sendSuggestion(caller.db, { kind, group: input.group ?? null, reason: input.reason ?? null, changes: asked }, key)
+  const notes = [NOTES[sent.state], ...(sent.hasSameWords ? [] : [NOT_USED]), ...(asked === null && input.key !== undefined ? [NOT_COMPARED] : [])]
   return {
     result: sent.isNew ? 'waiting_for_approval' : 'already_sent', suggestion_id: sent.id, state: sent.state,
-    note: sent.hasSameWords ? NOTES[sent.state] : `${NOTES[sent.state]} ${NOT_USED}`,
+    note: notes.join(' '),
   }
 }
 

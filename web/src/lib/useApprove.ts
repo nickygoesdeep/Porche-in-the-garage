@@ -66,15 +66,16 @@ async function decide(db: SupabaseClient, id: string, wanted: SuggestionState[],
     const reason = error instanceof WriteError ? error : new WriteError('failed')
     const isChanged = reason.code === 'figures_changed' || reason.code === 'changed_since'
     if (!isChanged && reason.code !== 'failed' && reason.code !== 'already_decided') throw new Stopped('failed', reason)
+    // With a code the database did answer, and refused it.
+    const hasNoAnswer = reason.code === 'failed' && reason.dbCode === null
     const isFirst = reason.code === 'failed' && !unanswered.has(id)
-    if (reason.code === 'failed') unanswered.add(id)
+    if (hasNoAnswer) unanswered.add(id)
     const state = await stateOf(db, id)
     if (state === 'approved' && !(isFirst && wanted.includes(state))) throw new Stopped('already', new WriteError('already_decided'))
     if (isChanged && (state === null || state === 'waiting')) throw new Stopped('changed', reason)
     if (state === null) throw new Stopped('unknown', new WriteError('unconfirmed', reason.dbCode))
     if (state === 'waiting') {
-      // With a code the database did answer, and refused it.
-      if (reason.code === 'failed' && reason.dbCode === null) throw new Stopped('unanswered', new WriteError('unconfirmed'))
+      if (unanswered.has(id)) throw new Stopped('unanswered', new WriteError('unconfirmed'))
       throw new Stopped('failed', new WriteError('cancelled', reason.dbCode))
     }
     if (!wanted.includes(state)) throw new Stopped('decided', new WriteError('already_decided'))
@@ -97,7 +98,8 @@ export function useApprove(): Approving {
       l = await loadLedger(db)
     } catch (error) {
       console.warn('could not check a suggestion', error instanceof LoadError || error instanceof WriteError ? error.code : 'unexpected')
-      // Nothing has been sent yet, so it is certain that nothing was saved.
+      // Nothing was sent this time. An earlier press that got no answer could still arrive.
+      if (unanswered.current.has(s.id)) throw new Stopped('unanswered', new WriteError('unconfirmed'))
       throw new Stopped('failed', new WriteError('cancelled'))
     }
     // One that can be approved waits for no other, so there are no waiting jobs to name.

@@ -333,6 +333,51 @@ test('declining that got no answer says so, and goes quiet once it turns out to 
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
+for (const when of ['before', 'after'] as const) {
+  test(`a press that is never sent does not say that nothing was saved, when an earlier one arrives ${when} it`, async ({ page, backend, person, network }) => {
+    test.setTimeout(60_000)
+    const w = await world({ backend, person })
+    await (await helper({ backend, person })).suggest('purchases', [buy(w, 12)])
+    await open(page)
+    network.fail('POST', '/approve_suggestion', 'late')
+    await button(page, /^Approve/).click()
+    await expect(page.getByRole('alert')).toHaveText(NO_ANSWER)
+    if (when === 'before') await network.deliverLate()
+    network.fail('POST', '/ledger_mark', 'refused')
+    await button(page, /^Approve/).click()
+    if (when === 'after') {
+      await expect(button(page, /^Approve/)).toBeDisabled()
+      await expect(button(page, /^Approve/)).toBeEnabled({ timeout: 30_000 })
+      await expect(page.getByRole('alert')).toHaveText(NO_ANSWER)
+      await network.deliverLate()
+      await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+    }
+    await expect(page.getByText('Nothing is waiting for you.')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('alert')).toHaveText(ALREADY)
+    expect((await w.load()).txns.map((t) => t.amount)).toEqual([-usd(12)])
+  })
+}
+
+test('"Approve all" does not say it either', async ({ page, backend, person, network }) => {
+  test.setTimeout(60_000)
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  for (const dollars of [12, 13]) await ai.suggest('purchases', [buy(w, dollars)], 'June')
+  await open(page)
+  network.fail('POST', '/approve_suggestion', 'late')
+  await button(page, 'Approve all 2').click()
+  await expect(page.getByRole('alert')).toHaveText(NO_ANSWER)
+  network.fail('POST', '/ledger_mark', 'refused')
+  await button(page, 'Approve all 2').click()
+  await expect(button(page, 'Approve all 2')).toBeDisabled()
+  await expect(button(page, 'Approve all 2')).toBeEnabled({ timeout: 30_000 })
+  await expect(page.getByRole('alert')).toHaveText(NO_ANSWER)
+  await network.deliverLate()
+  await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByRole('alert')).toContainText(ALREADY)
+  expect((await w.load()).txns).toHaveLength(1)
+})
+
 test('nothing sent is said to be nothing saved', async ({ page, backend, person, network }) => {
   test.setTimeout(60_000)
   const w = await world({ backend, person })
