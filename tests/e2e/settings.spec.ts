@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { connectAgent, loadAgents, type Access } from '../../data/agents.js'
+import { loadAgents } from '../../data/agents.js'
 import { EXPORTED } from '../../data/exportRows.js'
 import { summary } from '../../core/src/ledger.js'
 import { loadLedger } from '../../data/loadLedger.js'
@@ -15,7 +15,7 @@ import { setRowCap } from '../db/harness.js'
 import { faint, faults, faultsAtEveryWidth, filled, panelWidths, setTextSize } from './faults.js'
 import { SERVICE_KEY, type FakeClient } from './fakeBackend.js'
 import { CLIENT_URL, expect, heading, notices, signIn, test, type Network } from './fixtures.js'
-import { usd, World, type Where } from './world.js'
+import { connected, usd, World, type Where } from './world.js'
 
 /** Reading is tried again by supabase-js itself, three more times, waiting longer each time. */
 const TRIES = 4
@@ -31,18 +31,6 @@ async function world(where: Where): Promise<World> {
   await w.job('Dining', 'spending', {}, usd(200))
   await w.ready()
   return w
-}
-/** An AI this person said yes to before, here and with Supabase. */
-async function connected({ backend, person }: Where, name: string, access: Access = 'suggest'): Promise<{ who: Caller; clientId: string }> {
-  const client: FakeClient = { id: randomUUID(), name, backTo: `${CLIENT_URL}/cb` }
-  await connectAgent(backend.db.client(person), { clientId: client.id, name, access })
-  const id = backend.askToConnect(client)
-  const { access_token } = await backend.sessionFor(person)
-  const request = new Request(`https://backend.test/auth/v1/oauth/authorizations/${id}/consent`, {
-    method: 'POST', body: '{"action":"approve"}', headers: { authorization: `Bearer ${access_token}` },
-  })
-  expect((await backend.handle(request)).status).toBe(200)
-  return { who: { ...person, client_id: client.id }, clientId: client.id }
 }
 async function open(page: Page, path = '/settings') {
   await signIn(page)

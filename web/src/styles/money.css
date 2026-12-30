@@ -8,8 +8,7 @@
 .row > * {
   min-width: 0;
 }
-.row > strong,
-.row > .words {
+.row > strong {
   text-align: right;
 }
 .row > .amount {
@@ -148,8 +147,7 @@ a.button {
   font-weight: 400;
 }
 .promise .words.warning,
-.bills .words.warning,
-.latest .words.warning {
+.bills .words.warning {
   font-weight: 500;
 }
 .promise .words .icon,
@@ -467,14 +465,6 @@ a.button {
   margin-left: auto;
   font-weight: 400;
 }
-.rows a {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-height: 44px;
-  color: var(--action-text);
-  font-weight: 600;
-}
 p > a {
   color: var(--action-text);
   font-weight: 600;
@@ -504,9 +494,6 @@ p > a {
 }
 .card > .job-actions {
   margin-top: 4px;
-}
-.job-actions:empty {
-  display: none;
 }
 /* On a phone those of a purchase fill the panel: two short ones share a row, and a long one has the next. */
 @media (max-width: 56.1875em) {
