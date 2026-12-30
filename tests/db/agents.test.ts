@@ -137,8 +137,8 @@ describe('the log', () => {
     for (const id of [second, first, same, alone]) await approve(db, world.me, id)
     const { call } = await oldChange(db, world, (sql) => sql("update jobs set name = 'Five' where id = $1", [world.dining]))
     const groupsNow = async () => Object.fromEntries((await loadAgentCalls(mine, null, 10)).calls.map((c) => [c.id, c.group]))
-    const group = { id: expect.any(String), title: 'June plan', approved: [same, first, second] }
-    expect(await groupsNow()).toEqual({ [first]: group, [second]: group, [alone]: { id: expect.any(String), title: null, approved: [alone] }, [call]: null })
+    const group = { id: expect.any(String), title: 'June plan', approved: [same, first, second], hasKept: false }
+    expect(await groupsNow()).toEqual({ [first]: group, [second]: group, [alone]: { id: expect.any(String), title: null, approved: [alone], hasKept: false }, [call]: null })
     expect((await loadAgentCall(mine, first))!.group).toEqual(group)
 
     await undoCall(mine, call, [])
@@ -146,9 +146,9 @@ describe('the log', () => {
     await undoCall(mine, same, [])
     await undoCall(mine, first, [])
     const now = await loadStanding(mine, [first, second, same, call])
-    expect(now.get(first)).toEqual({ undoneAt: expect.any(String), group: { ...group, approved: [second] } })
-    expect(now.get(second)).toEqual({ undoneAt: null, group: { ...group, approved: [second] } })
-    expect(now.get(call)).toEqual({ undoneAt: expect.any(String), group: null })
+    expect(now.get(first)).toEqual({ undoneAt: expect.any(String), kept: 'none', group: { ...group, approved: [second] } })
+    expect(now.get(second)).toEqual({ undoneAt: null, kept: 'none', group: { ...group, approved: [second] } })
+    expect(now.get(call)).toEqual({ undoneAt: expect.any(String), kept: 'none', group: null })
     expect(now.has(same)).toBe(false)
     const undone = await Promise.all([first, second, same, waiting, call].map((id) => isUndone(mine, id)))
     expect(undone).toEqual([true, false, true, false, true])

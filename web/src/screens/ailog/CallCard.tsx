@@ -4,6 +4,7 @@ import { inShort, wordsOrNone } from '../../lib/agentWords.js'
 import { useApp } from '../../lib/app.js'
 import { useFocusNext } from '../../lib/focus.js'
 import { agentName, plainText } from '../../lib/plainText.js'
+import { undoneWords } from '../../lib/undoWords.js'
 import { stopWords } from '../../lib/useUndo.js'
 import { useWhen } from '../../lib/useWhen.js'
 import { DidDo } from '../../ui/EffectList.js'
@@ -31,7 +32,7 @@ export function CallCard({ call, inGroup, pressing }: { call: AgentCall; inGroup
   const at = pressing.undo.now?.at === call.id ? pressing.undo.now : null
   const isRunning = at?.isRunning ?? false
   const approved = `Approved ${when(call.at)}`
-  const undone = call.undoneAt && `Undone ${when(call.undoneAt)}`
+  const undone = call.undoneAt && undoneWords(call.kept, when(call.undoneAt))
   // Only the log says that it is undone, whatever came back.
   const done = at && !isRunning && undone ? { text: undone, before: at.before } : null
   const wrong = at && !undone && stopWords(at)

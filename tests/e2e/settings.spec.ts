@@ -3,10 +3,11 @@ import { readFileSync, readdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { connectAgent, loadAgents, type Access } from '../../data/agents.js'
 import { EXPORTED } from '../../data/exportRows.js'
+import { summary } from '../../core/src/ledger.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { sendSuggestion } from '../../data/aiSuggestions.js'
 import { loadConflicts, undoCall } from '../../data/undo.js'
-import { addTxns, saveTransfer, updateJob } from '../../data/writes.js'
+import { addTxns, saveTransfer, updateJob, updateTxn } from '../../data/writes.js'
 import { aiKey, approve, approved } from '../db/approved.js'
 import type { Caller } from '../db/harness.js'
 import { APP_NAME as APP } from '../../core/src/config.js'
@@ -300,7 +301,7 @@ test.describe('undoing from the log', () => {
     await button(page, /^Undo/).click()
     await about(page, 'The job "Home"').getByRole('radio', { name: 'Put the old one back' }).check()
     await button(page, 'Undo').click()
-    await expect(page.getByText(/^Undone /)).toBeVisible()
+    await expect(page.getByText('Undone, except what you kept')).toBeVisible()
     expect([(await w.find('Rent')).name, (await w.find('Tires')).name, await undone({ backend, person })]).toEqual(['Rent', 'Tires', [id]])
   })
 
@@ -312,8 +313,74 @@ test.describe('undoing from the log', () => {
     await open(page, LOG)
     await button(page, /^Undo/).click()
     await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
-    await expect(page.getByText(/^Undone /)).toBeVisible()
+    await expect(page.getByText('You kept all of it, so nothing was put back')).toBeVisible()
     expect((await w.find('Rent')).name).toBe('Home')
+    await page.reload()
+    await expect(page.getByText('You kept all of it, so nothing was put back')).toBeVisible()
+  })
+
+  test('asks once about all the purchases they only checked, and one by one about the rest', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await approved(backend.db, { me: person }, ['Corner Cafe', 'Bakery', 'Book Shop', 'Hardware Store'].map((name) => purchase(w, name)), who)
+    const named = async (name: string) => (await w.load()).txns.find((t) => t.description === name)
+    for (const name of ['Corner Cafe', 'Bakery']) await updateTxn(w.db, (await named(name))!.id, { confirmed: true })
+    await updateTxn(w.db, (await named('Book Shop'))!.id, { confirmed: true, merchant: 'By hand' })
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    const checked = about(page, 'You have checked 2 of these since')
+    await expect(checked.getByRole('radio', { name: 'Keep them' })).toBeChecked()
+    expect((await question(page).getByRole('list', { name: 'Those you have checked' }).getByRole('listitem').allTextContents()).toSorted()).toEqual(['Bakery, -$12.50', 'Corner Cafe, -$12.50'])
+    await expect(question(page).getByRole('group')).toHaveCount(2)
+    await expect(about(page, 'By hand, -$12.50').getByRole('radio', { name: 'Keep mine' })).toBeChecked()
+    expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+    await checked.getByRole('radio', { name: 'Take them out' }).check()
+    await button(page, 'Undo').click()
+    await expect(said(page, 'Undone, except what you kept')).toBeVisible()
+    expect((await w.load()).txns).toMatchObject([{ merchant: 'By hand' }])
+    await page.reload()
+    await expect(page.getByText('Undone, except what you kept')).toBeVisible()
+  })
+
+  test('keeps what they checked unless they say otherwise', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await approved(backend.db, { me: person }, ['Corner Cafe', 'Bakery', 'Book Shop'].map((name) => purchase(w, name)), who)
+    const all = (await w.load()).txns
+    for (const t of all.slice(0, 2)) await updateTxn(w.db, t.id, { confirmed: true })
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    await expect(page.getByRole('heading', { name: 'You have checked 2 of these since' })).toBeFocused()
+    await button(page, 'Undo').click()
+    await expect(said(page, 'Undone, except what you kept')).toBeVisible()
+    expect((await w.load()).txns.map((t) => t.id).toSorted()).toEqual(all.slice(0, 2).map((t) => t.id).toSorted())
+  })
+
+  test('a move whose money has another job by now stops a group, and says why', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    // All that is free, given back from Dining, and then given to Rent.
+    const ids = await plan(where, w, [{ type: 'move', from_job_id: w.jobs.Dining!, to_job_id: null, amount: usd(150) }, move(w.jobs.Dining!, 5)])
+    const free = summary(await w.load()).noJobYet
+    await w.assign(null, 'Rent', free)
+    await open(page, LOG)
+    await button(page, 'Undo all 2').click()
+    await expect(said(page, '1 of 2 undone.')).toBeVisible()
+    await expect(page.getByRole('alert')).toContainText('Some of that money has another job now. Move it back to no job first, then undo.')
+    expect([await undone(where), await w.holds('Dining')]).toEqual([[ids[1]], usd(50)])
+  })
+
+  test('says so when the money goes back to an archived job', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await approved(backend.db, { me: person }, [{ type: 'move', from_job_id: w.jobs.Dining!, to_job_id: w.jobs.Rent!, amount: usd(200) }], who)
+    await updateJob(w.db, w.jobs.Dining!, { archived: true }, { today: w.today })
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    await expect(said(page, /Undone .*Dining is archived, and now holds \$200\./)).toBeVisible()
   })
 
   test('asks again when something changes after they chose', async ({ page, backend, person }) => {
@@ -350,7 +417,7 @@ test.describe('undoing from the log', () => {
     await expect(half).not.toContainText('Part of a transfer: Yes')
     await expect(half).not.toContainText('Checked: Yes')
     await button(page, 'Undo').click()
-    await expect(page.getByText(/^Undone /)).toBeVisible()
+    await expect(page.getByText('Undone, except what you kept')).toBeVisible()
     expect((await w.load()).txns).toMatchObject([{ id: out!.id, transferId: null, confirmed: false }])
   })
 
@@ -413,6 +480,7 @@ test.describe('undoing from the log', () => {
     await expect(said(page, '1 of 3 undone.')).toBeVisible()
     await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(said(page, 'All 3 undone, except what you kept.')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'From Claude' })).toContainText('Nothing left to undo')
     expect([(await w.find('Dining')).name, await w.holds('Dining')]).toEqual(['Food', usd(200)])
   })
 
@@ -527,7 +595,7 @@ test.describe('undoing from the log', () => {
       await expect(job.getByRole('radio')).toHaveCount(2)
       await expect(job.getByRole('radio', { name: 'Keep mine' })).toBeChecked()
       await question(page).getByRole('button', { name: 'Undo', exact: true }).click()
-      await expect(page.getByText(/^Undone /)).toHaveCount(ids.length)
+      await expect(page.getByText(/^(Undone |You kept all of it)/)).toHaveCount(ids.length)
       expect([(await w.find('Rent')).name, (await undone(where)).length]).toEqual(['Home', ids.length])
     })
   }
@@ -718,7 +786,7 @@ test.describe('undoing from the log', () => {
       await expect(question(page).getByRole('group')).toHaveCount(50, { timeout: 60_000 })
       await expect(question(page)).toContainText('4,950 others not shown yet. What you have now is kept for them unless you choose otherwise.')
       await question(page).getByRole('button', { name: 'Undo', exact: true }).click({ timeout: 90_000 })
-      await expect(page.getByText(/^Undone /)).toBeVisible({ timeout: 90_000 })
+      await expect(page.getByText('You kept all of it, so nothing was put back')).toBeVisible({ timeout: 90_000 })
       expect((await w.load()).txns).toHaveLength(N)
     } finally {
       putBack()

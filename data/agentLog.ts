@@ -14,7 +14,13 @@ export interface CallGroup {
   title: string | null
   /** Those in it that are approved and not undone, by call, the last approved first. One that changed nothing has no entries in the log. */
   approved: string[]
+  /** Once none is left to undo: whether the person kept something of those undone. */
+  hasKept: boolean
 }
+
+/** How much of what a call wrote an undo left alone, because the person said to keep it. */
+export type Kept = 'none' | 'some' | 'all'
+const keptOf = (entries: Row[]): Kept => (entries.every((r) => r.kept) ? 'all' : entries.some((r) => r.kept) ? 'some' : 'none')
 
 /** Everything one call from an AI wrote, in order. It is undone as a whole or not at all. */
 export interface AgentCall {
@@ -23,13 +29,14 @@ export interface AgentCall {
   agent: string
   at: string
   undoneAt: string | null
+  kept: Kept
   /** Null for a change that an AI made itself, before it could only suggest. */
   group: CallGroup | null
   changes: AgentChange[]
 }
 
 const PAGE_SIZE = 200
-const COLUMNS = 'id,call_id,client_name,table_name,before,after,created_at,undone_at'
+const COLUMNS = 'id,call_id,client_name,table_name,before,after,created_at,undone_at,kept'
 
 /** As many ids as fit in one address. */
 const IDS_AT_ONCE = 100
@@ -45,19 +52,23 @@ async function readFor(db: SupabaseClient, table: string, columns: string, colum
 /** The group of each of these calls. One with no suggestion is left out. */
 async function loadGroups(db: SupabaseClient, callIds: string[]): Promise<Map<string, CallGroup>> {
   const own = await readFor(db, 'ai_suggestions', 'id,group_id,group_title', 'id', callIds)
-  const groups = new Map(own.map((r): [string, CallGroup] => [r.group_id, { id: r.group_id, title: r.group_title, approved: [] }]))
+  const groups = new Map(own.map((r): [string, CallGroup] => [r.group_id, { id: r.group_id, title: r.group_title, approved: [], hasKept: false }]))
   const all = await readFor(db, 'ai_suggestions', 'id,group_id,state,decided_at', 'group_id', [...groups.keys()])
   const lastFirst = all.filter((r) => r.state === 'approved').toSorted((a, b) => (a.decided_at < b.decided_at ? 1 : a.decided_at > b.decided_at ? -1 : 0))
   for (const r of lastFirst) groups.get(r.group_id)!.approved.push(r.id)
+  const groupOf = new Map(all.filter((r) => r.state === 'undone' && groups.get(r.group_id)!.approved.length === 0).map((r) => [r.id, groups.get(r.group_id)!]))
+  for (const r of await readFor(db, 'agent_actions', 'id,call_id,kept', 'call_id', [...groupOf.keys()])) if (r.kept) groupOf.get(r.call_id)!.hasKept = true
   return new Map(own.map((r) => [r.id, groups.get(r.group_id)!]))
 }
 
-/** Whether each of these calls is undone, and its group, as they are now. */
-export async function loadStanding(db: SupabaseClient, callIds: string[]): Promise<Map<string, Pick<AgentCall, 'undoneAt' | 'group'>>> {
-  const rows = await readFor(db, 'agent_actions', 'id,call_id,undone_at', 'call_id', callIds)
+/** Whether each of these calls is undone, what was kept of it, and its group, as they are now. */
+export async function loadStanding(db: SupabaseClient, callIds: string[]): Promise<Map<string, Pick<AgentCall, 'undoneAt' | 'kept' | 'group'>>> {
+  const rows = await readFor(db, 'agent_actions', 'id,call_id,undone_at,kept', 'call_id', callIds)
   const groups = await loadGroups(db, callIds)
   await requireAccess(db)
-  return new Map(rows.map((r) => [r.call_id, { undoneAt: r.undone_at, group: groups.get(r.call_id) ?? null }]))
+  const entries = new Map<string, Row[]>()
+  for (const r of rows) entries.set(r.call_id, [...(entries.get(r.call_id) ?? []), r])
+  return new Map([...entries].map(([id, own]) => [id, { undoneAt: own[0]!.undone_at, kept: keptOf(own), group: groups.get(id) ?? null }]))
 }
 
 /** Whether a call is undone. It asks the suggestion first, because one that changed nothing has no entries. */
@@ -78,6 +89,7 @@ const toCall = (rows: Row[], groups: Map<string, CallGroup>): AgentCall => {
     agent: client_name,
     at: created_at,
     undoneAt: undone_at,
+    kept: keptOf(rows),
     group: groups.get(call_id) ?? null,
     changes: rows.map((r) => ({ table: r.table_name, before: r.before, after: r.after })).toReversed(),
   }

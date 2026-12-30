@@ -24,7 +24,7 @@ interface Props {
 /** An older change can have thousands. Those not shown yet are kept. */
 const STEP = 50
 
-/** Asks about each thing that is different by now. The person's own version stays unless they say otherwise. */
+/** Asks about each thing that is different by now, but once about all that they only checked. The person's own version stays unless they say otherwise. */
 export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, more, onAnswer, onCancel }: Props) {
   const { data, today, stale, readOnly } = useApp()
   const [putBack, setPutBack] = useState<ReadonlySet<string>>(new Set())
@@ -34,14 +34,20 @@ export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, m
   const when = useWhen()
   const form = useRef<HTMLFormElement>(null)
   const focusNext = useFocusNext(false)
-  const left = asked.length - most
+  // Half of a transfer is asked about by itself, because the other half depends on it.
+  const isAlike = (one: Asked) => one.conflict.isOnlyChecked && one.back !== null && one.half === null
+  const checked = asked.filter(isAlike)
+  const others = asked.filter((one) => !isAlike(one))
+  const left = others.length - most
   // A job that is only in use, or one in an account closed since, is as it was left.
   const isChanged = conflicts.some((c) => c.canPutBack || JSON.stringify(c.now) !== JSON.stringify(c.leftAs))
 
-  function choose(id: string, isOld: boolean) {
+  function choose(ids: string[], isOld: boolean) {
     const now = new Set(putBack)
-    if (isOld) now.add(id)
-    else now.delete(id)
+    for (const id of ids) {
+      if (isOld) now.add(id)
+      else now.delete(id)
+    }
     setPutBack(now)
   }
 
@@ -51,8 +57,9 @@ export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, m
     focusNext(() => form.current?.querySelectorAll<HTMLElement>('.change')[most]?.querySelector('input'))
   }
 
+  const haveChecked = `You have checked ${checked.length.toLocaleString('en-US')} of these since`
   return (
-    <Panel title={isChanged ? 'You have changed these since' : 'Some of this has to stay'}>
+    <Panel title={others.length === 0 ? haveChecked : isChanged ? 'You have changed these since' : 'Some of this has to stay'}>
       {about && (
         <div>
           <p>{about}</p>
@@ -67,8 +74,27 @@ export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, m
           onAnswer(conflicts.map(({ table, id, now }) => ({ table, id, now, keep: !putBack.has(id) })))
         }}
       >
-        {asked.slice(0, most).map((one) => (
-          <OneChoice key={one.conflict.id} asked={one} putBack={putBack} onChoose={(isOld) => choose(one.conflict.id, isOld)} />
+        {checked.length > 0 && (
+          <>
+            <RadioField
+              legend={haveChecked}
+              hideLegend={others.length === 0}
+              options={[
+                { value: 'keep', label: 'Keep them', hint: 'They stay as you have them now.' },
+                { value: 'out', label: 'Take them out', hint: "They're taken out again, as if they had never been added." },
+              ]}
+              value={putBack.has(checked[0]!.conflict.id) ? 'out' : 'keep'}
+              onChange={(value) => choose(checked.map((one) => one.conflict.id), value === 'out')}
+            />
+            <ul className="hint" aria-label="Those you have checked">
+              {checked.map((one) => (
+                <li key={one.conflict.id}>{one.title}</li>
+              ))}
+            </ul>
+          </>
+        )}
+        {others.slice(0, most).map((one) => (
+          <OneChoice key={one.conflict.id} asked={one} putBack={putBack} onChoose={(isOld) => choose([one.conflict.id], isOld)} />
         ))}
         {left > 0 && (
           <>

@@ -9,9 +9,9 @@ import { account, job, jobTxn, ledger, usd } from '../core/build.js'
 
 const TODAY = '2026-12-29'
 const l = ledger({ accounts: [account('Everyday', 'checking', usd(1000))], jobs: [job('Rent'), job('Dining')] })
-const call = (...changes: AgentChange[]): AgentCall => ({ id: 'c', agent: 'Helper', at: '2026-12-29T12:00:00Z', undoneAt: null, group: null, changes })
+const call = (...changes: AgentChange[]): AgentCall => ({ id: 'c', agent: 'Helper', at: '2026-12-29T12:00:00Z', undoneAt: null, kept: 'none', group: null, changes })
 const ask = (table: Conflict['table'], leftAs: Row, now: Row, canPutBack: boolean, log: AgentCall, on: Ledger = l, isFresh = true) =>
-  plain(askedWords([{ table, id: now.id, leftAs, now, canPutBack }], log, on, TODAY, isFresh)[0]!)
+  plain(askedWords([{ table, id: now.id, leftAs, now, canPutBack, isOnlyChecked: false }], log, on, TODAY, isFresh)[0]!)
 const plain = (a: Asked) => ({ ...a, now: a.now.map((said) => said.text) })
 
 const JOB = { id: 'Rent', name: 'Rent', kind: 'bill', target: 140_000, due_date: '2026-06-01', repeat: 'monthly', account_id: null, archived: false, paid_through: null, payments_after: null }
@@ -71,7 +71,7 @@ describe('one old row that this version cannot read', () => {
       { table: 'jobs', before: { ...JOB, due_date: '2026-99-99' }, after: left },
       { table: 'jobs', before: { ...JOB, id: 'Dining', name: 'Dining' }, after: { ...left, id: 'Dining' } },
     )
-    const conflicts = (canPutBack: boolean): Conflict[] => [{ table: 'jobs', id: 'Rent', leftAs: left, now, canPutBack }, { table: 'jobs', id: 'Dining', leftAs: { ...left, id: 'Dining' }, now: other, canPutBack: true }]
+    const conflicts = (canPutBack: boolean): Conflict[] => [{ table: 'jobs', id: 'Rent', leftAs: left, now, canPutBack, isOnlyChecked: false }, { table: 'jobs', id: 'Dining', leftAs: { ...left, id: 'Dining' }, now: other, canPutBack: true, isOnlyChecked: false }]
     const [odd, fine] = askedWords(conflicts(true), log, l, TODAY, true)
     expect(odd!.title).toBe('The job "Home"')
     expect(choiceWords(odd!, new Set())).toEqual({ mine: ['As it is now.'], old: [CANNOT] })
@@ -124,7 +124,7 @@ describe("why something can't be put back", () => {
 describe('the other half of a transfer', () => {
   const OTHER = { ...TXN, id: 'o', amount: 500, merchant: 'Savings' }
   const linked = ledger({ ...l, txns: [jobTxn('Everyday', null, -500, { id: 't', transferId: 'x' }), jobTxn('Everyday', null, 500, { id: 'o', merchant: 'Savings', transferId: 'x', splits: [] })] as Txn[] })
-  const conflict = (row: Row, canPutBack = true): Conflict => ({ table: 'transactions', id: row.id, leftAs: { ...row, splits: [] }, now: { ...row, transfer_id: 'x', splits: [] }, canPutBack })
+  const conflict = (row: Row, canPutBack = true): Conflict => ({ table: 'transactions', id: row.id, leftAs: { ...row, splits: [] }, now: { ...row, transfer_id: 'x', splits: [] }, canPutBack, isOnlyChecked: false })
   const both = call({ table: 'transactions', before: null, after: TXN }, { table: 'transactions', before: null, after: OTHER })
   const say = (conflicts: Conflict[], log: AgentCall, ...putBack: string[]) => choiceWords(askedWords(conflicts, log, linked, TODAY, true)[0]!, new Set(putBack))
   const GOES = 'The other half of its transfer goes, so it will no longer be linked.'
@@ -156,7 +156,7 @@ describe('the other half of a transfer', () => {
 })
 
 describe('what stands together in the log', () => {
-  const of = (id: string, group: string | null, approved: string[] = [id]): AgentCall => ({ ...call(), id, group: group === null ? null : { id: group, title: null, approved } })
+  const of = (id: string, group: string | null, approved: string[] = [id]): AgentCall => ({ ...call(), id, group: group === null ? null : { id: group, title: null, approved, hasKept: false } })
   it('is what came from one piece of work, where the newest of it is', () => {
     const [a, b, c, d] = [of('a', 'g', ['a', 'c']), of('b', 'h'), of('c', 'g', ['a', 'c']), of('d', null)]
     expect(toBlocks([a, b, c, d], null).map((x) => [x.id, x.group?.id ?? null, x.calls.map((y) => y.id)])).toEqual([

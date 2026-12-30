@@ -250,14 +250,14 @@ export function undoCall(db, callId: string, choices: Choice[]): Promise<void>
 
 SQL: `public.undo_conflicts(p_call_id uuid)`, and `public.undo_agent_action(p_call_id uuid, p_choices jsonb default '[]')` in place of the old one.
 
-Rules: a purchase and its job parts are one thing. Compare only the columns that the logged row has, so later columns don't matter. Checking an added purchase alone isn't a conflict: for one, ignore `confirmed` and `debt_portion`, and compare its parts by job and amount, with parts that have no job added together. An approved suggestion that turned out to change nothing has no log rows: undoing it only marks it undone. A thing the person has deleted needs no undoing. `canPutBack` is false for a new job that something outside this call uses, a promise that has its result, and a purchase whose amount or transfer changed since its job was suggested.
+Rules: a purchase and its job parts are one thing. Compare only the columns that the logged row has, so later columns don't matter. Checking an added purchase is the person's work, so it is a conflict too: those changed only by checking (`confirmed`, or the old-balance part) are asked about once, all together. A purchase's parts are compared by job and amount, with parts that have no job added together. An approved suggestion that turned out to change nothing has no log rows: undoing it only marks it undone. A thing the person has deleted needs no undoing. `canPutBack` is false for a new job that something outside this call uses, a promise that has its result, and a purchase whose amount or transfer changed since its job was suggested.
 
 - [ ] **Step 1: Failing tests.**
   - `'approve then undo leaves every row as it was'`: property over random suggestions of each type (30 runs); rows compared whole.
   - `'lists what the person changed since, and changes nothing until each has an answer'`: undo with no choices rejects with `changed_since`.
   - `'keeps theirs or puts the old one back, as they chose'`: for a renamed added purchase, a purchase given another job, a job whose target they changed.
   - `'is refused if it changed again after they chose'`: `changed_since`.
-  - `'checking an added purchase does not count as changing it'`, also for a payment to a card with an old balance; `'skips one they deleted'`.
+  - `'lists an added purchase that they checked, and says that nothing else about it is different'`, also for a payment to a card with an old balance; `'skips one they deleted'`.
   - `'unlinks and keeps the other half when an added purchase is now part of a move'`: the other row remains, `transfer_id` null, not checked, no job yet.
   - `'keeps a new job that is in use, and says so beforehand'`.
   - `'an entry logged before a column was added can still be undone'`: as the owner, insert a copy of a real entry under a new `call_id` with one key left out of `before` and `after`, as `forge` in `functions.test.ts` does, then undo that. (Changing a real entry marks it undone.)

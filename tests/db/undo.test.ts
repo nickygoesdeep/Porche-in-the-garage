@@ -5,7 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { readChanges, workOut, type Change } from '../../core/src/aiSuggestions.js'
 import { jobAvailable, summary } from '../../core/src/ledger.js'
 import type { Ledger, Split } from '../../core/src/types.js'
-import { loadAgentCall } from '../../data/agentLog.js'
+import { loadAgentCall, loadStanding } from '../../data/agentLog.js'
 import { disconnectAgent } from '../../data/agents.js'
 import { approveSuggestion, loadSuggestions, sendSuggestion, type AiSuggestion, type SuggestionKind } from '../../data/aiSuggestions.js'
 import { loadMark } from '../../data/checkins.js'
@@ -218,6 +218,38 @@ describe('undoing what nobody has touched', () => {
     expect([jobAvailable(l, w.dining), summary(l).noJobYet]).toEqual([-1_500, 98_500])
   })
 
+  it('is refused when the money has another job by now, and only then', async () => {
+    await db.as(w.me, (sql) => assign(sql, null, w.dining, 100_000))
+    const back = await approve(move(null, 100_000, w.dining))
+    const { id: hers } = await assignMoney(me, { fromJobId: null, toJobId: w.rent, amount: 60_000, date: DAY, key: randomUUID() })
+    await changesNothing(() => undoCall(me, back, []), 'money_has_a_job')
+    expect((await find(back)).state).toBe('approved')
+    // To the last cent.
+    await assignMoney(me, { fromJobId: w.rent, toJobId: null, amount: 59_999, date: DAY, key: randomUUID() })
+    await changesNothing(() => undoCall(me, back, []), 'money_has_a_job')
+    await db.as(w.me, (sql) => sql('delete from assignments where id = $1', [hers]))
+    await db.as(w.me, (sql) => sql('delete from assignments where from_job_id = $1 and to_job_id is null and amount = 59999', [w.rent]))
+    await undoCall(me, back, [])
+    expect(jobAvailable(await loadLedger(me), w.dining)).toBe(100_000)
+  })
+
+  it('gives money back, or leaves it where it is, even when there is less than none', async () => {
+    const give = await approve(move(w.dining, 60_000))
+    const between = await approve(move(w.rent, 10_000, w.dining))
+    const buy = await approve(purchase({ amount: -500 }))
+    // The rent takes it all, and then a bill nobody had set money aside for leaves less than none.
+    await assignMoney(me, { fromJobId: null, toJobId: w.rent, amount: 39_500, date: DAY, key: randomUUID() })
+    await db.as(w.me, (sql) => addTxn(sql, w.checking, -30_000))
+    const free = async () => summary(await loadLedger(me)).noJobYet
+    expect(await free()).toBe(-30_000)
+    await undoCall(me, between, [])
+    expect(await free()).toBe(-30_000)
+    await undoCall(me, give, [])
+    expect(await free()).toBe(30_000)
+    await undoCall(me, buy, [])
+    expect(await free()).toBe(30_500)
+  })
+
   it('an entry logged before a column was added can still be undone', async () => {
     const own = (await db.as(w.me, (sql) => addTxn(sql, w.checking, -500))).id as string
     const before = await rows()
@@ -275,16 +307,16 @@ describe('undoing what the person has changed since', () => {
     const whole = (await db.owner('select to_jsonb(t) as row from transactions t where id = $1', [renamed]))[0]!.row
     const parts = { splits: [{ job_id: w.dining, amount: -500 }] }
     expect(first).toEqual({
-      table: 'transactions', id: renamed, canPutBack: true, leftAs: { ...whole, ...parts, merchant: 'Corner Cafe' }, now: { ...whole, ...parts },
+      table: 'transactions', id: renamed, canPutBack: true, isOnlyChecked: false, leftAs: { ...whole, ...parts, merchant: 'Corner Cafe' }, now: { ...whole, ...parts },
     })
     expect(await loadConflicts(me, add)).toHaveLength(1)
     expect(await loadConflicts(me, give)).toEqual([{
-      table: 'transactions', id: own, canPutBack: true,
+      table: 'transactions', id: own, canPutBack: true, isOnlyChecked: false,
       leftAs: expect.objectContaining({ merchant: 'Bakery', splits: [{ job_id: w.dining, amount: -500 }] }),
       now: expect.objectContaining({ merchant: 'Bakery', splits: [{ job_id: w.rent, amount: -300 }, { job_id: null, amount: -200 }] }),
     }])
     expect(await loadConflicts(me, edit)).toEqual([{
-      table: 'jobs', id: w.rent, canPutBack: true, leftAs: expect.objectContaining({ target: 700 }), now: expect.objectContaining({ target: 800 }),
+      table: 'jobs', id: w.rent, canPutBack: true, isOnlyChecked: false, leftAs: expect.objectContaining({ target: 700 }), now: expect.objectContaining({ target: 800 }),
     }])
     for (const call of [add, give, edit]) {
       await changesNothing(() => undoCall(me, call, []), 'changed_since')
@@ -353,15 +385,23 @@ describe('undoing what the person has changed since', () => {
     expect((await txn(renamed)).merchant).toBe('By hand')
   })
 
-  it('checking an added purchase does not count as changing it', async () => {
+  it('lists an added purchase that they checked, and says that nothing else about it is different', async () => {
     const before = await rows()
-    const id = await approve(purchase({ jobId: w.dining }), purchase({ accountId: w.visa, amount: 5_000, description: 'Payment' }))
-    const [bought, paid] = (await added(id)) as [string, string]
+    const id = await approve(purchase({ jobId: w.dining }), purchase({ accountId: w.visa, amount: 5_000, description: 'Payment' }), purchase({ amount: -700 }), purchase({ amount: -800 }))
+    const [bought, paid, renamed, unchecked] = (await added(id)) as [string, string, string, string]
     await updateTxn(me, bought, { confirmed: true, splits: [{ jobId: w.dining, amount: -500 }, { jobId: null, amount: 0 }] })
     // Some of it goes to the old balance, and the rest is a part of its own, as the app saves it.
-    await updateTxn(me, paid, { confirmed: true, debtPortion: 3_000, splits: [{ jobId: null, amount: 2_000 }, { jobId: null, amount: 3_000 }] })
-    expect(await loadConflicts(me, id)).toEqual([])
-    await undoCall(me, id, [])
+    await updateTxn(me, paid, { debtPortion: 3_000, splits: [{ jobId: null, amount: 2_000 }, { jobId: null, amount: 3_000 }] })
+    await updateTxn(me, renamed, { confirmed: true, merchant: 'By hand' })
+    for (const confirmed of [true, false]) await updateTxn(me, unchecked, { confirmed })
+    const conflicts = await loadConflicts(me, id)
+    expect(new Map(conflicts.map((c) => [c.id, c.isOnlyChecked]))).toEqual(new Map([[bought, true], [paid, true], [renamed, false]]))
+    expect(conflicts.every((c) => c.canPutBack)).toBe(true)
+    await changesNothing(() => undoCall(me, id, []), 'changed_since')
+    const checked = await txn(bought)
+    await undoCall(me, id, conflicts.map(({ table, id, now }) => ({ table, id, now, keep: id === bought })))
+    expect(await txns()).toEqual([checked])
+    await deleteTxn(me, checked)
     expect(await rows()).toEqual(before)
   })
 
@@ -373,7 +413,7 @@ describe('undoing what the person has changed since', () => {
       await sql('update transactions set confirmed = false where id = $1', [own])
     })
     await updateTxn(me, own, { confirmed: true })
-    expect(await loadConflicts(me, call)).toMatchObject([{ id: own, canPutBack: true }])
+    expect(await loadConflicts(me, call)).toMatchObject([{ id: own, canPutBack: true, isOnlyChecked: false }])
   })
 
   it('asks about one that was given the job it had, once they move it', async () => {
@@ -383,7 +423,7 @@ describe('undoing what the person has changed since', () => {
     expect(await loadConflicts(me, id)).toEqual([])
     await updateTxn(me, own, { confirmed: true, splits: [{ jobId: w.rent, amount: -500 }] })
     expect(await loadConflicts(me, id)).toMatchObject([{
-      id: own, canPutBack: true, leftAs: { splits: [{ job_id: w.dining, amount: -500 }] }, now: { splits: [{ job_id: w.rent, amount: -500 }] },
+      id: own, canPutBack: true, isOnlyChecked: false, leftAs: { splits: [{ job_id: w.dining, amount: -500 }] }, now: { splits: [{ job_id: w.rent, amount: -500 }] },
     }])
     await changesNothing(() => undoCall(me, id, []), 'changed_since')
     await undo(id, false)
@@ -488,6 +528,48 @@ describe('undoing what the person has changed since', () => {
       if (keepsOne) expect(await txns()).toEqual([expect.objectContaining({ id: back, transferId: null, splits: [{ jobId: null, amount: 500 }] })])
       else expect(await rows()).toEqual(start)
     }
+  })
+})
+
+describe('what the log says was kept', () => {
+  const keptOf = async (id: string) => (await loadAgentCall(me, id))!.kept
+
+  it('nothing, some of it or all of it, and it cannot be changed after', async () => {
+    const [none, some, all] = [await approve(purchase()), await approve(purchase({ jobId: w.dining }), purchase({ amount: -700 })), await approve(purchase())]
+    expect(await keptOf(all)).toBe('none')
+    for (const id of [...(await added(some)).slice(0, 1), ...(await added(all))]) await updateTxn(me, id, { merchant: 'By hand' })
+    for (const id of [none, some, all]) await undo(id, true)
+    expect([await keptOf(none), await keptOf(some), await keptOf(all)]).toEqual(['none', 'some', 'all'])
+    const standing = await loadStanding(me, [none, some, all])
+    expect([none, some, all].map((id) => standing.get(id)!.kept)).toEqual(['none', 'some', 'all'])
+    // The parts of the one they kept are marked with it.
+    const marked = await db.owner("select table_name, kept from agent_actions where call_id = $1 order by id", [some])
+    expect(marked.filter((r) => r.kept).map((r) => r.table_name)).toEqual(['transactions', 'transaction_splits'])
+    await refused(db.as(w.me, (sql) => sql('update agent_actions set kept = false where call_id = $1', [all])), 'already_undone')
+    expect(await db.as(caller, (sql) => sql('update agent_actions set kept = true where call_id = $1 returning id', [none]))).toEqual([])
+  })
+
+  it('nothing of what they put back or deleted', async () => {
+    const id = await approve(purchase(), purchase({ amount: -700 }))
+    const [renamed, gone] = (await added(id)) as [string, string]
+    await updateTxn(me, renamed, { merchant: 'By hand' })
+    await deleteTxn(me, await txn(gone))
+    await undo(id, false)
+    expect(await keptOf(id)).toBe('none')
+  })
+
+  it('says of a group whether anything in it was kept, once none of it is left', async () => {
+    const send = async (...changes: Change[]) => (await sendSuggestion(ai, { kind: KINDS[changes[0]!.type], group: 'June', reason: null, changes: changes.map(toRow) }, aiKey())).id
+    const [first, second] = [await send(purchase()), await send(purchase({ amount: -700 }))]
+    for (const id of [first, second]) await press(await find(id))
+    await updateTxn(me, (await added(first))[0]!, { merchant: 'By hand' })
+    await undo(second, true)
+    await undo(first, true)
+    expect((await loadAgentCall(me, second))!.group).toMatchObject({ approved: [], hasKept: true })
+    const third = await send(purchase())
+    await press(await find(third))
+    await undo(third, true)
+    expect((await loadAgentCall(me, third))!.group).toMatchObject({ approved: [], hasKept: false })
   })
 })
 

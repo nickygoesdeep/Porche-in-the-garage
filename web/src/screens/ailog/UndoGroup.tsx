@@ -18,7 +18,7 @@ interface Props {
 /** What was approved from one piece of work, to undo all at once or one by one. */
 export function UndoGroup({ block: { id, group, calls }, hasMore, pressing }: Props) {
   const { readOnly } = useApp()
-  const { approved, title } = group!
+  const { approved, hasKept, title } = group!
   const at = pressing.undo.now?.at === id ? pressing.undo.now : null
   const n = approved.length
   const onPage = new Set(calls.map((c) => c.id))
@@ -34,7 +34,7 @@ export function UndoGroup({ block: { id, group, calls }, hasMore, pressing }: Pr
           <h2 id={heading} tabIndex={-1} data-call={id}>
             From {agentName(calls[0]!.agent)}
           </h2>
-          <span className="hint">{n === 0 ? 'All undone' : `${n.toLocaleString('en-US')} approved`}</span>
+          <span className="hint">{n === 0 ? (hasKept ? 'Nothing left to undo' : 'All undone') : `${n.toLocaleString('en-US')} approved`}</span>
           {name && <p>“{name}”</p>}
         </div>
         <DidDo done={at && far ? { text: far, before: at.before } : null} />

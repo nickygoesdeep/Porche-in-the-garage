@@ -155,6 +155,7 @@ export function stopWords({ wrong, done, hasNoAnswer }: Undoing): string | null 
   switch (wrong.code) {
     case 'cancelled': return isRest ? "The next one didn't go through. Try again." : "That didn't go through, so it isn't undone. Try again."
     case 'unconfirmed': return `We couldn't confirm that ${isRest ? 'the next one' : 'it'} was undone. What you see now is up to date, so check it before trying again.`
+    case 'money_has_a_job': return wrong.message
     case 'cannot_undo': return isRest ? "The next one can't be undone automatically." : wrong.message
     default: return isRest ? "The next one couldn't be undone. Try again." : wrong.message
   }

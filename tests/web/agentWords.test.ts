@@ -10,7 +10,7 @@ const l: Ledger = {
   jobs: [job('rent', { name: 'Rent' }), job('dining', { name: 'Dining' })],
 }
 const TODAY = '2026-12-26'
-const call = (...changes: AgentChange[]): AgentCall => ({ id: 'c', agent: 'Helper', at: '2026-12-26T12:00:00Z', undoneAt: null, group: null, changes })
+const call = (...changes: AgentChange[]): AgentCall => ({ id: 'c', agent: 'Helper', at: '2026-12-26T12:00:00Z', undoneAt: null, kept: 'none', group: null, changes })
 const say = (...changes: AgentChange[]) => changeWords(call(...changes), l, TODAY)
 const JOB = { id: 'j1', name: 'Rent', kind: 'bill', target: 140_000, due_date: '2027-01-01', repeat: 'monthly', archived: false, paid_through: null, payments_after: null, account_id: null }
 const TXN = { id: 't1', account_id: 'checking', date: '2026-12-20', amount: -4_250, description: 'POS 123', merchant: 'Corner Cafe', confirmed: false, transfer_id: null }

@@ -21,6 +21,9 @@ export function effectWords(l: Ledger, e: Effects, today: string, tense: 'will' 
     ...e.overspent.map(({ jobId, by }): EffectLine => ({
       jobId, cover: true, tone: 'warning', text: `${nameOf(jobId)} ${isDone ? 'is' : 'will be'} overspent by ${formatCents(by)}.`,
     })),
+    ...e.archived.map(({ jobId, holds }): EffectLine => ({
+      jobId, cover: false, tone: 'warning', text: `${nameOf(jobId)} is archived, and ${isDone ? 'now holds' : 'will hold'} ${formatCents(holds)}.`,
+    })),
     ...e.bills.map(({ jobId, from, to }): EffectLine => {
       const name = nameOf(jobId)
       const text =

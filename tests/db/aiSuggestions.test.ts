@@ -138,6 +138,25 @@ describe('sending one', () => {
   })
 })
 
+describe('a day', () => {
+  it('holds a thousand, whatever became of them, and then there is room again', async () => {
+    const key = aiKey()
+    const first = await send({}, key)
+    // Sent and taken back, again and again.
+    await db.as(caller, (sql) => sql(
+      `select withdraw_suggestion((suggest('plan', null, null, $1, 'many ' || n) ->> 'id')::uuid) from generate_series(1, 998) n`, [JSON.stringify([move()])]))
+    expect((await send()).isNew).toBe(true)
+    await fails(send(), 'too_many')
+    await fails(send({}, aiKey(), db.client(await db.connect(w.me, 'suggest'))), 'too_many')
+    expect(await send({}, key)).toEqual({ ...first, isNew: false })
+    const them = await seed(db)
+    expect((await send({}, aiKey(), db.client(await db.connect(them.me, 'suggest')))).isNew).toBe(true)
+    await db.owner("update ai_suggestions set created_at = created_at - interval '1 day' where id = $1", [first.id])
+    expect((await send()).isNew).toBe(true)
+    await fails(send(), 'too_many')
+  }, 60_000)
+})
+
 describe('what is kept', () => {
   it('refuses more than 5 MB waiting for one person, whichever AIs sent it', async () => {
     const change = purchase({ name: '😀'.repeat(100), description: '😀'.repeat(200), text: '😀'.repeat(500) })
@@ -269,6 +288,11 @@ describe('what is kept', () => {
     ['4111-2026-12-29-1111', '…1111'],
     ['4111*1111*1111*1111', '…1111'],
     ['4111·1111·1111·1111', '…1111'],
+    ['4111    1111    1111    1111', '…1111'],
+    ['4111 -- - 1111 -- - 1111 -- - 1111', '…1111'],
+    ['4111 ........ 1111 ........ 1111 ........ 1111', '…1111'],
+    ['4111:1111:1111:1111', '…1111'],
+    ['(4111) [1111] {1111} <1111>', '(…1111>'],
     ['４１１１ １１１１ １１１１ １１１１', '…1111'],
     ['4111\u28001111\u20431111\u20431111', '…1111'],
     // A digit beside it, so it is no date.
@@ -278,7 +302,8 @@ describe('what is kept', () => {
     ['4111111111111234 and 4111111111115678', '…1234 and …5678'],
     ...[
       'Paid 2026-12-29 14 of 20', '12-29-2026 14 of 20', 'Transfer 2026-12-29 12345.67', '$1,234,567.89 on 2026-12-29', '$1234567.89', 'Order 12345678',
-      '12/29/2026 14:00', '12/29/2026 12/30/2026', '12/29/26 12345',
+      // A shop's name is told from its city by a wide gap.
+      'CORNER CAFE     SPRINGFIELD  IL', 'Paid (2026-12-29): $45.10', 'Open 10:30 (2 of 14)', '12/29/2026 14:00', '12/29/2026 12/30/2026', '12/29/26 12345',
     ].map((same) => [same, same]),
   ])('cuts long numbers to their last four, and leaves dates and amounts alone: %j', async (sent, expected) => {
     const digits = '41111111-1111-4111-8111-111111111111'

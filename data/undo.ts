@@ -14,6 +14,8 @@ export interface Conflict {
   leftAs: Row
   now: Row
   canPutBack: boolean
+  /** An added purchase that they checked, or set the old-balance part of, and changed in no other way. */
+  isOnlyChecked: boolean
 }
 
 /** What the person decided about a conflict. `now` is the conflict's own, untouched: what was on screen. */
@@ -22,13 +24,14 @@ export type Choice = Pick<Conflict, 'table' | 'id' | 'now'> & { keep: boolean }
 /** What has to be decided before this call can be undone. None once it is undone. */
 export async function loadConflicts(db: SupabaseClient, callId: string): Promise<Conflict[]> {
   const found = await call<Row[]>(db, 'undo_conflicts', { p_call_id: callId })
-  return found.map((r) => ({ table: r.table, id: r.id, leftAs: r.left_as, now: r.now, canPutBack: r.can_put_back }))
+  return found.map((r) => ({ table: r.table, id: r.id, leftAs: r.left_as, now: r.now, canPutBack: r.can_put_back, isOnlyChecked: r.is_only_checked }))
 }
 
 /**
  * Undoes one approved suggestion, or one direct change by an AI: everything in it but what the person keeps, or nothing.
  * It takes one choice for each conflict there is by then. If any is missing, or is about something that has changed again,
- * it is refused with `changed_since`.
+ * it is refused with `changed_since`. Undoing a move is refused with `money_has_a_job` when free money would end up below
+ * zero, or further below it.
  */
 export async function undoCall(db: SupabaseClient, callId: string, choices: Choice[]): Promise<void> {
   await call(db, 'undo_agent_action', { p_call_id: callId, p_choices: choices.map(({ table, id, now, keep }) => ({ table, id, now, keep })) })

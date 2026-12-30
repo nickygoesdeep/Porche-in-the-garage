@@ -188,13 +188,14 @@ it('effectWords say what a change does, before and after it', () => {
   const e = {
     bills: [{ jobId: 'rent', from: '2026-02-05', to: '2026-01-05' }, { jobId: 'rent', from: '2026-02-05', to: null }, { jobId: 'rent', from: null, to: '2026-02-05' }],
     overspent: [{ jobId: 'dining', by: usd(8) }],
+    archived: [{ jobId: 'dining', holds: usd(30) }],
   }
   expect(effectWords(l, e, TODAY, 'will').map((w) => w.text)).toEqual([
-    'Dining will be overspent by $8.', 'Rent will next be due Jan 5, 2026 instead of Feb 5.', 'Rent will count as paid.', 'Rent will be due again, on Feb 5.',
+    'Dining will be overspent by $8.', 'Dining is archived, and will hold $30.', 'Rent will next be due Jan 5, 2026 instead of Feb 5.', 'Rent will count as paid.', 'Rent will be due again, on Feb 5.',
   ])
   expect(effectWords(l, e, TODAY, 'did').map((w) => w.text)).toEqual([
-    'Dining is overspent by $8.', 'Rent is now next due Jan 5, 2026. It was Feb 5.', 'Rent now counts as paid.', 'Rent is due again, on Feb 5.',
+    'Dining is overspent by $8.', 'Dining is archived, and now holds $30.', 'Rent is now next due Jan 5, 2026. It was Feb 5.', 'Rent now counts as paid.', 'Rent is due again, on Feb 5.',
   ])
-  const later = { overspent: [], bills: [{ jobId: 'rent', from: '2026-06-01', to: '2027-06-01' }] }
+  const later = { overspent: [], archived: [], bills: [{ jobId: 'rent', from: '2026-06-01', to: '2027-06-01' }] }
   expect(effectWords(l, later, TODAY, 'will')[0]!.text).toBe('Rent will next be due Jun 1, 2027 instead of Jun 1.')
 })

@@ -1,5 +1,5 @@
 import type { Ledger } from '../../../core/src/types.js'
-import type { AgentCall } from '../../../data/agentLog.js'
+import type { AgentCall, Kept } from '../../../data/agentLog.js'
 import type { Row } from '../../../data/loadLedger.js'
 import type { Conflict } from '../../../data/undo.js'
 import { netChanges, rowWords, splitsByTxn, yesNo, type Column, type Net } from './agentWords.js'
@@ -54,6 +54,10 @@ const lostAlone = (row: Row): string[] => [
   ...(row.confirmed ? ['needs checking again'] : []),
 ]
 const list = new Intl.ListFormat('en-US')
+
+/** What the log says of one that is undone. */
+export const undoneWords = (kept: Kept, when: string): string =>
+  kept === 'all' ? 'You kept all of it, so nothing was put back' : kept === 'some' ? 'Undone, except what you kept' : `Undone ${when}`
 
 /** However the money with no job is split up, it is one sum, and a part of nothing is none. */
 function plainParts(parts: Row[]): Row[] {

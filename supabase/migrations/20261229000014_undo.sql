@@ -1,6 +1,10 @@
 -- Undoing an approved suggestion, or an older direct change by an AI. Whatever the person has changed since is theirs, so
 -- it is listed first, and nothing is undone until they have said of each whether to keep it.
 
+-- What an undo left as the person had it, so that the log can say so. Set as a call is undone, and never after.
+alter table public.agent_actions add column kept boolean not null default false;
+grant update (kept) on public.agent_actions to authenticated;
+
 -- A purchase's parts as they count when two states are compared: however the money with no job is split up, it is one sum.
 create function private.plain_parts(p_parts jsonb) returns jsonb
 language sql immutable set search_path = '' as $$
@@ -15,12 +19,13 @@ $$;
 
 -- Everything one call wrote that is still there. A purchase and its parts are one thing, with the parts in `splits`.
 -- `was` is null for what the call added. Only the columns that an entry has are compared, because others may have been
--- added to the table since. A conflict is what the person has changed, or what can't be put back.
+-- added to the table since. A conflict is what the person has changed, or what can't be put back. Checking an added purchase
+-- is their work too, and `is_only_checked` tells those apart, so that they can all be asked about at once.
 create function private.things_of_call(p_call_id uuid) returns table (
   table_name text, row_id uuid, was jsonb, left_as jsonb, now_is jsonb,
   -- For a purchase: the ids of the parts to take off it, and the whole rows of those to put back.
   parts_off uuid[], parts_back jsonb,
-  is_conflict boolean, can_put_back boolean
+  is_conflict boolean, can_put_back boolean, is_only_checked boolean
 )
 language sql stable set search_path = '' as $$
   with logged as (
@@ -63,12 +68,14 @@ language sql stable set search_path = '' as $$
       from (select coalesce((l.left_as ->> 'amount')::bigint, t.amount) as amount) x
     ) k
   ), judged as (
-    select p.*,
-      private.plain_parts(p.parts_left) <> private.plain_parts(p.now_is -> 'splits')
-        -- Checking an added one is what the person is meant to do, and it also fills in what went to an old debt.
-        or not p.now_is @> (coalesce(p.left_as, '{}') - case when p.is_new then array['confirmed', 'debt_portion'] else '{}' end)
-        as is_changed
+    select p.*, x.is_reworked, x.is_reworked or not p.now_is @> coalesce(p.left_as, '{}') as is_changed
     from purchases p
+    cross join lateral (
+      select private.plain_parts(p.parts_left) <> private.plain_parts(p.now_is -> 'splits')
+        -- Checking an added one also fills in what went to an old debt.
+        or not p.now_is @> (coalesce(p.left_as, '{}') - case when p.is_new then array['confirmed', 'debt_portion'] else '{}' end)
+        as is_reworked
+    ) x
   ), decided as (
     select j.*, (
       -- The balance of a closed account has to stay zero, so what counts in it has to stay too.
@@ -106,15 +113,15 @@ language sql stable set search_path = '' as $$
   )
   select 'transactions', d.id, case when not d.is_new then d.was end,
     d.now_is || coalesce(d.left_as, '{}') || jsonb_build_object('splits', d.parts_left), d.now_is, d.parts_off, d.parts_back,
-    d.is_changed or not d.can_put_back, d.can_put_back
+    d.is_changed or not d.can_put_back, d.can_put_back, d.is_changed and not d.is_reworked
   from decided d
   union all
-  select 'promises', p.id, p.was, p.now_is || p.left_as, p.now_is, null, null, p.is_changed or not p.can_put_back, p.can_put_back from promises p
+  select 'promises', p.id, p.was, p.now_is || p.left_as, p.now_is, null, null, p.is_changed or not p.can_put_back, p.can_put_back, false from promises p
   union all
-  select 'jobs', j.id, j.was, j.now_is || j.left_as, j.now_is, null, null, j.is_changed or not j.can_put_back, j.can_put_back from jobs j
+  select 'jobs', j.id, j.was, j.now_is || j.left_as, j.now_is, null, null, j.is_changed or not j.can_put_back, j.can_put_back, false from jobs j
   union all
   -- Nobody can change one of these, only delete it.
-  select 'assignments', a.id, l.was, l.left_as, to_jsonb(a), null, null, false, true
+  select 'assignments', a.id, l.was, l.left_as, to_jsonb(a), null, null, false, true, false
   from logged l join public.assignments a on a.user_id = auth.uid() and a.id = l.row_id where l.table_name = 'assignments'
 $$;
 
@@ -154,7 +161,7 @@ begin
   if private.is_call_undone(p_call_id) then return '[]'; end if;
   return (
     select coalesce(jsonb_agg(jsonb_build_object(
-      'table', t.table_name, 'id', t.row_id, 'left_as', t.left_as, 'now', t.now_is, 'can_put_back', t.can_put_back
+      'table', t.table_name, 'id', t.row_id, 'left_as', t.left_as, 'now', t.now_is, 'can_put_back', t.can_put_back, 'is_only_checked', t.is_only_checked
     ) order by t.table_name, t.row_id), '[]')
     from private.things_of_call(p_call_id) t where t.is_conflict
   );
@@ -163,7 +170,8 @@ $$;
 
 -- As in 0007, and it asks first. `p_choices` has one of these for each conflict: table, id, `now` as undo_conflicts gave
 -- it, and keep. What the person keeps stays as it is, and so does what they have deleted. The rest is put back, or nothing.
--- An added purchase goes even if it is now half of a transfer, and then the other half stays as an ordinary one.
+-- An added purchase goes even if it is now half of a transfer, and then the other half stays as an ordinary one. Undoing a
+-- move may not take free money below zero, or further below it: that money has another job, as it would by hand.
 drop function public.undo_agent_action(uuid);
 create function public.undo_agent_action(p_call_id uuid, p_choices jsonb default '[]') returns void
 language plpgsql volatile set search_path = ''
@@ -174,6 +182,9 @@ declare
   purchase public.transactions;
   job public.jobs;
   changed bigint;
+  kept_ids uuid[];
+  has_move boolean;
+  free_before bigint;
 begin
   perform private.begin_write(true);
   if private.is_call_undone(p_call_id) then return; end if;
@@ -199,7 +210,10 @@ begin
   ) then
     raise exception 'changed_since';
   end if;
+  select array_agg(c.id) into kept_ids from jsonb_to_recordset(p_choices) c(id uuid, keep boolean) where c.keep;
 
+  has_move := exists (select from public.agent_actions a where a.user_id = auth.uid() and a.call_id = p_call_id and a.table_name = 'assignments');
+  if has_move then free_before := private.no_job_yet(); end if;
   for r in
     select t.* from private.things_of_call(p_call_id) t
     where not t.is_conflict or not exists (
@@ -250,7 +264,11 @@ begin
     if changed <> 1 then raise exception 'cannot_undo'; end if;
   end loop;
   perform private.settle();
-  update public.agent_actions a set undone_at = now() where a.user_id = auth.uid() and a.call_id = p_call_id;
+  if has_move and private.no_job_yet() < least(free_before, 0) then raise exception 'money_has_a_job'; end if;
+  -- A purchase is kept with its parts.
+  update public.agent_actions a set undone_at = now(),
+    kept = coalesce(a.row_id = any (kept_ids) or (coalesce(a.after, a.before) ->> 'transaction_id')::uuid = any (kept_ids), false)
+  where a.user_id = auth.uid() and a.call_id = p_call_id;
   perform private.mark_suggestion_undone(p_call_id);
 exception
   when foreign_key_violation then raise exception 'in_use';

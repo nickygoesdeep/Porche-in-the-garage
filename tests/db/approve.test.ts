@@ -11,6 +11,7 @@ import {
 import { loadMark } from '../../data/checkins.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { loadPromises } from '../../data/promises.js'
+import { loadConflicts, undoCall } from '../../data/undo.js'
 import { updateJob, updateTxn, WriteError, type WriteErrorCode } from '../../data/writes.js'
 import { addAccount, addJob, addTxn, aiKey, assign, daysAgo, insert, refused, seed, START, TODAY, type World } from './fixtures.js'
 import { createDb, setRowCap, type Caller, type Row, type TestDb } from './harness.js'
@@ -341,7 +342,7 @@ describe('the log', () => {
 })
 
 describe('a large ledger', () => {
-  it('a hundred purchases on top of 10,000 save within 4 seconds', async () => {
+  it('a hundred purchases on top of 10,000 save within 4 seconds, and can be looked at and undone as fast', async () => {
     const putBack = setRowCap(1000)
     try {
       await db.as(w.me, (sql) => sql(
@@ -358,6 +359,15 @@ describe('a large ledger', () => {
       const took = performance.now() - start
       expect(took).toBeLessThan(4_000)
       expect((await loadLedger(me)).txns).toHaveLength(10_100)
+      const time = async <T>(run: Promise<T>): Promise<T> => {
+        const from = performance.now()
+        const result = await run
+        expect(performance.now() - from).toBeLessThan(4_000)
+        return result
+      }
+      expect(await time(loadConflicts(me, screen.s.id))).toEqual([])
+      await time(undoCall(me, screen.s.id, []))
+      expect((await loadLedger(me)).txns).toHaveLength(10_000)
     } finally {
       putBack()
     }

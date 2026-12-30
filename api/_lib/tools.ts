@@ -23,7 +23,7 @@ const WORDS: Partial<Record<WriteErrorCode, string>> = {
   cancelled: KEY_USED,
   figures_changed: 'The figures have changed since you last read them, so nothing was suggested. Read them again, then decide.',
   changed_since: CHANGED_SINCE,
-  too_many: 'There are too many suggestions waiting. The person can decide on some first, or you can withdraw some of yours.',
+  too_many: 'There are too many suggestions waiting, or too many were sent today. The person can decide on some first, or you can withdraw some of yours. If that does not help, go on tomorrow.',
   already_decided: 'That was already decided, so it was left as it is.',
   failed: "We couldn't confirm that your suggestion arrived, or was taken back. Send exactly the same call again: it can't be done twice.",
 }

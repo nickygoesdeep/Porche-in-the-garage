@@ -27,6 +27,7 @@ create table public.ai_suggestions (
   constraint content_goes_when_turned_down check ((content is null) = (state in ('declined', 'withdrawn')))
 );
 create index on public.ai_suggestions (user_id) where state = 'waiting';
+create index on public.ai_suggestions (user_id, created_at);
 
 -- Nobody writes to it directly, not even the person. As with the log, an AI sees only its own.
 alter table public.ai_suggestions enable row level security;
@@ -49,7 +50,8 @@ $$;
 ------------------------------------------------------------------------------------------------------
 
 -- Cuts every number of nine digits or more, such as a card's, to its last four, however it is spaced. Whole dates and
--- amounts stay as they are. Numbers split by commas or slashes are not caught, because lists and dates would be cut too.
+-- amounts stay as they are. What still gets through is a number split by anything else, such as commas, slashes or letters,
+-- because lists and dates would be cut too, and one that is written as several dates or amounts.
 create function private.hide_numbers(p text) returns text
 language sql immutable set search_path = '' as $$
   with plain as (
@@ -65,7 +67,7 @@ language sql immutable set search_path = '' as $$
   )
   -- Each piece between two of those, and the one that follows it.
   select string_agg(
-    regexp_replace(x.piece, '\d(?:[ .*·_-]{0,3}\d){4,}[ .*·_-]{0,3}(\d)[ .*·_-]{0,3}(\d)[ .*·_-]{0,3}(\d)[ .*·_-]{0,3}(\d)', '…\1\2\3\4', 'g')
+    regexp_replace(x.piece, replace('\d(?:GAP\d){4,}GAP(\d)GAP(\d)GAP(\d)GAP(\d)', 'GAP', '[] .*·_:()[{}<>-]*'), '…\1\2\3\4', 'g')
       || coalesce(x.whole[1], ''), '' order by x.n)
   from plain, rows from (
     regexp_split_to_table(plain.words, plain.date_or_amount), regexp_matches(plain.words, plain.date_or_amount, 'g')
@@ -224,7 +226,11 @@ begin
   -- The app loads all that is waiting at once, so there is a limit to its size too: 5 MB, this one included.
   select count(*) as suggestions, coalesce(sum(octet_length(s.content::text)), 0) as bytes into waiting
   from public.ai_suggestions s where s.user_id = auth.uid() and s.state = 'waiting';
-  if waiting.suggestions >= 200 or waiting.bytes + octet_length(changes::text) > 5000000 then raise exception 'too_many'; end if;
+  if waiting.suggestions >= 200 or waiting.bytes + octet_length(changes::text) > 5000000
+    -- What was taken back is kept too, so sending and taking back has an end as well.
+    or (select count(*) from public.ai_suggestions s where s.user_id = auth.uid() and s.created_at > now() - interval '1 day') >= 1000 then
+    raise exception 'too_many';
+  end if;
 
   -- Without a title this finds none.
   select s.group_id into joined from public.ai_suggestions s
