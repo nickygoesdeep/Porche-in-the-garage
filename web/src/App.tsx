@@ -136,7 +136,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
     const alone: AccountTools = { ...tools, refresh: async () => undefined }
     return (
       <NoticeContext value={saveNotices}>
-        <main className="page">
+        <main className="page narrow">
           {isDeleting ? (
             <DeleteAccount tools={alone} {...deletion} />
           ) : route.startsWith('/settings') ? (
@@ -215,12 +215,12 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
 }
 
 const LoadFailed = ({ isOnline, onRetry }: { isOnline: boolean; onRetry: () => void }) => (
-  <>
+  <section className="card" aria-label="Loading your money">
     <Problem>Your money couldn't be loaded{isOnline ? '' : ", because you're offline"}. That doesn't change or delete anything.</Problem>
     <button className="button" onClick={onRetry}>
       Try again
     </button>
-  </>
+  </section>
 )
 
 /** Follows someone who leaves the page where they tried. */
@@ -228,7 +228,7 @@ const DeletionUnsure = () => (
   <div className="notice">
     <Icon name="warning" />
     <p>We couldn't confirm that your account was deleted. What you see here may be what is left of it.</p>
-    <a {...linkTo('/settings/delete-account')} className="button outline">
+    <a {...linkTo('/settings/delete-account')} className="button text">
       Find out
     </a>
   </div>

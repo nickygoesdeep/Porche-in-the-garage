@@ -12,7 +12,7 @@ import { aiKey, approve, approved } from '../db/approved.js'
 import type { Caller } from '../db/harness.js'
 import { APP_NAME as APP } from '../../core/src/config.js'
 import { setRowCap } from '../db/harness.js'
-import { faint, faults, setTextSize } from './faults.js'
+import { faint, faults, faultsAtEveryWidth, filled, panelWidths, setTextSize } from './faults.js'
 import { SERVICE_KEY, type FakeClient } from './fakeBackend.js'
 import { CLIENT_URL, expect, heading, notices, signIn, test, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
@@ -57,6 +57,47 @@ const suggest = (backend: Where['backend'], ai: Caller, w: World) =>
 const spend = (backend: Where['backend'], ai: Caller, w: World, description?: string) => approved(backend.db, { me: { sub: ai.sub } }, [purchase(w, description)], ai)
 const rename = (backend: Where['backend'], ai: Caller, w: World) =>
   approved(backend.db, { me: { sub: ai.sub } }, [{ type: 'change_job', job_id: w.jobs.Rent!, fields: ['name'], name: 'Rent and water' }], ai)
+
+test.describe('how Settings is laid out', () => {
+  const parts = (page: Page) => page.getByRole('main').getByRole('heading', { level: 2 })
+
+  test('has one order at every size, and two columns only when wide', async ({ page, backend, person }, info) => {
+    await world({ backend, person })
+    await connected({ backend, person }, 'Helper')
+    await open(page)
+    await expect(row(page, 'Helper')).toBeVisible()
+    await expect(parts(page)).toHaveText(['Connected AIs', 'Your data', 'Your check-in day', 'Your timezone', 'Leaving'])
+    const left = async (name: string) => Math.round((await page.getByRole('region', { name, exact: true }).boundingBox())!.x)
+    expect(await left('Your data')).toBe(await left('Connected AIs'))
+    expect(await left('Leaving')).toBe(await left('Your check-in day'))
+    expect((await left('Your check-in day')) > (await left('Connected AIs'))).toBe(info.project.name === 'desktop')
+    expect(await filled(page)).toEqual([])
+    expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+  })
+
+  test('shows only what there is before setup is finished', async ({ page }) => {
+    await signIn(page)
+    await page.getByRole('link', { name: 'Settings' }).click()
+    await expect(parts(page)).toHaveText(['Connected AIs', 'Your data', 'Leaving'])
+  })
+
+  for (const text of [16, 32] as const) {
+    test(`Settings, connecting an AI and deleting an account fit every width with text of ${text}px`, async ({ page, backend, person }) => {
+      await setTextSize(page, text)
+      await world({ backend, person })
+      await connected({ backend, person }, 'Helper')
+      await open(page)
+      await button(page, 'Disconnect Helper').click()
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+      await page.goto('/settings/delete-account')
+      await expect(page.getByText('sam@example.test')).toBeVisible()
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+      await page.goto(`/oauth/consent?authorization_id=${backend.askToConnect({ id: randomUUID(), name: 'Other', backTo: `${CLIENT_URL}/cb` })}`)
+      await expect(button(page, "Don't connect")).toBeVisible()
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+    })
+  }
+})
 
 test.describe('connected AIs', () => {
   test('says none are connected only when that is so', async ({ page, backend, person, network }) => {
@@ -165,6 +206,10 @@ test.describe('connected AIs', () => {
     await network.setOffline(true)
     await expect(button(page, 'Disconnect Helper')).toBeDisabled()
     await expect(button(page, 'Download everything')).toBeDisabled()
+    await page.getByRole('link', { name: 'Home' }).click()
+    await page.goBack()
+    // Nothing is wrong, so it isn't red.
+    await expect(ais(page).getByRole('alert')).toHaveClass(/\bnote\b/, SLOW)
     await page.getByRole('link', { name: 'Delete your account' }).click()
     await expect(button(page, 'Delete my account for good')).toBeDisabled()
   })
@@ -1354,6 +1399,7 @@ test.describe('deleting the account', () => {
     await type(page)
     await press(page)
     await expect(page.getByRole('alert')).toContainText('sign in with Google again')
+    await expect(page.getByRole('alert')).toHaveClass(/\bnote\b/)
     expect(await rowsOf(backend, person)).toBeGreaterThan(1)
     backend.signedInAgo(0)
     await button(page, 'Sign in with Google again').click()
@@ -1567,7 +1613,7 @@ test.describe('the consent page', () => {
   const back = (page: Page) => expect(page.getByRole('heading', { name: 'Back at the app' })).toBeVisible()
   const access = async ({ backend, person }: Where) => (await loadAgents(backend.db.client(person))).map((a) => [a.name, a.access])
 
-  test('only lets an app look, unless more is chosen', async ({ page, backend, person }) => {
+  test('only lets an app look, unless more is chosen', async ({ page, backend, person }, info) => {
     const id = backend.askToConnect(app())
     await visit(page, id)
     await expect(page.getByText('An app calling itself Helper')).toBeVisible()
@@ -1581,6 +1627,9 @@ test.describe('the consent page', () => {
     await expect(page.getByText(/changes to jobs that are there.*you can undo it afterwards, though something you have used or changed since may have to stay/)).toBeVisible()
     await expect(page.getByRole('radio', { name: /^Can look/ }).first()).toBeChecked()
     expect(await faults(page)).toEqual([])
+    await expect(page.locator('main .card')).toHaveCount(2)
+    expect(await filled(page)).toEqual(['Let it look'])
+    expect(await panelWidths(page)).toEqual([info.project.name === 'desktop' ? 720 : 362])
     await page.reload()
     await expect(page.getByRole('radio', { name: /^Can look/ }).first()).toBeChecked()
     expect(backend.answerTo(id)).toBeNull()

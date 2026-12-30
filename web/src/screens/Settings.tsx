@@ -14,26 +14,40 @@ import { ExportMoney } from './settings/ExportMoney.js'
 
 export function Settings({ tools }: { tools: AccountTools }) {
   const { data, isSetUp } = useApp()
+  // Before setup is finished there is no page to look them over on.
+  const ais = <ConnectedAis tools={tools} loadedAt={data.loadedAt} waiting={isSetUp ? (data.suggestions?.length ?? 0) : 0} />
   return (
     <>
       <Title>Settings</Title>
       <Notices />
-      {isSetUp && (
-        <section className="card" aria-labelledby="check-in-day">
-          <h2 id="check-in-day">Your check-in day</h2>
-          <CheckinDay />
-          <CheckinReminder />
-        </section>
+      {isSetUp ? (
+        <div className="columns settings">
+          <div className="column">
+            {ais}
+            <YourData tools={tools} />
+          </div>
+          <div className="column">
+            <section className="card" aria-labelledby="check-in-day">
+              <h2 id="check-in-day">Your check-in day</h2>
+              <CheckinDay />
+              <CheckinReminder />
+            </section>
+            <section className="card" aria-labelledby="timezone">
+              <h2 id="timezone">Your timezone</h2>
+              <TimezoneForm />
+            </section>
+            <Leaving tools={tools} />
+            <LegalLinks />
+          </div>
+        </div>
+      ) : (
+        <div className="column settings">
+          {ais}
+          <YourData tools={tools} />
+          <Leaving tools={tools} />
+          <LegalLinks />
+        </div>
       )}
-      {isSetUp && (
-        <section className="card" aria-labelledby="timezone">
-          <h2 id="timezone">Your timezone</h2>
-          <TimezoneForm />
-        </section>
-      )}
-      {/* Before setup is finished there is no page to look them over on. */}
-      <ConnectedAis tools={tools} loadedAt={data.loadedAt} waiting={isSetUp ? (data.suggestions?.length ?? 0) : 0} />
-      <DataAndAccount tools={tools} />
     </>
   )
 }
@@ -43,28 +57,32 @@ export const AccountOnly = ({ tools, problem }: { tools: AccountTools; problem: 
   <>
     <Title>Your account</Title>
     <Notices />
-    {problem}
-    <ConnectedAis tools={tools} loadedAt={null} waiting={0} />
-    <DataAndAccount tools={tools} />
+    <div className="column settings">
+      {problem}
+      <ConnectedAis tools={tools} loadedAt={null} waiting={0} />
+      <YourData tools={tools} />
+      <Leaving tools={tools} />
+      <LegalLinks />
+    </div>
   </>
 )
 
-const DataAndAccount = ({ tools }: { tools: AccountTools }) => (
-  <>
-    <section className="card" aria-labelledby="your-data">
-      <h2 id="your-data">Your data</h2>
-      <ExportMoney tools={tools} />
-    </section>
-    <section className="card" aria-labelledby="account">
-      <h2 id="account">Leaving</h2>
-      <p>Signing out also deletes the copy of your money kept on this device for reading offline.</p>
-      <div className="actions">
-        <SignOutButton db={tools.db} />
-        <a {...linkTo('/settings/delete-account')} className="button text">
-          Delete your account
-        </a>
-      </div>
-    </section>
-    <LegalLinks />
-  </>
+const YourData = ({ tools }: { tools: AccountTools }) => (
+  <section className="card" aria-labelledby="your-data">
+    <h2 id="your-data">Your data</h2>
+    <ExportMoney tools={tools} />
+  </section>
+)
+
+const Leaving = ({ tools }: { tools: AccountTools }) => (
+  <section className="card" aria-labelledby="account">
+    <h2 id="account">Leaving</h2>
+    <p>Signing out also deletes the copy of your money kept on this device for reading offline.</p>
+    <div className="actions">
+      <SignOutButton db={tools.db} />
+      <a {...linkTo('/settings/delete-account')} className="button text">
+        Delete your account
+      </a>
+    </div>
+  </section>
 )

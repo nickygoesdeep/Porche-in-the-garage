@@ -24,12 +24,12 @@ export function Consent() {
   useEffect(load, [load])
 
   return (
-    <main className="page consent">
+    <main className="page narrow consent">
       <p className="brand">{APP_NAME}</p>
       <Title>Connect an AI</Title>
       {view.kind === 'loading' && <p role="status">Loading...</p>}
       {view.kind === 'error' && (
-        <>
+        <div className="card">
           <Problem>{view.message}</Problem>
           {view.canRetry && (
             <button className="button outline" onClick={load}>
@@ -37,7 +37,7 @@ export function Consent() {
             </button>
           )}
           <OpenSettings />
-        </>
+        </div>
       )}
       {view.kind === 'signed-out' && <SignInFirst error={view.error} />}
       {view.kind === 'ask' && <Ask request={view.request} />}
@@ -90,7 +90,7 @@ function Outcome({ children }: { children: ReactNode }) {
 function Address({ url }: { url: string }) {
   const { where, address, isLookAlike, isShortened } = describeAddress(url)
   return (
-    <div className="card">
+    <>
       <dl className="facts">
         <div>
           <dt>It will send you to</dt>
@@ -102,8 +102,20 @@ function Address({ url }: { url: string }) {
         </div>
       </dl>
       {isShortened && <p className="hint">This address is very long, so only its start is shown.</p>}
-      {isLookAlike && <Problem>This name uses letters that can pass for others, so it may be made to look like a site you know.</Problem>}
-    </div>
+      {isLookAlike && <Problem isNote>This name uses letters that can pass for others, so it may be made to look like a site you know.</Problem>}
+    </>
+  )
+}
+
+/** With large text on a narrow phone it breaks after the @, not in a word. */
+const Email = ({ children }: { children: string }) => {
+  const at = children.lastIndexOf('@') + 1
+  return (
+    <strong>
+      {children.slice(0, at)}
+      <wbr />
+      {children.slice(at)}
+    </strong>
   )
 }
 
@@ -149,11 +161,11 @@ function Ask({ request }: { request: ConsentRequest }) {
     <>
       <div className="card">
         <p>
-          An app calling itself <strong>{request.name}</strong> wants to connect to the money of <strong>{request.email}</strong>.
+          An app calling itself <strong>{request.name}</strong> wants to connect to the money of <Email>{request.email}</Email>.
         </p>
         <p className="hint">That is the name it gave. We can't check that it's true, so connect it only if you started this yourself.</p>
+        <Address url={request.backTo} />
       </div>
-      <Address url={request.backTo} />
       <div className="card">
         <RadioField legend="What may it do?" options={ACCESS_OPTIONS} value={access} onChange={setAccess} />
         <p>{NEVER}</p>
@@ -164,7 +176,7 @@ function Ask({ request }: { request: ConsentRequest }) {
           doesn't delete what that company already has.
         </p>
       </div>
-      <div className="actions">
+      <div className="actions end">
         <button className="button" disabled={busy} onClick={() => void decide(access)}>
           {access === 'read' ? 'Let it look' : 'Let it look and suggest'}
         </button>
@@ -191,15 +203,15 @@ function Returning({ url }: { url: string }) {
   return (
     <>
       <p className="lead">An app you said yes to before wants to sign in again. Continue only if you started this yourself.</p>
-      <Address url={url} />
       <div className="card">
+        <Address url={url} />
         <p>Continuing doesn't change what it may do. Settings shows that, under Connected AIs.</p>
         <p>
           If the app can't see your money afterwards, look for "Finish disconnecting" beside its name in Settings and press it. Then connect it again from the app.
         </p>
         <OpenSettings />
       </div>
-      <div className="actions">
+      <div className="actions end">
         <button className="button" onClick={() => window.location.assign(url)}>
           Continue
         </button>

@@ -11,7 +11,7 @@ export const faults = (page: Page) =>
       const wide = [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > screen.width)
       found.push(`the page is wider than the screen: ${wide.at(-1)?.outerHTML.slice(0, 200)}`)
     }
-    for (const box of document.querySelectorAll<HTMLElement>('.job-line, .account-summary, .work-head, .suggestion, .waiting-link, .bills li, .latest li, .figure, .figures [role=row] > *, .card, .inset, .box, .notice, .block, .free-money, .txn, .txn-head, .to-check, .flow-line, .month')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.job-line, .go-line, .account-summary, .work-head, .suggestion, .waiting-link, .bills li, .latest li, .figure, .figures [role=row] > *, .card, .inset, .box, .notice, .block, .free-money, .txn, .txn-head, .to-check, .flow-line, .month')) {
       const outer = box.getBoundingClientRect()
       if (outer.width === 0) continue
       for (const text of box.querySelectorAll<HTMLElement>('span, strong, p, h2, dd, a, button')) {

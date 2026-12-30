@@ -76,7 +76,7 @@ test('every title starts where the pictures have it, and so do the words that st
   const isPhone = project.name === 'phone'
   const left = isPhone ? 18 : 40
   /** Screens that are one column of 720, in the middle of a page 1280 wide. */
-  const narrow = ['/activity/check', '/activity/import', '/activity/imports', '/activity/rules', '/suggestions', '/settings/ai-log']
+  const narrow = ['/activity/check', '/activity/import', '/activity/imports', '/activity/rules', '/suggestions', '/settings/ai-log', '/settings/delete-account']
   for (const path of ['/', '/give', '/jobs', '/activity', '/accounts', '/settings']) {
     await page.goto(path)
     if (path === '/' && !isPhone) continue
@@ -85,7 +85,7 @@ test('every title starts where the pictures have it, and so do the words that st
     expect(title.left, path).toBe(left)
     if (isPhone) expect(Math.abs(title.middle - 28), path).toBeLessThanOrEqual(1)
   }
-  for (const path of [...narrow, '/settings/delete-account', `/jobs/${w.jobs.Dining!}`, '/jobs/6f1c1c86-0000-4000-8000-000000000000']) {
+  for (const path of [...narrow, `/jobs/${w.jobs.Dining!}`, '/jobs/6f1c1c86-0000-4000-8000-000000000000']) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     const title = await wordsAt(page, 'h1')

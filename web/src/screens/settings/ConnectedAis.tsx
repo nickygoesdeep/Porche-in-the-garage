@@ -6,6 +6,7 @@ import { closeSignIn, useAgents, type OpenSignIn } from '../../lib/useAgents.js'
 import type { Words as Said } from '../../lib/jobWords.js'
 import { usePanel } from '../../lib/usePanel.js'
 import { linkTo } from '../../lib/useRoute.js'
+import { Icon } from '../../ui/Icon.js'
 import { Problem } from '../../ui/Problem.js'
 import { Words } from '../../ui/Words.js'
 import { AgentRow } from './AgentRow.js'
@@ -38,7 +39,7 @@ export function ConnectedAis({ tools, loadedAt, waiting }: Props) {
       {state.kind === 'loading' && <p role="status">Loading...</p>}
       {state.kind === 'failed' && (
         <>
-          <Problem>
+          <Problem isNote={isOffline}>
             {isOffline
               ? "You're offline, so we can't show which AIs are connected. Any that are still have their access."
               : "We couldn't load which AIs are connected. Any that are still have their access."}
@@ -89,12 +90,14 @@ export function ConnectedAis({ tools, loadedAt, waiting }: Props) {
       {loadedAt !== null && (
         <>
           {waiting > 0 && (
-            <a {...linkTo('/suggestions')} className="button text start-line">
-              Look over {count(waiting, 'suggestion')}
+            <a {...linkTo('/suggestions')} className="go-line">
+              <span>Look over {count(waiting, 'suggestion')}</span>
+              <Icon name="next" />
             </a>
           )}
-          <a {...linkTo('/settings/ai-log')} className="button text start-line">
-            See what AIs have changed
+          <a {...linkTo('/settings/ai-log')} className="go-line">
+            <span>See what AIs have changed</span>
+            <Icon name="next" />
           </a>
           <HowToConnect />
         </>

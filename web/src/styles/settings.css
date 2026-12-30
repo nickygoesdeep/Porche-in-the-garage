@@ -4,9 +4,102 @@
   margin: -8px 0 -8px -12px;
   text-align: left;
 }
+/* The panels of Settings and of deleting an account. What follows a heading stands close under it. */
+.settings .card > h2 + :is(p, ul, form) {
+  margin-top: -6px;
+}
+.settings .card > p + form {
+  margin-top: 4px;
+}
+.settings .card > p + .actions {
+  margin-top: 2px;
+}
+/* In line with the button above it where it has no room beside it. */
+.settings .card > .actions:not(.even) {
+  gap: 8px 18px;
+}
+.settings .card > .actions:not(.even) > .button.text {
+  margin-left: -12px;
+}
+.settings .even + .hint {
+  margin-top: -4px;
+}
+.settings .days + p,
+.settings .field + .hint {
+  margin-top: -8px;
+}
+.settings form > div[aria-live] {
+  display: grid;
+  gap: 8px;
+}
+.settings .card > form + div > .start-line {
+  margin-top: -12px;
+}
+.settings .words.good {
+  font-weight: 400;
+}
+.settings .words.warning {
+  font-weight: 500;
+}
+.settings .changes {
+  gap: 0;
+  padding-top: 14px;
+}
+.settings .changes > h3 {
+  font-weight: 500;
+}
+.settings .changes > h3 + p {
+  margin-top: 6px;
+}
+.settings .changes > .address {
+  margin-top: 12px;
+}
+.settings .changes > .start-line {
+  margin-block: 0;
+}
+@media (max-width: 56.1875em) {
+  .delete-it .actions > .button {
+    flex: 1;
+  }
+  .consent > .button {
+    justify-self: stretch;
+  }
+}
+/* A line that leads somewhere */
+.go-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+}
+.go-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.go-line > .icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+@media (min-width: 56.25em) {
+  .go-line {
+    min-height: 50px;
+    padding-block: 6px;
+  }
+}
+/* What follows brings a line of its own. */
+.go-line + :is(.go-line, .changes) {
+  margin-top: -12px;
+}
 .agents {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  margin-top: 2px;
 }
 .agents:empty {
   display: none;
@@ -14,15 +107,37 @@
 .agents > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding: 12px 0;
-}
-.agents > li + li {
+  padding: 14px 0;
   border-top: 1px solid var(--line);
 }
-.agents .row-actions,
+.agents h3 {
+  font-weight: 500;
+}
+.agents h3 + p:not(:has(+ .hint)) {
+  margin-top: 6px;
+}
+.agents > li > [role='alert'] {
+  margin-top: 8px;
+}
+.agents .row-actions {
+  gap: 0;
+  margin: 0 0 -12px -11px;
+}
+.agents .row-actions > .button {
+  padding-inline: 10px;
+}
 .agents .start-line {
-  margin-bottom: 0;
+  margin-block: 0 -12px;
+}
+.agents > li > .panel {
+  margin-top: 14px;
+}
+/* The next line, or the end of the panel, brings the space under the last one. */
+.agents:not(:empty) + [role='status']:empty + .go-line {
+  margin-top: -12px;
+}
+.agents:has(+ [role='status']:empty:last-child) > li:last-child {
+  padding-bottom: 0;
 }
 .address {
   font-weight: 500;
@@ -47,19 +162,54 @@
 .change .facts div {
   padding: 6px 0;
 }
-.changes > .button.outline {
-  margin-left: 0;
-}
 .notice.words {
   flex-wrap: nowrap;
   align-items: flex-start;
 }
-/* An address can be any length, so it goes under its label. */
-.consent .facts div {
-  display: block;
+.consent .facts div:last-child {
+  padding-bottom: 0;
+}
+.consent .facts:first-child {
+  margin-top: -12px;
+}
+.consent .hint + .facts {
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
 }
 .consent .facts dd {
+  font-weight: 600;
+}
+/* An address can be any length, so it goes under its label. */
+.consent .facts .address {
+  flex-basis: 100%;
+  font-weight: 400;
   text-align: left;
+}
+.consent .card > p + p {
+  margin-top: -4px;
+}
+.consent legend {
+  margin-bottom: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.consent .field + p {
+  margin-top: 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+/* Links on lines of their own, 44 high */
+.consent .card > p > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.consent .card > :is([role='alert'], p:has(> a)) + p:has(> a) {
+  margin-top: -12px;
+}
+.consent .card > p:has(> a):last-child {
+  margin-bottom: -12px;
 }
 .was {
   color: var(--muted);
@@ -70,6 +220,9 @@
   height: 0.875rem;
   margin: 0 4px;
   vertical-align: -2px;
+}
+.points ::marker {
+  color: var(--muted);
 }
 .points {
   display: grid;
@@ -90,8 +243,8 @@
   min-height: 44px;
   color: var(--action-text);
   font-weight: 600;
+  text-decoration: none;
 }
-.consent,
 .legal {
   margin: 0 auto;
   max-width: 47.5rem;

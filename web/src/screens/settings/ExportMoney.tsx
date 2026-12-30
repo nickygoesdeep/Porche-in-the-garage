@@ -29,7 +29,7 @@ export function ExportMoney({ tools: { db, isOffline, today } }: { tools: Accoun
   return (
     <>
       <p>Download a copy to keep. One file has everything the app stores about your money. The other has just your transactions, for a spreadsheet.</p>
-      <div className="actions">
+      <div className="actions even">
         <button className="button outline" disabled={isOff} onClick={() => void make('everything')}>
           Download everything
         </button>

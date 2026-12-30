@@ -225,7 +225,7 @@ h3:focus {
   :is(.page, .column, .decide) > p:not(.card, .notice),
   .narrow > form > p,
   .column > .free-money:not(.card),
-  .page > .legal-links,
+  :is(.page, .column) > .legal-links,
   :is(.page, .column) > [role='status'] > .did {
     padding-inline: 4px;
   }

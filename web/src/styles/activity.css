@@ -555,11 +555,13 @@
 }
 
 /* A sentence about something to look at, which isn't wrong */
+p.words.note,
 .card > .words.note,
 .decide p > .words.note {
   gap: 8px;
   color: var(--ink);
 }
+p.words.note > .icon,
 .card > .words.note > .icon,
 .decide p > .words.note > .icon {
   margin-top: 2px;
