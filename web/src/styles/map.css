@@ -4,8 +4,10 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
+/* Cut at its edge, so that blocks still settling into a narrower screen never widen the page. */
 .blocks {
   position: relative;
+  overflow: clip;
 }
 .block {
   position: absolute;

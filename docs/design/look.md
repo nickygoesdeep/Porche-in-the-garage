@@ -66,7 +66,7 @@ Amounts in lists sit at the right and never wrap. A minus there is a real minus 
 
 - **Panel** (`.card`): `--card`, 1px `--edge`, 10px corners, `--pad` inside, no shadow. It holds a group, never a single row of a list.
 - **Inset** (`.inset`): a grey box, 8px corners, for a form or question that opens inside a panel.
-- **Row** (`.rows`): 1px `--line` between rows, at least 44px high, name left, amount right, second line in `--muted`; the whole row is pressed. It has an arrow on a line that leads to another screen and on a row that opens in place, but not in lists of jobs, bills and purchases.
+- **Row** (`.rows`): 1px `--line` between rows, at least 44px high, name left, amount right, second line in `--muted`; the whole row is pressed when it leads somewhere or opens in place. It has an arrow on a line that leads to another screen and on a row that opens in place, but not in lists of jobs, bills and purchases.
 - **Buttons** (`.button`, `.button.outline`, `.button.text`): filled, quiet and words only; 8px corners, 44px high, 600. When a form opens, the screen's other filled button turns quiet.
 - **Fields** (`.field` around `.box`): label above, box 46px high, 8px corners, `--field` outline, `$` inside at the left. A press anywhere inside the outline reaches the field. An error has a red outline, an icon and words underneath.
 - **Radio and tick** (`.choice`): a 20px mark in a 44px row, the whole row pressed.
@@ -76,6 +76,17 @@ Amounts in lists sit at the right and never wrap. A minus there is a real minus 
 - **Icons** (`.icon`): one thin line style, sized in `rem`, all in `web/src/ui/Icon.tsx`.
 - **Focus** (`:focus-visible`): a 2px `--action-text` outline, 2px away; on a field it is around the whole `.box`.
 - **Movement** (`.block`): only the map settling, and off when the device asks for reduced motion.
+
+## Money map
+
+Every amount is a block (`.block`), and the bigger the amount, the bigger the block. `web/src/lib/blockLayout.ts` works out where they go.
+
+- **Tints**: a block has the tint of its kind, `--bill-tint`, `--spending-tint` or `--goal-tint` (debt too), with its name and then its amount in `--ink`, .875rem 500. An amount is never cut. A block whose words don't fit is drawn without any, and one that would be under 4px wide or high is left out.
+- **Hatching**: "No job yet" has thin `--hatch` lines and an `--edge` outline, with a solid patch behind its words.
+- **Key** (`.key`): under the map, a small square in the stronger bar colour for each kind present. "No job yet" joins it only when its block has no words.
+- **Too small to label** (`.undrawn`): names the first three jobs without words, largest first, with their amounts, then "and N more in Jobs" as a link.
+- With the device's high contrast on, the blocks and the key keep their colours, because a block without words is only its colour.
+- Screen readers get a list of every amount instead.
 
 ## Rules
 

@@ -55,8 +55,8 @@ test('the front page shows the free amount, and a taller map on a desktop', asyn
   await expect.poll(() => tall(page)).toBe(380)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => tall(page)).toBe(230)
-  // The blocks take a moment to settle into the new width.
-  await expect.poll(() => faults(page)).toEqual([])
+  // Read at once, while the blocks are still settling into the new width.
+  expect(await faults(page)).toEqual([])
 })
 
 // The other checks measure boxes, and can't see one thing painted over another.

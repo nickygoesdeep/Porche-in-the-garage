@@ -25,12 +25,24 @@ nav .bar-only {
   min-height: 46px;
   color: var(--muted);
   font-size: min(0.75rem, 4.4vw);
-  font-weight: 500;
+  font-weight: 400;
   text-decoration: none;
 }
 .tab[aria-current] {
   color: var(--action-text);
   font-weight: 600;
+}
+/* So that the tabs never cover what has focus. */
+@media (max-width: 56.1875em) {
+  html {
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+}
+/* The colour that marks the selected one is taken away there. */
+@media (max-width: 56.1875em) and (forced-colors: active) {
+  .tab[aria-current] {
+    text-decoration: underline;
+  }
 }
 
 @media (min-width: 56.25em) {

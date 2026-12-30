@@ -31,11 +31,28 @@ test('a phone has four tabs along the bottom, and the selected one has no pill',
   const bar = (await menu(page).boundingBox())!
   expect(bar.y + bar.height).toBeCloseTo(844, 0)
   expect(await style(page, 'Home')).toMatchObject({ color: TEAL, fontWeight: '600', backgroundColor: 'rgba(0, 0, 0, 0)' })
-  expect((await style(page, 'Jobs')).fontWeight).toBe('500')
+  expect((await style(page, 'Jobs')).fontWeight).toBe('400')
   await expect(place(page, 'Home')).toHaveAttribute('aria-current', 'page')
   await page.getByRole('main').evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   const last = await page.locator('.columns').evaluate((e) => e.getBoundingClientRect().bottom)
   expect(last).toBeLessThanOrEqual((await menu(page).boundingBox())!.y)
+})
+
+test('nothing reached by keyboard sits behind the tabs of a phone', async ({ page, backend, person }) => {
+  await open(page, { backend, person }, 390, 400)
+  await place(page, 'Jobs').click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeFocused()
+  const behind: string[] = []
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press('Tab')
+    const bar = (await menu(page).boundingBox())!
+    const { text, bottom } = await page.evaluate(() => ({
+      text: document.activeElement!.textContent, bottom: document.activeElement!.getBoundingClientRect().bottom,
+    }))
+    if (bottom > bar.y) behind.push(`${text}: ${bottom} is past ${bar.y}`)
+  }
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  expect(behind).toEqual([])
 })
 
 test('a desktop has a bar along the top with Settings at the right, and it stays in view', async ({ page, backend, person }) => {
@@ -135,4 +152,11 @@ test('in high contrast only the selected place has a line', async ({ page, backe
   )
   const none = 'rgb(255, 255, 255)'
   expect(lines).toEqual([[none, 'rgb(0, 0, 0)'], ...Array(4).fill([none, none])])
+})
+
+test('in high contrast the selected tab of a phone is underlined', async ({ page, backend, person }) => {
+  await open(page, { backend, person }, 390)
+  await page.emulateMedia({ forcedColors: 'active' })
+  const lines = await menu(page).getByRole('link').evaluateAll((all) => all.map((e) => getComputedStyle(e).textDecorationLine))
+  expect(lines).toEqual(['underline', 'none', 'none', 'none'])
 })
