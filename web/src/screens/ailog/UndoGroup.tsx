@@ -6,7 +6,7 @@ import { DidDo } from '../../ui/EffectList.js'
 import { Problem } from '../../ui/Problem.js'
 import { CallCard } from './CallCard.js'
 import type { Pressing } from './Pressing.js'
-import { UndoChoices } from './UndoChoices.js'
+import { UndoQuestion } from './UndoQuestion.js'
 
 interface Props {
   block: Block
@@ -41,7 +41,7 @@ export function UndoGroup({ block: { id, group, calls }, pressing }: Props) {
         </div>
         <DidDo done={at && far ? { text: far, before: at.before } : null} isUndo />
         {wrong && <Problem>{wrong}</Problem>}
-        {at?.asks && <UndoChoices question={at.asks} inGroup more={at.left.length - 1} hasBegun={at.done > 0} onAnswer={pressing.answer} onCancel={pressing.cancel} />}
+        {at?.asks && <UndoQuestion asks={at.asks} inGroup more={at.left.length - 1} hasBegun={at.done > 0} pressing={pressing} />}
         {!at?.asks && (n > 1 || at?.isRunning) && (
           <button className="button outline" data-undo={id} aria-describedby={heading} disabled={readOnly || pressing.isBusy} onClick={() => pressing.press(id, approved)}>
             {/* Once the last is done it is still loading. */}

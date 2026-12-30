@@ -36,6 +36,9 @@ interface Half {
   goes: 'never' | 'always' | 'unless_kept'
 }
 
+/** Above a question that has to be asked again. */
+export const AGAIN = "Something changed again after you chose, so this isn't undone yet. Look again."
+
 const UNKNOWN = "This can't be put back now."
 const RESULTS: Record<string, string> = { open: 'None yet', kept: 'Kept', missed: 'Not this time' }
 /** Those that undoing puts back. */

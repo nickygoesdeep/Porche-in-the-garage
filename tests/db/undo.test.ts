@@ -218,84 +218,157 @@ describe('undoing what nobody has touched', () => {
     expect([jobAvailable(l, w.dining), summary(l).noJobYet]).toEqual([-1_500, 98_500])
   })
 
-  it('is refused when the money has another job by now, and only then', async () => {
-    await db.as(w.me, (sql) => assign(sql, null, w.dining, 100_000))
-    const back = await approve(move(null, 100_000, w.dining))
-    const { id: hers } = await assignMoney(me, { fromJobId: null, toJobId: w.rent, amount: 60_000, date: DAY, key: randomUUID() })
-    await changesNothing(() => undoCall(me, back, []), 'money_has_a_job')
-    expect((await find(back)).state).toBe('approved')
-    // To the last cent.
-    await assignMoney(me, { fromJobId: w.rent, toJobId: null, amount: 59_999, date: DAY, key: randomUUID() })
-    await changesNothing(() => undoCall(me, back, []), 'money_has_a_job')
-    await db.as(w.me, (sql) => sql('delete from assignments where id = $1', [hers]))
-    await db.as(w.me, (sql) => sql('delete from assignments where from_job_id = $1 and to_job_id is null and amount = 59999', [w.rent]))
-    await undoCall(me, back, [])
-    expect(jobAvailable(await loadLedger(me), w.dining)).toBe(100_000)
-  })
-
-  describe('undoing a move that leaves less than no free money', () => {
+  describe('when it would leave the jobs with more than there is', () => {
     const by = (fromJobId: string | null, toJobId: string | null, amount: number) => assignMoney(me, { fromJobId, toJobId, amount, date: DAY, key: randomUUID() })
     const spend = (jobId: string | null, amount: number) => db.as(w.me, (sql) => addTxn(sql, w.checking, -amount, {}, [[jobId, -amount]]))
     const free = async () => summary(await loadLedger(me)).noJobYet
+    /** Expects to be asked about this amount, whatever they said yes to before, and nothing to be different after it. */
+    async function asks(id: string, amount: number, choices: Choice[] = [], agreed?: number) {
+      const before = [await rows(), await log(), await find(id)]
+      expect(await undoCall(me, id, choices, agreed)).toBe(amount)
+      expect([await rows(), await log(), await find(id)]).toEqual(before)
+    }
+    /** Expects a yes to this amount to undo it, and to leave just that. */
+    async function agrees(id: string, amount: number, choices: Choice[] = []) {
+      expect(await undoCall(me, id, choices, amount)).toBeNull()
+      expect([await free(), await isUndone(id), (await find(id)).state]).toEqual([-amount, true, 'undone'])
+    }
     let trip: string
     beforeEach(async () => {
       trip = (await db.as(w.me, (sql) => addJob(sql, 'Trip'))).id as string
+    })
+
+    it('asks when it covered an overspent job, and is undone at once', async () => {
       await by(null, w.rent, 60_000)
       await by(null, w.dining, 40_000)
-    })
-
-    it('is allowed when a job has spent it', async () => {
+      await spend(w.dining, 50_000)
+      const before = await rows()
       const id = await approve(move(w.dining, 10_000, w.rent))
-      await spend(w.dining, 45_000)
-      await undoCall(me, id, [])
-      expect(await free()).toBe(-5_000)
+      await asks(id, 10_000)
+      await agrees(id, 10_000)
+      expect(await rows()).toEqual(before)
     })
 
-    it('is allowed when it was spent with no job', async () => {
+    it('asks when what covering freed was given away', async () => {
+      await by(null, w.rent, 50_000)
+      await by(null, w.dining, 40_000)
+      await spend(w.dining, 50_000)
+      const id = await approve(move(w.dining, 10_000, w.rent))
+      await by(null, trip, 10_000)
+      await asks(id, 10_000)
+      await agrees(id, 10_000)
+    })
+
+    it('asks when what it freed was given away by sorting income', async () => {
+      const { id: income } = await db.as(w.me, (sql) => addTxn(sql, w.checking, 10_000, {}, [[null, 10_000]]))
+      await by(null, w.rent, 60_000)
+      await by(null, w.dining, 50_000)
       const id = await approve(move(null, 10_000, w.rent))
+      await saveSplits(me, { txnId: income as string, splits: [{ jobId: trip, amount: 10_000 }] })
+      await asks(id, 10_000)
+      await agrees(id, 10_000)
+    })
+
+    it('asks when the job it went to passed on its own money and spent the rest', async () => {
+      await by(null, w.rent, 60_000)
+      await by(null, w.dining, 40_000)
+      const id = await approve(move(w.dining, 10_000, w.rent))
+      await by(w.dining, trip, 40_000)
+      await spend(w.dining, 10_000)
+      await asks(id, 10_000)
+      await agrees(id, 10_000)
+    })
+
+    it('asks about two moves in one call together', async () => {
+      await by(null, w.rent, 40_000)
+      await by(null, w.dining, 60_000)
+      const id = await approve(move(w.dining, 10_000, w.rent), move(null, 10_000, w.rent))
+      await by(w.dining, trip, 70_000)
       await spend(null, 10_000)
-      await undoCall(me, id, [])
+      await asks(id, 20_000)
+      await agrees(id, 20_000)
+    })
+
+    it('asks when a purchase goes back to having no job', async () => {
+      const { id: bought } = await spend(null, 5_000)
+      const id = await approve(sort(bought as string, w.dining, -5_000))
+      await by(null, w.dining, 5_000)
+      await by(null, w.rent, 95_000)
+      await asks(id, 5_000)
+      await agrees(id, 5_000)
+      expect((await txn(bought as string)).splits).toEqual([{ jobId: null, amount: -5_000 }])
+    })
+
+    it('asks when added income goes, by how much is missing in all, and only from the first cent', async () => {
+      const id = await approve(purchase({ amount: 10_000 }))
+      await by(null, w.rent, 100_000)
+      const { id: over } = await by(null, w.dining, 1)
+      await asks(id, 1)
+      await db.as(w.me, (sql) => sql('delete from assignments where id = $1', [over]))
+      await spend(null, 15_000)
+      expect(await free()).toBe(-5_000)
+      await asks(id, 15_000)
+      await agrees(id, 15_000)
+    })
+
+    it('asks nothing when it leaves just enough', async () => {
+      const id = await approve(purchase({ amount: 10_000 }))
+      await by(null, w.rent, 100_000)
+      expect(await undoCall(me, id, [])).toBeNull()
+      expect([await free(), await isUndone(id)]).toEqual([0, true])
+    })
+
+    it('asks nothing when it leaves as much or more with no job, though that stays below zero', async () => {
+      await by(null, w.rent, 50_000)
+      const [give, between] = [await approve(move(w.dining, 2_000)), await approve(move(w.dining, 1_000, w.rent))]
+      await spend(null, 60_000)
+      expect(await free()).toBe(-12_000)
+      expect(await undoCall(me, between, [])).toBeNull()
+      expect(await free()).toBe(-12_000)
+      expect(await undoCall(me, give, [])).toBeNull()
       expect(await free()).toBe(-10_000)
     })
 
-    it('is refused when a job has passed it on, to another job or to none that then gave it away', async () => {
-      const id = await approve(move(w.dining, 10_000, w.rent))
-      await by(w.dining, trip, 50_000)
-      await changesNothing(() => undoCall(me, id, []), 'money_has_a_job')
-      await by(trip, null, 50_000)
-      await by(null, trip, 50_000)
-      await changesNothing(() => undoCall(me, id, []), 'money_has_a_job')
-      // As the words say to do.
-      await by(trip, null, 10_000)
-      await undoCall(me, id, [])
+    it('works the amount out from what they chose to keep', async () => {
+      const id = await approve(purchase({ amount: 10_000 }), purchase({ amount: 7_000 }))
+      for (const t of await added(id)) await updateTxn(me, t, { confirmed: true })
+      await by(null, w.rent, 117_000)
+      const conflicts = await loadConflicts(me, id)
+      const but = (kept: number) => conflicts.map(({ table, id: row, now }) => ({ table, id: row, now, keep: now.amount === kept }))
+      await asks(id, 17_000, choose(conflicts, false))
+      await asks(id, 7_000, but(10_000))
+      await asks(id, 10_000, but(7_000))
+      await agrees(id, 10_000, but(7_000))
+      expect((await txns()).map((t) => t.amount)).toEqual([7_000])
+    })
+
+    it('asks again when the amount is another by then, more or less, but not when there is enough', async () => {
+      const id = await approve(purchase({ amount: 10_000 }))
+      await by(null, w.rent, 110_000)
+      await asks(id, 10_000)
+      const { id: later } = await spend(null, 1_000)
+      await asks(id, 11_000, [], 10_000)
+      await deleteTxn(me, await txn(later as string))
+      await asks(id, 10_000, [], 11_000)
+      await by(w.rent, null, 10_000)
+      expect(await undoCall(me, id, [], 10_000)).toBeNull()
       expect(await free()).toBe(0)
     })
 
-    it('does not mind what was moved before it, or out and back again', async () => {
-      await by(w.dining, trip, 20_000)
-      const [cover, back] = [await approve(move(w.dining, 10_000, w.rent)), await approve(move(null, 10_000, w.rent))]
-      await by(w.dining, trip, 5_000)
-      await by(trip, w.dining, 5_000)
-      await by(null, trip, 5_000)
-      await by(trip, null, 5_000)
-      await spend(w.dining, 30_000)
-      await spend(null, 10_000)
-      await undoCall(me, back, [])
-      await undoCall(me, cover, [])
-      expect(await free()).toBe(-20_000)
+    it('a yes does not stand in for a choice', async () => {
+      const id = await approve(purchase({ amount: 10_000 }))
+      await by(null, w.rent, 110_000)
+      await updateTxn(me, (await added(id))[0]!, { confirmed: true })
+      await changesNothing(() => undoCall(me, id, [], 10_000), 'changed_since')
     })
 
-    it('goes by where all of its moves together left the money', async () => {
-      // Dining only had it in between, so what it gives away after is its own.
-      const id = await approve(move(w.dining, 10_000, w.rent), move(trip, 10_000, w.dining))
-      await by(w.dining, null, 1_000)
-      await spend(trip, 10_000)
-      await undoCall(me, id, [])
-      expect(await free()).toBe(-9_000)
-
-      const other = await approve(move(w.dining, 2_000, w.rent), move(trip, 11_000, w.rent))
-      await by(trip, w.dining, 1_000)
-      await changesNothing(() => undoCall(me, other, []), 'money_has_a_job')
+    it('is refused for the app before this one, which cannot ask, and for an AI', async () => {
+      const id = await approve(purchase({ amount: 10_000 }))
+      await by(null, w.rent, 110_000)
+      const before = [await rows(), await log()]
+      expect((await me.rpc('undo_agent_action', { p_call_id: id })).error).toMatchObject({ code: 'P0001', message: 'cannot_undo', details: null })
+      expect([await rows(), await log()]).toEqual(before)
+      for (const agreed of [0, 10_000]) await changesNothing(() => undoCall(ai, id, [], agreed), 'not_allowed')
     })
   })
 

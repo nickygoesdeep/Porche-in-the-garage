@@ -245,12 +245,15 @@ export function changeJob(job: Job, l: Ledger, patch: JobPatch, today: string): 
 export interface Conflict { table: 'transactions' | 'jobs' | 'promises'; id: string; leftAs: Row; now: Row; canPutBack: boolean }
 export type Choice = Pick<Conflict, 'table' | 'id' | 'now'> & { keep: boolean }
 export function loadConflicts(db, callId: string): Promise<Conflict[]>
-export function undoCall(db, callId: string, choices: Choice[]): Promise<void>
+/** Null once it is undone. An amount is how much more the jobs would have than there is: nothing is undone until that is `agreed`. */
+export function undoCall(db, callId: string, choices: Choice[], agreed = 0): Promise<Cents | null>
 ```
 
-SQL: `public.undo_conflicts(p_call_id uuid)`, and `public.undo_agent_action(p_call_id uuid, p_choices jsonb default '[]')` in place of the old one.
+SQL: `public.undo_conflicts(p_call_id uuid)`, and `public.undo_agent_action(p_call_id uuid, p_choices jsonb default '[]', p_short bigint default null)` in place of the old one.
 
 Rules: a purchase and its job parts are one thing. Compare only the columns that the logged row has, so later columns don't matter. Checking an added purchase is the person's work, so it is a conflict too: those changed only by checking (`confirmed`, or the old-balance part) are asked about once, all together. A purchase's parts are compared by job and amount, with parts that have no job added together. An approved suggestion that turned out to change nothing has no log rows: undoing it only marks it undone. A thing the person has deleted needs no undoing. `canPutBack` is false for a new job that something outside this call uses, a promise that has its result, and a purchase whose amount or transfer changed since its job was suggested.
+
+Undoing is never refused because of what it leaves. If it would leave "no job yet" both below zero and lower than now, nothing is undone until the person has said yes to that amount, which the database works out from their choices. This comes after the questions about what they changed, as its own step: `'This leaves your jobs with $100 more than you have. Undo anyway?'` If the amount is another by then, it asks again. The old site sends no `p_short`, so it is refused with `cannot_undo` instead.
 
 - [ ] **Step 1: Failing tests.**
   - `'approve then undo leaves every row as it was'`: property over random suggestions of each type (30 runs); rows compared whole.
@@ -263,7 +266,8 @@ Rules: a purchase and its job parts are one thing. Compare only the columns that
   - `'an entry logged before a column was added can still be undone'`: as the owner, insert a copy of a real entry under a new `call_id` with one key left out of `before` and `after`, as `forge` in `functions.test.ts` does, then undo that. (Changing a real entry marks it undone.)
   - `'marks the suggestion undone, and it can't be approved again'`: state `undone`; approve rejects with `already_decided`.
   - `'one that changed nothing can be undone'`; `'one from a disconnected AI can be undone'`.
-  - `'refuses to take money back that has since been spent'`: undoing a move whose job is now empty rejects with `not_enough_money` if today's rules would for a person, and otherwise leaves the job overspent and shown as such. Pin whichever the existing `remove assignment` rule does; do not add a new rule.
+  - `'takes money back that has since been spent, and leaves the job overspent, as removing an assignment does'`.
+  - `'when it would leave the jobs with more than there is'`: asks about the amount and changes nothing, whatever is undone; a yes to that amount undoes it, and a yes to another asks again; it asks nothing when that leaves as much or more with no job.
 - [ ] **Step 2:** Run it. Expected: FAIL. **Step 3:** Implement; keep the order of steps from 0007. **Step 4:** Existing undo tests pass with `undoCall(db, id, [])`, except two in `functions.test.ts` whose rule changes: a row the person deleted is now skipped, not `changed_since`; a new job in use is now a conflict with `canPutBack: false`, so `changed_since`, not `in_use`. Add `undo_conflicts` to `access.test.ts`. Full check. Commit: `Ask before undoing over someone's own changes`.
 
 ---

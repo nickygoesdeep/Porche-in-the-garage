@@ -57,7 +57,7 @@ job, marking a bill paid and keeping your place will fail. `0012` to `0015` make
 | --- | --- |
 | `0012` `ai_suggestions` | Where suggestions are kept, and how an AI sends one or takes it back, and the person declines it |
 | `0013` `approve` | The person approves one: all of it is saved, or nothing |
-| `0014` `undo` | Undoing one, which asks first about anything the person has changed since |
+| `0014` `undo` | Undoing one, which asks first about anything the person has changed since, and before it leaves the jobs with more than there is |
 | `0015` `ai_only_suggests` | The database refuses every other change by an AI. An AI that could make changes may now suggest them |
 
 - **Who:** whoever looks after the code, never on their own. So far that has been Claude, through its Supabase connector.
@@ -80,7 +80,7 @@ job, marking a bill paid and keeping your place will fail. `0012` to `0015` make
 
 | When | What works |
 | --- | --- |
-| After `0012` to `0014`, with the old site | Everything as before. An AI with "Can look and make changes" still makes them itself. The old site can't undo a change if that money has another job by now, and only says that it couldn't be saved |
+| After `0012` to `0014`, with the old site | Everything as before. An AI with "Can look and make changes" still makes them itself. The old site can't undo a change if that would leave the jobs with more than there is, and says that it can't be undone automatically |
 | With the new site, before `0015` | Everything new: suggesting, approving, undoing. An AI connected before with "Can look and make changes" is shown as "Can look and suggest" and its tools only suggest, but the database would still take a change from it. One connected now can only suggest |
 | After `0015` | The same, and the database refuses every change by an AI itself |
 

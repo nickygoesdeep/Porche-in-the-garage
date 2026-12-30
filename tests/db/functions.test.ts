@@ -357,7 +357,11 @@ describe('the AI log and undo', () => {
   it('undoes covering an overspent job, back to the real figures', async () => {
     await assignMoney(me, { fromJobId: null, toJobId: w.rent, amount: 100_000, date: DAY, key: 'a' })
     await addOne({ amount: -3_800, splits: [{ jobId: w.dining, amount: -3_800 }] })
-    await undoCall(me, await approved(db, w, [{ type: 'move', from_job_id: w.rent, to_job_id: w.dining, amount: 3_800 }]), [])
+    const call = await approved(db, w, [{ type: 'move', from_job_id: w.rent, to_job_id: w.dining, amount: 3_800 }])
+    // It asks first, by how much that leaves the jobs with too much.
+    expect(await undoCall(me, call, [])).toBe(3_800)
+    expect(await free()).toBe(0)
+    expect(await undoCall(me, call, [], 3_800)).toBeNull()
     expect(await free()).toBe(-3_800)
   })
 

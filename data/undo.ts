@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Cents } from '../core/src/types.js'
 import type { Row } from './loadLedger.js'
 import { call } from './writes.js'
 
@@ -30,9 +31,15 @@ export async function loadConflicts(db: SupabaseClient, callId: string): Promise
 /**
  * Undoes one approved suggestion, or one direct change by an AI: everything in it but what the person keeps, or nothing.
  * It takes one choice for each conflict there is by then. If any is missing, or is about something that has changed again,
- * it is refused with `changed_since`. Undoing a move is refused with `money_has_a_job` when free money would end up below
- * zero, or further below it, and the money was moved on since. When it was spent instead, free money can end up below zero.
+ * it is refused with `changed_since`.
+ *
+ * Null means that it is undone. An amount means that nothing is: undoing would leave the jobs with that much more than there
+ * is, so the person has to say yes to it first. `agreed` is the amount they said yes to, and any other is asked about again.
  */
-export async function undoCall(db: SupabaseClient, callId: string, choices: Choice[]): Promise<void> {
-  await call(db, 'undo_agent_action', { p_call_id: callId, p_choices: choices.map(({ table, id, now, keep }) => ({ table, id, now, keep })) })
+export async function undoCall(db: SupabaseClient, callId: string, choices: Choice[], agreed: Cents = 0): Promise<Cents | null> {
+  return call<Cents | null>(db, 'undo_agent_action', {
+    p_call_id: callId,
+    p_choices: choices.map(({ table, id, now, keep }) => ({ table, id, now, keep })),
+    p_short: agreed,
+  })
 }

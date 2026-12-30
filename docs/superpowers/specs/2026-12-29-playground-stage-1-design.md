@@ -85,6 +85,8 @@ Suggestions made for one piece of work share a group, so they can be reviewed, a
 ### Undo
 Approving stores what each touched record was before and after. Undo removes what was added and puts back what was changed. Anything the person has changed since is listed first, and they choose to keep their version or put the old one back. If an added purchase has since been linked as half of a move, the other half is unlinked and kept.
 
+Undoing is never refused because of what it leaves. If it would leave the jobs with more than there is, and by more than now, the app says by how much and asks first. Nothing is undone without a yes to that amount.
+
 A group is undone one suggestion at a time, newest first, from one button. If it stops, the app says how far it got. An undone suggestion can't be approved again; the AI can send a new one.
 
 Older direct AI changes must still be undoable after new columns are added, which today's exact comparison of rows would break. That is tested with an entry in the old shape.

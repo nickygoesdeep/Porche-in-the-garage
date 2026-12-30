@@ -14,7 +14,7 @@ import { APP_NAME as APP } from '../../core/src/config.js'
 import { setRowCap } from '../db/harness.js'
 import { faint, faults } from './faults.js'
 import { SERVICE_KEY, type FakeClient } from './fakeBackend.js'
-import { CLIENT_URL, expect, heading, signIn, test, type Network } from './fixtures.js'
+import { CLIENT_URL, expect, heading, notices, signIn, test, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
 /** Reading is tried again by supabase-js itself, three more times, waiting longer each time. */
@@ -238,6 +238,8 @@ test.describe('undoing from the log', () => {
   const about = (page: Page, name: string) => question(page).getByRole('group', { name })
   const card = (page: Page, text: string) => page.locator('li.card').filter({ hasText: text })
   const said = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text })
+  /** The question before an undo that would leave the jobs with this much more than there is. */
+  const shortBy = (page: Page, amount: string) => page.getByRole('region', { name: `This leaves your jobs with ${amount} more than you have. Undo anyway?`, exact: true })
 
   /** Suggestions from one piece of work, sent in this order, and approved in the order given, or the same. */
   async function plan(where: Where, w: World, all: object[], order = all.map((_, i) => i)): Promise<string[]> {
@@ -283,8 +285,10 @@ test.describe('undoing from the log', () => {
     await w.assign(null, 'Rent', usd(1900))
     await open(page, LOG)
     await button(page, /^Undo: Moved/).click()
+    await button(page, 'Undo anyway').click()
     await expect(said(page, /^Undone .*Dining is overspent by \$20\./)).toContainText("You've assigned $20 more than you have.")
     await button(page, /^Undo: Added/).click()
+    await shortBy(page, '$120').getByRole('button', { name: 'Undo anyway' }).click()
     const words = said(page, /^Undone .*You've assigned \$120 more than you have\./)
     await expect(words).toBeVisible()
     await expect(words.locator('li.warning')).toHaveCount(1)
@@ -376,18 +380,145 @@ test.describe('undoing from the log', () => {
     expect((await w.load()).txns.map((t) => t.id).toSorted()).toEqual(all.slice(0, 2).map((t) => t.id).toSorted())
   })
 
-  test('a move whose money has another job by now stops a group, and says why', async ({ page, backend, person }) => {
+  test('asks before it leaves the jobs with more than there is', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    const id = await approved(backend.db, { me: person }, [{ ...purchase(w, 'Refund'), amount: usd(100), job_id: null }], who)
+    await w.assign(null, 'Rent', summary(await w.load()).noJobYet)
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    const asked = shortBy(page, '$100')
+    await expect(asked.getByRole('heading')).toBeFocused()
+    await expect(asked.getByRole('button')).toHaveText(['Undo anyway', 'Cancel'])
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+    }
+    expect([await undone(where), (await w.load()).txns.length]).toEqual([[], 1])
+
+    await button(page, 'Cancel').click()
+    await expect(asked).toHaveCount(0)
+    await expect(button(page, /^Undo/)).toBeFocused()
+    expect([await undone(where), (await w.load()).txns.length]).toEqual([[], 1])
+
+    await button(page, /^Undo/).click()
+    await expect(asked.getByRole('heading')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Undo anyway')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(said(page, /^Undone /)).toContainText("You've assigned $100 more than you have.")
+    await expect(page.getByRole('heading', { name: 'Helper' })).toBeFocused()
+    expect([await undone(where), (await w.load()).txns.length]).toEqual([[id], 0])
+  })
+
+  test('asks that after what they changed, as its own step, and keeps what they chose', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await approved(backend.db, { me: person }, ['Refund', 'Gift'].map((name) => ({ ...purchase(w, name), amount: usd(100), job_id: null })), who)
+    for (const name of ['Refund', 'Gift']) await updateTxn(w.db, (await w.load()).txns.find((t) => t.description === name)!.id, { merchant: `My ${name}` })
+    await w.assign(null, 'Rent', summary(await w.load()).noJobYet)
+    await open(page, LOG)
+    const [refund, gift] = ['My Refund, $100', 'My Gift, $100'].map((name) => about(page, name))
+    await button(page, /^Undo/).click()
+    await refund!.getByRole('radio', { name: 'Put the old one back' }).check()
+    await button(page, 'Undo').click()
+    // Only what they put back counts.
+    await expect(shortBy(page, '$100').getByRole('heading')).toBeFocused()
+    await expect(question(page)).toHaveCount(0)
+    await button(page, 'Cancel').click()
+    await expect(shortBy(page, '$100')).toHaveCount(0)
+
+    await button(page, /^Undo/).click()
+    await expect(refund!.getByRole('radio', { name: 'Put the old one back' })).toBeChecked()
+    await expect(gift!.getByRole('radio', { name: 'Keep mine' })).toBeChecked()
+    await button(page, 'Undo').click()
+    await button(page, 'Undo anyway').click()
+    await expect(said(page, 'Undone, except what you kept')).toContainText("You've assigned $100 more than you have.")
+    expect((await w.load()).txns).toMatchObject([{ merchant: 'My Gift' }])
+  })
+
+  test('asks again when the amount is another by the time they say yes', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    const id = await approved(backend.db, { me: person }, [{ ...purchase(w, 'Refund'), amount: usd(100), job_id: null }], who)
+    await w.assign(null, 'Rent', summary(await w.load()).noJobYet)
+    await open(page, LOG)
+    await button(page, /^Undo/).click()
+    await expect(shortBy(page, '$100')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await w.spend(null, usd(30))
+    await button(page, 'Undo anyway').click()
+    await expect(shortBy(page, '$130').getByRole('heading')).toBeFocused()
+    await expect(shortBy(page, '$130').getByRole('alert')).toHaveText("Something changed again after you chose, so this isn't undone yet. Look again.")
+    expect(await undone(where)).toEqual([])
+    await button(page, 'Undo anyway').click()
+    await expect(said(page, /^Undone /)).toContainText("You've assigned $130 more than you have.")
+    expect(await undone(where)).toEqual([id])
+  })
+
+  test('a yes whose answer is lost shows what is so', async ({ page, backend, person, network }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await approved(backend.db, { me: person }, [{ ...purchase(w, 'Refund'), amount: usd(100), job_id: null }], who)
+    await w.assign(null, 'Rent', summary(await w.load()).noJobYet)
+    await open(page, LOG)
+    // The question itself first: nothing was undone, and nothing says that it was.
+    network.fail('POST', '/undo_agent_action', 'lost')
+    await button(page, /^Undo/).click()
+    await expect(page.getByRole('alert')).toHaveText("We got no answer, and it isn't undone so far. Look again before trying again.")
+    await button(page, /^Undo/).click()
+    await expect(shortBy(page, '$100')).toBeVisible()
+    network.fail('POST', '/undo_agent_action', 'lost')
+    await button(page, 'Undo anyway').click()
+    await expect(said(page, /^Undone /)).toContainText("You've assigned $100 more than you have.")
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('says why nothing was undone when they had left before it could ask', async ({ page, backend, person, network }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    const { who } = await connected(where, 'Helper')
+    await approved(backend.db, { me: person }, [{ ...purchase(w, 'Refund'), amount: usd(100), job_id: null }], who)
+    await w.assign(null, 'Rent', summary(await w.load()).noJobYet)
+    await open(page, LOG)
+    const release = network.hold('/undo_agent_action')
+    await button(page, /^Undo/).click()
+    await release.reached
+    await page.getByRole('link', { name: 'Home' }).first().click()
+    release('sent')
+    await expect(notices(page)).toContainText('That would leave your jobs with more than you have, so nothing was done.')
+  })
+
+  test('a group stops to ask at the one that would leave too little, and goes on after a yes', async ({ page, backend, person }) => {
     const where = { backend, person }
     const w = await world(where)
     // All that is free, given back from Dining, and then given to Rent.
-    const ids = await plan(where, w, [{ type: 'move', from_job_id: w.jobs.Dining!, to_job_id: null, amount: usd(150) }, move(w.jobs.Dining!, 5)])
-    const free = summary(await w.load()).noJobYet
-    await w.assign(null, 'Rent', free)
+    const ids = await plan(where, w, [move(w.jobs.Dining!, 3), { type: 'move', from_job_id: w.jobs.Dining!, to_job_id: null, amount: usd(150) }, move(w.jobs.Dining!, 5)])
+    await w.assign(null, 'Rent', summary(await w.load()).noJobYet)
     await open(page, LOG)
+    await button(page, 'Undo all 3').click()
+    await expect(said(page, '1 of 3 undone.')).toBeVisible()
+    // The $5 is free again.
+    const asked = shortBy(page, '$145')
+    await expect(asked.getByRole('heading')).toBeFocused()
+    await expect(asked.getByText('Moved $150 from Dining to no job yet', { exact: true })).toBeVisible()
+    await expect(asked.getByText(/^Approved [A-Z][a-z]{2} \d/)).toBeVisible()
+    await expect(asked).toContainText('Then the other one is undone too.')
+    await expect(asked.getByRole('button')).toHaveText(['Undo anyway', 'Stop here'])
+    expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+    await button(page, 'Stop here').click()
+    await expect(said(page, '1 of 3 undone.')).toBeVisible()
+    expect(await undone(where)).toEqual([ids[2]])
+
     await button(page, 'Undo all 2').click()
-    await expect(said(page, '1 of 2 undone.')).toBeVisible()
-    await expect(page.getByRole('alert')).toContainText('Some of that money has another job now. Move it back to no job first, then undo.')
-    expect([await undone(where), await w.holds('Dining')]).toEqual([[ids[1]], usd(50)])
+    await expect(asked.getByRole('button')).toHaveText(['Undo anyway', 'Cancel'])
+    await button(page, 'Undo anyway').click()
+    await expect(said(page, 'All 2 undone.')).toContainText("You've assigned $142 more than you have.")
+    expect([(await undone(where)).length, await w.holds('Dining')]).toEqual([3, usd(200)])
   })
 
   test('says so when the money goes back to an archived job', async ({ page, backend, person }) => {

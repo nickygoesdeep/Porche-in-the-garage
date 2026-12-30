@@ -12,7 +12,7 @@ import { Facts } from '../../ui/Facts.js'
 import { Problem } from '../../ui/Problem.js'
 import { Words } from '../../ui/Words.js'
 import type { Pressing } from './Pressing.js'
-import { UndoChoices } from './UndoChoices.js'
+import { UndoQuestion } from './UndoQuestion.js'
 
 const FEW = 5
 /** One call can have written thousands of rows, and drawing them all at once would freeze the page. */
@@ -69,7 +69,7 @@ export function CallCard({ call, inGroup, pressing }: { call: AgentCall; inGroup
       {undone && !done && <Words said={{ tone: 'good', text: undone }} />}
       {wrong && <Problem>{wrong}</Problem>}
       {at?.asks ? (
-        <UndoChoices question={at.asks} inGroup={false} more={0} hasBegun={false} onAnswer={pressing.answer} onCancel={pressing.cancel} />
+        <UndoQuestion asks={at.asks} inGroup={false} more={0} hasBegun={false} pressing={pressing} />
       ) : (
         !undone && (
           <button

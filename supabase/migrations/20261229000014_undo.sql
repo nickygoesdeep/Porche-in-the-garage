@@ -151,28 +151,6 @@ begin
 end
 $$;
 
--- Whether money that a call moved has been moved on since, out of where the call left it: a job, or "no job yet". That is
--- where all of the call's moves together left money, not a job it only passed through. Money moved out and back again hasn't
--- been moved on, and neither has money that was spent. A move in the same moment as the call counts as since.
-create function private.is_moved_on(p_call_id uuid) returns boolean
-language sql stable set search_path = '' as $$
-  with own as (
-    select a.* from public.assignments a
-    where a.user_id = auth.uid() and a.id in (
-      select l.row_id from public.agent_actions l where l.user_id = auth.uid() and l.call_id = p_call_id and l.table_name = 'assignments'
-    )
-  ), receivers as (
-    select e.job_id from own o cross join lateral (values (o.to_job_id, o.amount), (o.from_job_id, -o.amount)) e(job_id, amount)
-    group by 1 having sum(e.amount) > 0
-  )
-  select exists (
-    select from receivers r
-    join public.assignments a on a.user_id = auth.uid() and (a.from_job_id is not distinct from r.job_id or a.to_job_id is not distinct from r.job_id)
-    where a.created_at >= (select min(o.created_at) from own o) and a.id not in (select o.id from own o)
-    group by r.job_id having sum(case when a.from_job_id is not distinct from r.job_id then a.amount else -a.amount end) > 0
-  )
-$$;
-
 -- What the person has to decide before this call can be undone. The formats are those of the log, as in 0003.
 create function public.undo_conflicts(p_call_id uuid) returns jsonb
 language plpgsql stable set search_path = ''
@@ -192,11 +170,13 @@ $$;
 
 -- As in 0007, and it asks first. `p_choices` has one of these for each conflict: table, id, `now` as undo_conflicts gave
 -- it, and keep. What the person keeps stays as it is, and so does what they have deleted. The rest is put back, or nothing.
--- An added purchase goes even if it is now half of a transfer, and then the other half stays as an ordinary one. Undoing a
--- move may not take free money below zero, or further below it, once that money has been moved on: it has another job. If it
--- was spent, undoing puts back the shortfall that there was.
+-- An added purchase goes even if it is now half of a transfer, and then the other half stays as an ordinary one.
+--
+-- If that would leave "no job yet" both below zero and lower than now, nothing is undone, and the answer is how far below:
+-- the person has to say yes to that amount first, in `p_short`. Otherwise the answer is null, and it is undone. The app
+-- before this one can't ask and sends no `p_short`, so it is refused instead.
 drop function public.undo_agent_action(uuid);
-create function public.undo_agent_action(p_call_id uuid, p_choices jsonb default '[]') returns void
+create function public.undo_agent_action(p_call_id uuid, p_choices jsonb default '[]', p_short bigint default null) returns bigint
 language plpgsql volatile set search_path = ''
 set timezone = 'UTC' set datestyle = 'ISO, MDY' set intervalstyle = 'postgres' set extra_float_digits = 1 set bytea_output = 'hex'
 as $$
@@ -207,11 +187,11 @@ declare
   changed bigint;
   has_kept boolean;
   put_back uuid[] := '{}';
-  is_moved_on boolean;
   free_before bigint;
+  short bigint;
 begin
   perform private.begin_write(true);
-  if private.is_call_undone(p_call_id) then return; end if;
+  if private.is_call_undone(p_call_id) then return null; end if;
   if exists (
     select from public.agent_actions a where a.user_id = auth.uid() and a.call_id = p_call_id and (
       a.table_name not in ('transactions', 'transaction_splits', 'assignments', 'promises', 'jobs')
@@ -236,8 +216,7 @@ begin
   end if;
   has_kept := exists (select from jsonb_to_recordset(p_choices) c(keep boolean) where c.keep);
 
-  is_moved_on := private.is_moved_on(p_call_id);
-  if is_moved_on then free_before := private.no_job_yet(); end if;
+  free_before := private.no_job_yet();
   for r in
     select t.* from private.things_of_call(p_call_id) t
     where not t.is_conflict or not exists (
@@ -289,13 +268,20 @@ begin
     put_back := put_back || r.row_id;
   end loop;
   perform private.settle();
-  if is_moved_on and private.no_job_yet() < least(free_before, 0) then raise exception 'money_has_a_job'; end if;
+  short := -private.no_job_yet();
+  if short > greatest(-free_before, 0) and short is distinct from p_short then
+    if p_short is null then raise exception 'cannot_undo'; end if;
+    -- Takes back all of the above. The amount isn't in it, because errors are kept in logs.
+    raise exception 'leaves_short' using errcode = 'ASK01';
+  end if;
   -- If they kept anything, what was gone already was theirs to leave out too. A purchase is kept with its parts.
   update public.agent_actions a set undone_at = now(),
     kept = has_kept and coalesce((coalesce(a.after, a.before) ->> 'transaction_id')::uuid, a.row_id) <> all (put_back)
   where a.user_id = auth.uid() and a.call_id = p_call_id;
   perform private.mark_suggestion_undone(p_call_id);
+  return null;
 exception
+  when sqlstate 'ASK01' then return short;
   when foreign_key_violation then raise exception 'in_use';
   -- Postgres quotes the value or the row in these, and errors are kept in logs.
   when data_exception or integrity_constraint_violation then raise exception 'invalid';
@@ -303,11 +289,11 @@ end
 $$;
 
 -- Supabase grants every new public function to every API role, and Postgres grants every function to all.
-revoke all on function public.undo_conflicts(uuid), public.undo_agent_action(uuid, jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.undo_conflicts(uuid), public.undo_agent_action(uuid, jsonb) to authenticated;
-revoke all on function private.plain_parts(jsonb), private.things_of_call(uuid), private.is_call_undone(uuid), private.is_moved_on(uuid),
+revoke all on function public.undo_conflicts(uuid), public.undo_agent_action(uuid, jsonb, bigint) from public, anon, authenticated, service_role;
+grant execute on function public.undo_conflicts(uuid), public.undo_agent_action(uuid, jsonb, bigint) to authenticated;
+revoke all on function private.plain_parts(jsonb), private.things_of_call(uuid), private.is_call_undone(uuid),
   private.mark_suggestion_undone(uuid)
   from public;
-grant execute on function private.plain_parts(jsonb), private.things_of_call(uuid), private.is_call_undone(uuid), private.is_moved_on(uuid),
+grant execute on function private.plain_parts(jsonb), private.things_of_call(uuid), private.is_call_undone(uuid),
   private.mark_suggestion_undone(uuid)
   to authenticated;

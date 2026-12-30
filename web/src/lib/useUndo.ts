@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { useState } from 'react'
-import type { Ledger } from '../../../core/src/types.js'
+import { useRef, useState } from 'react'
+import type { Cents, Ledger } from '../../../core/src/types.js'
 import { isUndone, loadAgentCall, type AgentCall } from '../../../data/agentLog.js'
 import { LoadError } from '../../../data/loadLedger.js'
 import { loadConflicts, undoCall, type Choice, type Conflict } from '../../../data/undo.js'
@@ -8,11 +8,19 @@ import { WriteError } from '../../../data/writes.js'
 import { useApp } from './app.js'
 import { useSave } from './useSave.js'
 
-export interface Question {
+interface Asks {
   call: AgentCall
-  conflicts: Conflict[]
-  /** They chose already, and then something changed again. */
+  /** They answered already, and then something changed again. */
   isAgain: boolean
+}
+/** What to do about each thing they have changed since. */
+export interface Question extends Asks {
+  conflicts: Conflict[]
+}
+/** Whether to undo it, with those choices, though it leaves the jobs with this much more than there is. */
+export interface ShortQuestion extends Asks {
+  short: Cents
+  choices: Choice[]
 }
 
 /** One press of an undo button, and how far it got. */
@@ -26,7 +34,7 @@ export interface Undoing {
   /** The figures when it was pressed. */
   before: Ledger
   isRunning: boolean
-  asks: Question | null
+  asks: Question | ShortQuestion | null
   /** Why it stopped, when that isn't a question. */
   wrong: WriteError | null
   /** No answer came about the one it stopped at, and the database says it isn't undone. It could still arrive. */
@@ -35,7 +43,7 @@ export interface Undoing {
   hasKept: boolean
 }
 
-type Stopped = { asks: Question } | { wrong: WriteError; hasNoAnswer?: boolean }
+type Stopped = { asks: Question | ShortQuestion } | { wrong: WriteError; hasNoAnswer?: boolean }
 type Ended = Stopped | { hasKept: boolean }
 
 /** How often to look again when something changes in between, without having to ask. */
@@ -44,20 +52,24 @@ const MOST_TRIES = 3
 const record = (what: string, error: unknown) =>
   console.warn(what, error instanceof LoadError || error instanceof WriteError ? error.code : 'unexpected')
 
+async function logged(db: SupabaseClient, id: string): Promise<AgentCall> {
+  const call = await loadAgentCall(db, id)
+  if (!call) throw new LoadError('no_data')
+  return call
+}
+
 /**
  * Undoes one call, or gives what the person has to decide first, or why it couldn't be done. `hasKept` comes only once
  * the database says that it is undone, here or on another device. After a lost answer it is asked, and nothing is taken for granted.
  */
-async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null): Promise<Ended> {
+async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null, agreed: Cents | null): Promise<Ended> {
   let choices = chosen
   const undone = () => ({ hasKept: choices?.some((c) => c.keep) ?? false })
   for (let tries = 0; tries < MOST_TRIES; tries++) {
     if (!choices) {
       try {
         const conflicts = await loadConflicts(db, id)
-        const call = conflicts.length > 0 ? await loadAgentCall(db, id) : null
-        if (call) return { asks: { call, conflicts, isAgain: chosen !== null } }
-        if (conflicts.length > 0) throw new LoadError('no_data')
+        if (conflicts.length > 0) return { asks: { call: await logged(db, id), conflicts, isAgain: chosen !== null } }
       } catch (error) {
         record('could not look at what changed since', error)
         // Nothing has been sent, so it is certain that nothing was undone.
@@ -74,9 +86,9 @@ async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null):
         return { wrong: new WriteError('cancelled') }
       }
     }
+    let short: Cents | null
     try {
-      await undoCall(db, id, choices ?? [])
-      return undone()
+      short = await undoCall(db, id, choices ?? [], agreed ?? 0)
     } catch (error) {
       record('not undone', error)
       const reason = error instanceof WriteError ? error : new WriteError('failed')
@@ -92,6 +104,13 @@ async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null):
         return { wrong: new WriteError('unconfirmed', reason.dbCode) }
       }
     }
+    if (short === null) return undone()
+    try {
+      return { asks: { call: await logged(db, id), short, choices: choices ?? [], isAgain: agreed !== null } }
+    } catch (error) {
+      record('could not look at what that would undo', error)
+      return { wrong: new WriteError('cancelled') }
+    }
   }
   return { wrong: new WriteError('changed_since') }
 }
@@ -100,9 +119,14 @@ export interface Undo {
   now: Undoing | null
   /** `ids` are calls, in the order to undo them. The answer is how it ended, or null when it couldn't start. */
   start(at: string, ids: string[]): Promise<Undoing | null>
-  /** Goes on with what they chose about the one it stopped at, and then with the rest. */
-  answer(choices: Choice[]): Promise<Undoing | null>
+  /**
+   * Goes on with what they chose about the one it stopped at, and then with the rest. `agreed` is the amount they said yes
+   * to leaving the jobs short by.
+   */
+  answer(choices: Choice[], agreed?: Cents): Promise<Undoing | null>
   cancel(): void
+  /** What they had chosen about this call when they said no to the amount. */
+  chosenFor(id: string): Choice[]
 }
 
 /** Undoes one at a time, up to the first that needs an answer or fails. `recheck` reads what is on the page again. */
@@ -110,8 +134,9 @@ export function useUndo(recheck: (at: string) => Promise<void>): Undo {
   const { db, data } = useApp()
   const save = useSave()
   const [now, setNow] = useState<Undoing | null>(null)
+  const chosen = useRef(new Map<string, Choice[]>())
 
-  async function run(from: Undoing, choices: Choice[] | null): Promise<Undoing | null> {
+  async function run(from: Undoing, choices: Choice[] | null, agreed: Cents | null): Promise<Undoing | null> {
     let at: Undoing = { ...from, isRunning: true, asks: null, wrong: null, hasNoAnswer: false }
     let stopped: Stopped | null = null
     let hasStarted = false
@@ -119,10 +144,10 @@ export function useUndo(recheck: (at: string) => Promise<void>): Undo {
       hasStarted = true
       setNow(at)
       for (const [i, id] of from.left.entries()) {
-        const ended = await undoOne(db, id, i === 0 ? choices : null)
+        const ended = await (i === 0 ? undoOne(db, id, choices, agreed) : undoOne(db, id, null, null))
         if (!('hasKept' in ended)) {
           stopped = ended
-          const reason = 'wrong' in ended ? ended.wrong : new WriteError('changed_since')
+          const reason = 'wrong' in ended ? ended.wrong : new WriteError('short' in ended.asks ? 'leaves_short' : 'changed_since')
           // Said across the app if they have left the page by then.
           throw at.done > 0 ? reason.afterOthers() : reason
         }
@@ -141,9 +166,13 @@ export function useUndo(recheck: (at: string) => Promise<void>): Undo {
   return {
     now,
     start: (at, ids) =>
-      run({ at, of: ids.length, done: 0, left: ids, before: data.ledger, isRunning: true, asks: null, wrong: null, hasNoAnswer: false, hasKept: false }, null),
-    answer: async (choices) => (now?.asks ? run(now, choices) : null),
-    cancel: () => setNow((was) => was && { ...was, asks: null }),
+      run({ at, of: ids.length, done: 0, left: ids, before: data.ledger, isRunning: true, asks: null, wrong: null, hasNoAnswer: false, hasKept: false }, null, null),
+    answer: async (choices, agreed) => (now?.asks ? run(now, choices, agreed ?? null) : null),
+    cancel: () => {
+      if (now?.asks && 'short' in now.asks) chosen.current.set(now.asks.call.id, now.asks.choices)
+      setNow((was) => was && { ...was, asks: null })
+    },
+    chosenFor: (id) => chosen.current.get(id) ?? [],
   }
 }
 
@@ -155,7 +184,6 @@ export function stopWords({ wrong, done, hasNoAnswer }: Undoing): string | null 
   switch (wrong.code) {
     case 'cancelled': return isRest ? "The next one didn't go through. Try again." : "That didn't go through, so it isn't undone. Try again."
     case 'unconfirmed': return `We couldn't confirm that ${isRest ? 'the next one' : 'it'} was undone. What you see now is up to date, so check it before trying again.`
-    case 'money_has_a_job': return wrong.message
     case 'cannot_undo': return isRest ? "The next one can't be undone automatically." : wrong.message
     default: return isRest ? "The next one couldn't be undone. Try again." : wrong.message
   }

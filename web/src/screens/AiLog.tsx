@@ -49,7 +49,7 @@ export function AiLog() {
     undo,
     isBusy,
     press: (at, ids) => void follow(undo.start(at, ids)),
-    answer: (choices) => void follow(undo.answer(choices)),
+    answer: (choices, agreed) => void follow(undo.answer(choices, agreed)),
     cancel: () => {
       const { at } = undo.now!
       undo.cancel()

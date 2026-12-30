@@ -1,3 +1,4 @@
+import type { Cents } from '../../../../core/src/types.js'
 import type { Choice } from '../../../../data/undo.js'
 import type { Undo } from '../../lib/useUndo.js'
 
@@ -6,6 +7,6 @@ export interface Pressing {
   undo: Undo
   isBusy: boolean
   press: (at: string, ids: string[]) => void
-  answer: (choices: Choice[]) => void
+  answer: (choices: Choice[], agreed?: Cents) => void
   cancel: () => void
 }

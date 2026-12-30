@@ -1,24 +1,23 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Choice } from '../../../../data/undo.js'
-import { inShort, wordsOrNone } from '../../lib/agentWords.js'
 import { useApp } from '../../lib/app.js'
 import { useFocusNext } from '../../lib/focus.js'
 import { count } from '../../lib/signed.js'
-import { askedWords, choiceWords, type Asked } from '../../lib/undoWords.js'
+import { AGAIN, askedWords, choiceWords, type Asked } from '../../lib/undoWords.js'
 import type { Question } from '../../lib/useUndo.js'
-import { useWhen } from '../../lib/useWhen.js'
 import { RadioField } from '../../ui/fields.js'
 import { Panel } from '../../ui/Panel.js'
 import { Problem } from '../../ui/Problem.js'
 
 interface Props {
   question: Question
-  /** Asked for a whole group, so it has to say which one it is about. */
-  inGroup: boolean
-  /** How many others are undone after this one. */
-  more: number
-  /** Some of the group is undone already, and stays so. */
-  hasBegun: boolean
+  /** What they chose before, which stands for whatever is still the same. */
+  chosen: Choice[]
+  /** Which one it is about, where that isn't plain. */
+  about: ReactNode
+  /** What comes after this one, if anything does. */
+  then: string
+  no: string
   onAnswer: (choices: Choice[]) => void
   onCancel: () => void
 }
@@ -27,13 +26,14 @@ interface Props {
 const STEP = 50
 
 /** Asks about each thing that is different by now, but once about all that they only checked. The person's own version stays unless they say otherwise. */
-export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, more, hasBegun, onAnswer, onCancel }: Props) {
+export function UndoChoices({ question: { call, conflicts, isAgain }, chosen, about, then, no, onAnswer, onCancel }: Props) {
   const { data, today, stale, readOnly } = useApp()
-  const [putBack, setPutBack] = useState<ReadonlySet<string>>(new Set())
+  const [putBack, setPutBack] = useState<ReadonlySet<string>>(() => {
+    const before = new Map(chosen.filter((c) => !c.keep).map((c) => [c.id, JSON.stringify(c.now)]))
+    return new Set(conflicts.filter((c) => before.get(c.id) === JSON.stringify(c.now)).map((c) => c.id))
+  })
   const [most, setMost] = useState(STEP)
   const asked = useMemo(() => askedWords(conflicts, call, data.ledger, today, stale === null), [conflicts, call, data.ledger, today, stale])
-  const about = useMemo(() => (inGroup ? inShort(wordsOrNone(call, data.ledger, today)) : null), [inGroup, call, data.ledger, today])
-  const when = useWhen()
   const form = useRef<HTMLFormElement>(null)
   const focusNext = useFocusNext(false)
   // Half of a transfer is asked about by itself, because the other half depends on it.
@@ -62,13 +62,8 @@ export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, m
   const haveChecked = `You have checked ${checked.length.toLocaleString('en-US')} of these since`
   return (
     <Panel title={others.length === 0 ? haveChecked : isChanged ? 'You have changed these since' : 'Some of this has to stay'}>
-      {about && (
-        <div>
-          <p>{about}</p>
-          <span className="hint">Approved {when(call.at)}</span>
-        </div>
-      )}
-      {isAgain && <Problem>Something changed again after you chose, so this isn't undone yet. Look again.</Problem>}
+      {about}
+      {isAgain && <Problem>{AGAIN}</Problem>}
       <form
         ref={form}
         onSubmit={(event) => {
@@ -107,14 +102,14 @@ export function UndoChoices({ question: { call, conflicts, isAgain }, inGroup, m
           </>
         )}
         <p className="hint">
-          Everything else this changed is put back.{more > 0 && ` Then ${more === 1 ? 'the other one is' : `the other ${more} are`} undone too.`}
+          Everything else this changed is put back. {then}
         </p>
         <div className="actions">
           <button className="button" disabled={readOnly}>
             Undo
           </button>
           <button type="button" className="button text" onClick={onCancel}>
-            {hasBegun ? 'Stop here' : 'Cancel'}
+            {no}
           </button>
         </div>
       </form>
