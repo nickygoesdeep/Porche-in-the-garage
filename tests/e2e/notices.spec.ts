@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test'
+import { saveProfile } from '../../data/profile.js'
+import { finishCheckin } from '../../data/writes.js'
 import { DAY0, test } from './clock.js'
 import { addAccount, expect, heading, notices, signIn } from './fixtures.js'
 import { usd, World } from './world.js'
@@ -87,6 +89,61 @@ test('on every step of setup, and in its settings', async ({ page, network }) =>
   await go(page, '/settings')
   await expect(heading(page, 'Settings')).toBeFocused()
   expect(await places(page)).toEqual(RIGHT)
+})
+
+test('on every step of the check-in, before it and after it', async ({ page, backend, person, clock, network }) => {
+  const w = new World({ backend, person })
+  w.today = DAY0
+  await w.account('Everyday', 'checking', usd(1000))
+  const dining = await w.job('Dining', 'spending', {}, usd(400))
+  await saveProfile(w.db, person.sub, { timezone: 'America/Chicago', checkinDay: 0 })
+  await finishCheckin(w.db, {
+    dueDate: DAY0, finishedOn: DAY0, settled: null, key: crypto.randomUUID(),
+    next: { kind: 'limit', targetId: dining, amount: usd(80), text: 'Dining under $80', payTold: null },
+  })
+  await signIn(page)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  const press = (name: string | RegExp) => page.getByRole('button', { name }).click()
+  const stands = async (step: string) => {
+    await expect(heading(page, step)).toBeVisible()
+    await expect(notices(page), step).toContainText("You're offline.")
+    expect(await places(page), step).toEqual(RIGHT)
+  }
+  await go(page, '/check-in')
+  await network.setOffline(true)
+  await stands('Your next check-in is Sunday, Jan 10')
+  await network.setOffline(false)
+
+  // Something to do in each of the six.
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await w.job('Phone', 'bill', { target: usd(45), dueDate: '2027-01-14', repeat: 'monthly' })
+  await w.job('Fun', 'spending')
+  await w.spend('Fun', usd(38))
+  await w.spend(null, usd(12))
+  await page.goto('/check-in')
+  await expect(heading(page, 'Catch up with your bank')).toBeVisible()
+  await network.setOffline(true)
+  const steps = [
+    ['Catch up with your bank', 'Continue'], ['Things to check', /^Leave/], ['Cover overspending', /^Leave/], ['Give your money jobs', /^Leave/],
+    ['How did your promise go?', 'Continue'],
+  ] as const
+  for (const [step, on] of steps) {
+    await stands(step)
+    // Every step has a panel for it to stand above.
+    expect(await page.locator('main .card:visible').count(), step).toBeGreaterThan(0)
+    await press(on)
+  }
+  await stands("This week's promise")
+  // How the last one went stands on the page itself, under the notice too.
+  const last = (await page.getByText('Last week: Dining under $80').boundingBox())!
+  const notice = (await notices(page).boundingBox())!
+  expect(last.y).toBeGreaterThanOrEqual(notice.y + notice.height)
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await network.setOffline(false)
+  await press('Finish check-in')
+  await expect(heading(page, 'Your check-in is done')).toBeVisible()
+  await network.setOffline(true)
+  await stands('Your check-in is done')
 })
 
 test('where the money cannot be loaded, news of a save in doubt still stands under the title', async ({ page, person, network }) => {

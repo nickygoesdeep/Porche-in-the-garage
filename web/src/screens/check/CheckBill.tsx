@@ -19,16 +19,17 @@ interface Props {
   bill: RepeatingPayment
   /** Shared by every bill asked about, so that one form is open at a time. */
   panel: PanelState<string>
+  /** Which of them this is. */
+  name: string
   onDone: (text: string, before: Ledger) => void
 }
 
 /** A payment that keeps coming back: make it a bill, with everything editable first, or say it isn't one. */
-export function CheckBill({ bill, panel, onDone }: Props) {
+export function CheckBill({ bill, panel, name, onDone }: Props) {
   const { db, data, today, readOnly } = useApp()
   const { ledger, rules } = data
   const { merchant, amount, repeat, nextDate } = bill
   const save = useSave()
-  const name = `bill-${merchant}-${amount}-${repeat}`
   const [typed, setTyped] = useState<Partial<JobFields>>({})
   const [always, setAlways] = useState(false)
   const [errors, setErrors] = useState<JobErrors>({})

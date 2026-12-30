@@ -47,41 +47,43 @@ export function CoverStep({ nav }: { nav: Nav }) {
           </>
         )}
       </p>
-      <ul className="cards">
-        {overspent.map(({ job, by }) => {
-          const { onClick, ...opener } = panel.opener(job.id)
-          return (
-            <li key={job.id} className="card">
-              <div className="row">
-                <span className="warning">
-                  <Icon name="warning" />
-                  <span>
-                    {job.name} is overspent by {formatCents(by)}
+      {overspent.length > 0 && (
+        <ul className="card rows stacked">
+          {overspent.map(({ job, by }) => {
+            const { onClick, ...opener } = panel.opener(job.id)
+            return (
+              <li key={job.id}>
+                <div className="row">
+                  <span className="warning">
+                    <Icon name="warning" />
+                    <span>
+                      {job.name} is overspent by {formatCents(by)}
+                    </span>
                   </span>
-                </span>
-                {!job.archived && (
-                  <button
-                    {...opener}
-                    className="button text"
-                    aria-label={`Cover ${job.name}`}
-                    disabled={readOnly}
-                    onClick={() => (setMoved(null), onClick())}
-                  >
-                    Cover it
-                  </button>
+                  {!job.archived && (
+                    <button
+                      {...opener}
+                      className="button text"
+                      aria-label={`Cover ${job.name}`}
+                      disabled={readOnly}
+                      onClick={() => (setMoved(null), onClick())}
+                    >
+                      Cover it
+                    </button>
+                  )}
+                </div>
+                {job.archived && <Archived job={job} onBack={() => (setMoved(null), setBack(job.id))} />}
+                {panel.open === job.id && (
+                  <Panel inset title={`Cover ${job.name}`}>
+                    <CoverJob job={job} onSaved={() => (setMoved(job), panel.show(null))} onCancel={() => panel.show(null)} />
+                  </Panel>
                 )}
-              </div>
-              {job.archived && <Archived job={job} onBack={() => (setMoved(null), setBack(job.id))} />}
-              {panel.open === job.id && (
-                <Panel title={`Cover ${job.name}`}>
-                  <CoverJob job={job} onSaved={() => (setMoved(job), panel.show(null))} onCancel={() => panel.show(null)} />
-                </Panel>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      <StepActions nav={nav} leave={overspent.length > 0 ? 'Leave it for later' : undefined} />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <StepActions nav={nav} leave={overspent.length > 0 ? 'Leave it for later' : undefined} quiet={overspent.some(({ job }) => job.id === panel.open)} />
     </>
   )
 }

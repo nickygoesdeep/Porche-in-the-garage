@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { dayOfWeek, addDays, formatDay, todayIn } from '../../core/src/dates.js'
 import type { Cents } from '../../core/src/types.js'
 import { loadCheckins, saveProfile } from '../../data/profile.js'
@@ -7,7 +7,7 @@ import { loadPromises } from '../../data/promises.js'
 import { loadMark, saveCheckinPlace, type Place } from '../../data/checkins.js'
 import { addTxns, finishCheckin, giveJobs, saveTransfer, updateJob, type FinishCheckin } from '../../data/writes.js'
 import { DAY0, test, type Clock } from './clock.js'
-import { faults } from './faults.js'
+import { faults, faultsAtEveryWidth, filled, panelWidths, setTextSize } from './faults.js'
 import { expect, heading, signIn, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
@@ -668,7 +668,46 @@ test.describe('when finishing goes wrong', () => {
   })
 })
 
-test('every step there is something for, in order, with the work done in each', async ({ page, backend, person, clock }) => {
+test('the fields of a promise open under the one that is chosen', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await spend(w, 79)
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await reaches(page, TITLES.promise)
+  await expect(page.getByLabel('Spend no more than')).toHaveCount(0)
+  const idea = page.getByRole('radio', { name: /^Dining under/ })
+  const none = page.getByRole('radio', { name: 'No promise this week' })
+  const top = async (it: Locator) => (await it.boundingBox())!.y
+  await idea.check()
+  expect(await top(page.getByLabel('Spend no more than'))).toBeGreaterThan(await top(idea))
+  expect(await top(page.getByLabel('Spend no more than'))).toBeLessThan(await top(page.getByRole('radio', { name: 'Something else' })))
+  await page.getByRole('radio', { name: 'Something else' }).check()
+  expect(await top(page.getByLabel('Which job?'))).toBeGreaterThan(await top(page.getByRole('radio', { name: 'Something else' })))
+  expect(await top(page.getByLabel('Which job?'))).toBeLessThan(await top(none))
+  await expect(page.locator('main .card')).toHaveCount(1)
+  expect(await faults(page)).toEqual([])
+})
+
+test('an amount being typed keeps its place when the idea it is under goes', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await spend(w, 79)
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await page.getByRole('radio', { name: /^Dining under/ }).check()
+  await page.getByLabel('Spend no more than').fill('75')
+  // The rest of Dining is spent on another device, so there is nothing left to suggest a limit from.
+  await spend(w, 321)
+  await comeBack(page)
+  await expect(page.getByRole('radio', { name: 'Choose a promise' })).toBeChecked()
+  await expect(page.getByLabel('Spend no more than')).toBeFocused()
+  await expect(page.getByLabel('Spend no more than')).toHaveValue('75')
+})
+
+test('every step there is something for, in order, with the work done in each', async ({ page, backend, person, clock }, info) => {
   const w = await promised({ backend, person }, DINING_80)
   await clock.to('2027-01-10T18:00:00Z', w)
   await w.job('Phone', 'bill', { target: usd(45), dueDate: '2027-01-14', repeat: 'monthly' })
@@ -683,6 +722,14 @@ test('every step there is something for, in order, with the work done in each', 
   await reaches(page, TITLES.catchUp)
   await expect(progress(page)).toHaveText('Step 1 of 6')
   expect(await faults(page)).toEqual([])
+  const width = [info.project.name === 'desktop' ? 720 : 362]
+  expect(await panelWidths(page)).toEqual(width)
+  await expect(page.locator('main .card')).toHaveCount(1)
+  expect(await filled(page)).toEqual(['Continue'])
+  await button(page, 'Add a transaction').click()
+  await expect(button(page, 'Add it')).toBeVisible()
+  expect(await filled(page)).toEqual(['Add it'])
+  await button(page, 'Cancel').click()
 
   // The balance is said to match, then corrected, which clears the tick until the new one is known to match.
   const matches = page.getByRole('checkbox', { name: 'Everyday matches my bank' })
@@ -715,9 +762,15 @@ test('every step there is something for, in order, with the work done in each', 
   await expect(page.getByRole('region', { name: 'Bills coming up' })).toContainText('$45 short')
   // Not due yet, so not a problem yet.
   await expect(page.getByRole('region', { name: 'Bills coming up' }).locator('.words')).toHaveClass('words soon')
+  const y = async (it: Locator) => (await it.boundingBox())!.y
+  const bills = page.getByRole('region', { name: 'Bills coming up' })
+  expect(await y(bills)).toBeGreaterThan(await y(page.locator('.blocks')))
+  expect(await y(bills)).toBeLessThan(await y(page.locator('.suggestion').first()))
+  await expect(bills.locator('.words.soon')).toHaveText('$45 short')
   await button(page, /^Give \$45 to Phone/).click()
   await expect(page.getByText('Bills coming up')).toHaveCount(0)
   expect(await faults(page)).toEqual([])
+  expect(await panelWidths(page)).toEqual(width)
   await button(page, /^Leave \$\d+ for later$/).click()
 
   await reaches(page, TITLES.review)
@@ -726,17 +779,139 @@ test('every step there is something for, in order, with the work done in each', 
   await button(page, /^Leave/).click()
   await reaches(page, TITLES.review)
   expect(await faults(page)).toEqual([])
+  expect(await panelWidths(page)).toEqual(width)
   await next(page)
   await reaches(page, TITLES.promise)
   expect(await faults(page)).toEqual([])
+  expect(await panelWidths(page)).toEqual(width)
   await page.getByRole('radio', { name: 'No promise this week' }).check()
   await button(page, 'Finish check-in').click()
   await reaches(page, TITLES.done)
   expect(await faults(page)).toEqual([])
+  expect(await panelWidths(page)).toEqual(width)
   const free = await w.free()
   expect(free).toBeGreaterThan(0)
   expect(await kept(w)).toMatchObject({ unassignedAtFinish: free })
 })
+
+/** Each opens a form with a filled button of its own, on the step that also finishes the check-in. */
+const LAST: { title: string; opens: string; filled: string; prepare: (w: World) => Promise<unknown> }[] = [
+  {
+    title: TITLES.confirm, opens: 'Make it a bill', filled: 'Add this bill',
+    prepare: async (w) => {
+      const row = (date: string) => ({
+        accountId: w.accounts.Everyday!, date, amount: usd(-20), description: 'Gym', merchant: 'Gym', confirmed: true, counted: true,
+        splits: [{ jobId: w.jobs.Dining!, amount: usd(-20) }],
+      })
+      await addTxns(w.db, ['2026-11-16', '2026-12-16', '2027-01-16'].map(row), crypto.randomUUID())
+    },
+  },
+  {
+    title: TITLES.cover, opens: 'Cover Fun', filled: 'Move money',
+    prepare: async (w) => {
+      await w.job('Fun', 'spending')
+      await w.spend('Fun', usd(38))
+      // The same amount comes in, so that no money is free or missing and there is no step after this one.
+      await addTxns(w.db, [{
+        accountId: w.accounts.Everyday!, date: w.today, amount: usd(38), description: 'Pay', merchant: 'Pay', confirmed: true, counted: true,
+        splits: [{ jobId: null, amount: usd(38) }],
+      }], crypto.randomUUID())
+    },
+  },
+]
+/** Someone whose promise carries on past this check-in. */
+async function carriedOn(where: Where, clock: Clock) {
+  const w = await world(where)
+  await clock.to('2027-01-16T18:00:00Z', w)
+  await finish(w, { dueDate: '2027-01-10', next: DINING_80(w) })
+  await clock.to('2027-01-17T18:00:00Z', w)
+  return w
+}
+
+for (const { title, opens, filled: strong, prepare } of LAST) {
+  test(`"${opens}" on the last step has the only filled button`, async ({ page, backend, person, clock }) => {
+    const w = await carriedOn({ backend, person }, clock)
+    await prepare(w)
+    await signIn(page)
+    await openCheckin(page)
+    await next(page)
+    await reaches(page, title)
+    await expect(progress(page)).toHaveText('Step 2 of 2')
+    expect(await filled(page)).toEqual(['Finish check-in'])
+    await button(page, opens).click()
+    await expect(button(page, strong)).toBeVisible()
+    expect(await filled(page)).toEqual([strong])
+    await button(page, 'Cancel').click()
+    expect(await filled(page)).toEqual(['Finish check-in'])
+  })
+}
+
+test('"Take it all back" on the last step is the only filled button', async ({ page, backend, person, clock }) => {
+  const w = await carriedOn({ backend, person }, clock)
+  // More than Dining holds, so two jobs can give some back.
+  await w.spend(null, usd(500))
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await button(page, 'Leave 1 thing for later').click()
+  await reaches(page, TITLES.assign)
+  await expect(progress(page)).toHaveText('Step 3 of 3')
+  expect(await filled(page)).toEqual(['Take it all back'])
+})
+
+for (const text of [16, 32] as const) {
+  test(`every step fits every width with text of ${text}px`, async ({ page, backend, person, clock }) => {
+    test.setTimeout(90_000)
+    const w = await promised({ backend, person }, DINING_80, { card: true })
+    await clock.to('2027-01-10T18:00:00Z', w)
+    await w.job('Phone', 'bill', { target: usd(1045.5), dueDate: '2027-01-14', repeat: 'monthly' })
+    await w.job('Fun', 'spending')
+    await w.spend('Fun', usd(1038.25))
+    await spend(w, 95)
+    await addTxns(w.db, [{
+      accountId: w.accounts.Everyday!, date: w.today, amount: usd(3821.88), description: 'Pay', merchant: 'Pay', confirmed: true, counted: true, splits: [{ jobId: null, amount: usd(3821.88) }],
+    }], crypto.randomUUID())
+    const gym = (date: string) => ({
+      accountId: w.accounts.Everyday!, date, amount: usd(-20), description: 'Gym', merchant: 'Gym', confirmed: true, counted: true, splits: [{ jobId: w.jobs.Dining!, amount: usd(-20) }],
+    })
+    await addTxns(w.db, ['2026-11-09', '2026-12-09', '2027-01-09'].map(gym), crypto.randomUUID())
+    await setTextSize(page, text)
+    // The map settles for a moment after each new width, and this is about where it comes to rest.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await signIn(page)
+    await openCheckin(page)
+    const fits = async (step: string) => expect(await faultsAtEveryWidth(page), step).toEqual({})
+    await reaches(page, TITLES.catchUp)
+    await button(page, "It's different: Visa").click()
+    await fits('correcting a balance')
+    await next(page)
+    await reaches(page, TITLES.confirm)
+    await button(page, 'Make it a bill').click()
+    await fits('a new bill')
+    await button(page, /^Leave/).click()
+    await reaches(page, TITLES.cover)
+    await button(page, 'Cover Fun').click()
+    await fits('covering')
+    await button(page, /^Leave/).click()
+    await reaches(page, TITLES.assign)
+    await fits('giving')
+    await button(page, /^Leave/).click()
+    await reaches(page, TITLES.review)
+    await fits('looking at the last promise')
+    await next(page)
+    await reaches(page, TITLES.promise)
+    await fits('no promise yet')
+    await page.getByRole('radio', { name: 'Something else' }).check()
+    await page.getByLabel('What kind of promise?').selectOption({ label: 'Pay off some debt' })
+    await page.getByLabel('Which debt?').selectOption({ label: 'Visa' })
+    await page.getByLabel('Take off the debt').fill('150')
+    await fits('a promise')
+    await button(page, 'Finish check-in').click()
+    await reaches(page, TITLES.done)
+    await button(page, 'Change the day').click()
+    await fits('done')
+  })
+}
 
 test('a step finished elsewhere while away is passed over', async ({ page, backend, person, clock }) => {
   const w = await world({ backend, person })

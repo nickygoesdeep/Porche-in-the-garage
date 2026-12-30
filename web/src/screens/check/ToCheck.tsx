@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { RepeatingPayment } from '../../../../core/src/review.js'
 import type { Ledger } from '../../../../core/src/types.js'
 import { giveJobs } from '../../../../data/writes.js'
 import type { Done } from '../../lib/activityView.js'
@@ -16,16 +17,23 @@ import { CheckBill } from './CheckBill.js'
 import { CheckMerchant } from './CheckMerchant.js'
 import { CheckPair } from './CheckPair.js'
 
+const nameOf = ({ merchant, amount, repeat }: RepeatingPayment) => `${merchant} ${amount} ${repeat}`
+
 /** How many merchants are asked about at a time. */
 const STEP = 20
 
-/** Everything waiting to be looked at, below a title. The person answers each one, and nothing happens by itself. */
-export function ToCheck() {
+/** Everything waiting to be looked at, below a title. The person answers each one, and nothing happens by itself. `onAsking` is told when a new bill's form opens or closes. */
+export function ToCheck({ onAsking }: { onAsking?: (isOpen: boolean) => void }) {
   const { pairs, groups, bills, total } = useToCheck()
   const { db, data, readOnly } = useApp()
   const { ledger } = data
   const save = useSave()
-  const billPanel = usePanel<string>()
+  /** Shared by every bill, so that one form is open at a time. */
+  const panel = usePanel<string>()
+  // One that is answered goes, and its form with it.
+  const isAsking = bills.some((b) => nameOf(b) === panel.open)
+  // Before it is painted, so that no moment has two filled buttons, or none.
+  useLayoutEffect(() => onAsking?.(isAsking), [isAsking, onAsking])
   const [done, setDone] = useState<Done | null>(null)
   const [shown, setShown] = useState(STEP)
   const picked = useMemo(() => confirmJobs(ledger, groups.flatMap((g) => g.rows).filter((t) => isPicked(ledger, t))).given, [ledger, groups])
@@ -106,9 +114,10 @@ export function ToCheck() {
             <ul className="asks">
               {bills.map((bill, i) => (
                 <CheckBill
-                  key={`${bill.merchant} ${bill.amount} ${bill.repeat}`}
+                  key={nameOf(bill)}
+                  name={nameOf(bill)}
                   bill={bill}
-                  panel={billPanel}
+                  panel={panel}
                   onDone={(text, before) => answered(pairs.length + Math.min(shown, groups.length) + i, text)(before)}
                 />
               ))}

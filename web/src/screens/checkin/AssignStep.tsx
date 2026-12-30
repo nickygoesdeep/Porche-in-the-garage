@@ -21,27 +21,31 @@ export function AssignStep({ nav }: { nav: Nav }) {
     <>
       <Title>Give your money jobs</Title>
       <Notices />
-      {bills.length > 0 && (
-        <section aria-labelledby="short-bills">
-          <h2 id="short-bills">Bills coming up</h2>
-          <ul className="card rows">
-            {bills.map(({ job, due, short }) => (
-              <li key={job.id}>
-                <span>
-                  <strong>{job.name}</strong>
-                  <span className="hint">
-                    {due < today ? 'Was due' : 'Due'} {formatDay(due, today)}
-                  </span>
-                </span>
-                <Words said={{ text: `${formatCents(short)} short`, tone: due < today ? 'warning' : 'soon' }} />
-              </li>
-            ))}
-          </ul>
-          {noJobYet <= 0 && <p className="hint">There is no free money for these now. You can move some from another job below.</p>}
-        </section>
-      )}
-      <GiveMoney noJobs={<NoJobs />} />
-      <StepActions nav={nav} leave={leave} />
+      <GiveMoney
+        noJobs={<NoJobs />}
+        bills={
+          bills.length > 0 && (
+            <section className="card" aria-labelledby="short-bills">
+              <h2 id="short-bills">Bills coming up</h2>
+              <ul className="rows bills">
+                {bills.map(({ job, due, short }) => (
+                  <li key={job.id}>
+                    <span>
+                      {job.name}
+                      <span className="hint">
+                        {due < today ? 'Was due' : 'Due'} {formatDay(due, today)}
+                      </span>
+                    </span>
+                    <Words said={{ text: `${formatCents(short)} short`, tone: due < today ? 'warning' : 'soon' }} />
+                  </li>
+                ))}
+              </ul>
+              {noJobYet <= 0 && <p className="hint">There is no free money for these now. You can move some from another job below.</p>}
+            </section>
+          )
+        }
+      />
+      <StepActions nav={nav} leave={leave} quiet={noJobYet < 0} />
     </>
   )
 }

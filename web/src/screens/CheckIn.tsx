@@ -37,7 +37,7 @@ export function CheckIn({ ticks: [ticks, keepTicks] }: { ticks: Kept<Ticks> }) {
   // The app can be left open on a finished check-in until the next one is due.
   const onNext = isOpen && dueDate !== doing ? () => (setMine(false), setDoing(dueDate)) : null
   return (
-    <main className="page checkin">
+    <main className="page narrow checkin">
       {view === 'wait' && <CheckinWait onStart={() => setDoing(dueDate)} />}
       {doing !== null && !done && (
         <CheckinSteps

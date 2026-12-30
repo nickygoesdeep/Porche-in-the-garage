@@ -21,15 +21,23 @@ export const BackButton = ({ nav }: { nav: Nav }) =>
     </button>
   )
 
-/** The way on. `leave` says what is being left for later, when something is. */
-export function StepActions({ nav, leave }: { nav: Nav; leave?: string | undefined }) {
+interface Props {
+  nav: Nav
+  /** What is being left for later, when something is. */
+  leave?: string | undefined
+  /** The step's own work has the filled button now. */
+  quiet?: boolean
+}
+
+/** The way on, at the end of the page. */
+export function StepActions({ nav, leave, quiet }: Props) {
   const { readOnly } = useApp()
   const { isLast, save } = nav
   return (
     <>
       {isLast && <SaveError save={save} />}
-      <div className="actions step-actions">
-        <button type="button" className={leave && !isLast ? 'button outline' : 'button'} disabled={isLast && (readOnly || save.busy)} onClick={nav.onNext}>
+      <div className="actions end">
+        <button type="button" className={(leave && !isLast) || quiet ? 'button outline' : 'button'} disabled={isLast && (readOnly || save.busy)} onClick={nav.onNext}>
           {!isLast ? (leave ?? 'Continue') : save.busy && !save.error ? 'Saving...' : FINISH}
         </button>
         <BackButton nav={nav} />

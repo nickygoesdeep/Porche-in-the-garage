@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Icon, type IconName } from './Icon.js'
 
 const Problem = ({ id, children }: { id: string; children: string | undefined }) =>
@@ -153,7 +153,8 @@ interface RadioFieldProps<T extends string> {
   legend: string
   /** Hides the legend on screen when the page title already asks the question. */
   hideLegend?: boolean
-  options: { value: T; label: string; hint?: ReactNode }[]
+  /** `under` stands below its choice, such as the fields it asks for. `id` is only for when its place isn't told by `value`. */
+  options: { value: T; label: string; hint?: ReactNode; under?: ReactNode; id?: string }[]
   value: T | null
   onChange: (value: T) => void
   error?: string | undefined
@@ -165,24 +166,28 @@ export function RadioField<T extends string>({ legend, hideLegend, options, valu
     <fieldset className="field" aria-describedby={error ? `${id}-error` : undefined}>
       <legend className={hideLegend ? 'unseen' : undefined}>{legend}</legend>
       {options.map((option, i) => (
-        <label key={option.value} className="choice">
-          <input
-            type="radio"
-            name={id}
-            checked={value === option.value}
-            onChange={() => onChange(option.value)}
-            aria-invalid={error && i === 0 ? true : undefined}
-            aria-describedby={option.hint ? `${id}-${option.value}` : undefined}
-          />
-          <span>
-            {option.label}
-            {option.hint && (
-              <small id={`${id}-${option.value}`} className="hint">
-                {option.hint}
-              </small>
-            )}
-          </span>
-        </label>
+        <Fragment key={option.id ?? option.value}>
+          <label className="choice">
+            <input
+              type="radio"
+              name={id}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+              aria-invalid={error && i === 0 ? true : undefined}
+              aria-describedby={option.hint ? `${id}-${option.value}` : undefined}
+            />
+            <span>
+              {option.label}
+              {option.hint && (
+                <small id={`${id}-${option.value}`} className="hint">
+                  {option.hint}
+                </small>
+              )}
+            </span>
+          </label>
+          {/* Beside the label, not in it: a press on a field in a label would press the choice too. */}
+          {option.under && <div className="under">{option.under}</div>}
+        </Fragment>
       ))}
       <Problem id={`${id}-error`}>{error}</Problem>
     </fieldset>

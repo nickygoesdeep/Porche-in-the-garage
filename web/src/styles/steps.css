@@ -78,12 +78,15 @@
   }
 }
 /* A list whose lines hold several things, one under another */
-.rows.stacked > li {
+.rows.stacked > * {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 14px 0;
   line-height: inherit;
+}
+.rows.stacked > * + * {
+  border-top: 1px solid var(--line);
 }
 .stacked :is(h3, .amount) {
   font-weight: 400;
@@ -103,6 +106,27 @@
 .card > .rows.stacked:has(> li > .choice) {
   margin-top: -7px;
 }
+/* With large text the button goes under the words, so that no word is cut in two. */
+.stacked > li > .row {
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-block: -8px;
+}
+.stacked > li > .row > :first-child {
+  flex: 1 1 8rem;
+}
+.stacked > li > .row > .button {
+  margin: 0 -12px 0 auto;
+}
+.stacked > li > .row + .inset {
+  margin-top: 8px;
+}
+.stacked > li > .account-summary + .row:last-child {
+  margin-bottom: -12px;
+}
+.rows.stacked > section {
+  gap: 2px;
+}
 /* What comes after them in the same panel */
 .card > .stacked:not(:last-child) {
   margin-bottom: 3px;
@@ -111,12 +135,29 @@
 .card > .stacked + .button {
   margin-bottom: -4px;
 }
+/* Two buttons that share a row evenly, or have one each with large text */
+.even {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
+  gap: 10px;
+}
+.even > .button {
+  width: 100%;
+}
 /* Fields under a tick or a chosen radio */
 .under {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 2px 0 16px 2rem;
+}
+.under > [aria-live] {
+  display: grid;
+  gap: 8px;
+  margin-top: -4px;
+}
+.under > [aria-live]:empty {
+  position: absolute;
 }
 /* With very large text the indent would cost whole words. */
 @media (max-width: 15em) {
@@ -214,59 +255,47 @@
   }
 }
 
-/* The check-in: the whole screen, with no tabs */
-.checkin {
-  margin: 0 auto;
-  max-width: 76rem;
+/* How last week's promise went, straight on the page */
+.last-week {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 0.875rem;
 }
+/* The same in a panel, where it is the news */
+.ended .words.plain {
+  color: inherit;
+}
+.ended > h2 + .hint {
+  margin-top: -10px;
+}
+/* The choices bring their own space, and what is wrong with them doesn't. */
+.rows > .field > .problem {
+  margin-bottom: 12px;
+}
+/* The next check-in, after what this one left */
+.next-day {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+/* Two in a row, with no space to press shared between them */
+.next-day ~ .start-line {
+  margin-top: -4px;
+}
+.next-day ~ .start-line:last-child {
+  margin-bottom: -12px;
+}
+
+/* The check-in: the whole screen, with no tabs */
 .checkin .setup-top .icon-link {
   margin-right: -12px;
 }
-.checkin form,
-.checkin .promise-end,
-.checkin .smaller,
-.checkin .next-ready,
-.checkin .panel {
-  max-width: 42.5rem;
-}
-.promise-end h2 {
-  font-size: 1.25rem;
-  overflow-wrap: anywhere;
-}
-.promise-end .words {
-  font-size: 1.125rem;
-}
-.compare {
-  flex-wrap: wrap;
-  gap: 0 12px;
-  margin-bottom: -8px;
-}
-/* An open card must not stretch the one beside it. */
-.checkin .two-wide {
-  align-items: start;
-}
-.step-actions {
-  margin-top: 8px;
-}
-.reminder,
-.done-cards {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-.done-cards {
-  gap: 14px;
-  max-width: 42.5rem;
-}
+/* Words and links on the page itself stand in line with the title. */
 @media (max-width: 56.1875em) {
-  .checkin .step-actions,
-  .checkin > form > .actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+  .last-week {
+    padding-inline: 4px;
   }
-  .checkin .step-actions .button,
-  .checkin > form > .actions .button {
-    justify-self: stretch;
+  .checkin > div > .start-line {
+    margin-left: -8px;
   }
 }
 
@@ -275,4 +304,3 @@
 .to-check.way-back svg {
   color: inherit;
 }
-

@@ -14,12 +14,14 @@ import { Suggestions } from './Suggestions.js'
 interface Props {
   noJobs: ReactNode
   jobsLink?: boolean
+  /** Bills that are soon and short, under the map. */
+  bills?: ReactNode
   /** The way on. With it the screen has a second column on a desktop. */
   leave?: ReactNode
 }
 
 /** Giving money its jobs: where it stands, the suggestions, and choosing for yourself. In setup and after it. */
-export function GiveMoney({ noJobs, jobsLink = false, leave }: Props) {
+export function GiveMoney({ noJobs, jobsLink = false, bills, leave }: Props) {
   const { ledger } = useApp().data
   const { noJobYet } = summary(ledger)
   const { said, say } = useSaid()
@@ -45,7 +47,9 @@ export function GiveMoney({ noJobs, jobsLink = false, leave }: Props) {
         </div>
         {isTooMuch ? suggestions : map}
       </div>
-      {isTooMuch ? map && <div className="card">{map}</div> : suggestions}
+      {isTooMuch && map && <div className="card">{map}</div>}
+      {bills}
+      {!isTooMuch && suggestions}
       {!hasOpen && noJobs}
     </>
   )
