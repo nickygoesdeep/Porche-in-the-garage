@@ -103,13 +103,6 @@
 }
 
 /* Home */
-.undrawn a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--action-text);
-  font-weight: 600;
-}
 .job,
 .job-side,
 .job-main {

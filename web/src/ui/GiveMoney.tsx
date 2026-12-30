@@ -17,7 +17,7 @@ export function GiveMoney({ noJobs, jobsLink = false }: { noJobs: ReactNode; job
   const hasOpen = ledger.jobs.some((j) => !j.archived)
   return (
     <>
-      <MoneyMap {...moneyBlocks(ledger)} compact jobsLink={jobsLink} />
+      <MoneyMap {...moneyBlocks(ledger)} place="give" jobsLink={jobsLink} />
       <p className={noJobYet < 0 ? 'standing warning' : 'standing'} aria-live="polite">
         {noJobYet < 0 && <Icon name="warning" />}
         {everyDollarHasAJob(ledger) && <Icon name="check" />}

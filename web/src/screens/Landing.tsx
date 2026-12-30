@@ -87,7 +87,7 @@ export function Landing({ db, error, deleted = null, isUnsure = false }: { db: S
         <LegalLinks />
       </div>
       <figure>
-        <MoneyMap items={EXAMPLE} />
+        <MoneyMap items={EXAMPLE} place="front" />
         <figcaption className="hint">An example. The bigger the amount, the bigger the block.</figcaption>
       </figure>
     </main>

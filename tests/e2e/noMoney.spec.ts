@@ -24,7 +24,7 @@ test('setup finishes with no money, and the map draws once there is some', async
   await addTxns(db, [{ accountId, date, amount: 5_000, description: 'Pay', merchant: 'Pay', confirmed: true, counted: true, debtPortion: 0 }], 'pay')
   await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
   await expect(heading(page, '$50 has no job yet')).toBeVisible()
-  await expect(page.locator('.block')).toHaveText('No job yet$50')
+  await expect(page.locator('.block')).toHaveText('No job yet')
 })
 
 for (const paying of ['paying it all now', 'over time']) {

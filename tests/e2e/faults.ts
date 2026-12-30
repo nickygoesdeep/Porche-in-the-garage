@@ -19,7 +19,7 @@ export const faults = (page: Page) =>
       }
     }
     // A name cut short with dots is meant to be wider than its space.
-    for (const words of document.querySelectorAll<HTMLElement>('.block:not(.cut) > *')) {
+    for (const words of document.querySelectorAll<HTMLElement>('.block:not(.cut) > *, .block.cut > strong')) {
       if (words.clientWidth > 0 && words.scrollWidth > words.clientWidth + 1) found.push(`spills: ${words.parentElement!.textContent}`)
     }
     for (const words of document.querySelectorAll<HTMLElement>('.bills .words')) {
@@ -40,7 +40,7 @@ export const faults = (page: Page) =>
     }
     // No real word is so long that it needs cutting. An invented name of 40 letters is, and so is a web address.
     const LONGEST_WORD = 20
-    for (const box of document.querySelectorAll<HTMLElement>('.card, .inset, .tile, .block, .notice, .lead, .title, nav a')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.card, .inset, .tile, .block, .money-map, .notice, .lead, .title, nav a')) {
       const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
       while (texts.nextNode()) {
         const text = texts.currentNode

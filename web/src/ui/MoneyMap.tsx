@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useState } from 'react'
 import { formatCents } from '../../../core/src/money.js'
 import type { Cents } from '../../../core/src/types.js'
-import { GAP, LABEL_LINE, layoutBlocks, type BlockItem } from '../lib/blockLayout.js'
+import { GAP, layoutBlocks, mapHeight, type BlockItem, type MapPlace } from '../lib/blockLayout.js'
+import { mapKey } from '../lib/mapKey.js'
+import { useIsWide } from '../lib/useIsWide.js'
 import { linkTo } from '../lib/useRoute.js'
 import { Icon } from './Icon.js'
+import { KindDot } from './KindDot.js'
 
-/** How many of the amounts too small to draw are named beside the map. */
+/** How many of the amounts too small to label are named under the map. */
 const NAMED = 3
 
 /** The root text size that the layout is worked out for. */
@@ -15,14 +18,13 @@ const rem = (size: number) => `${size / NORMAL}rem`
 interface Props {
   items: BlockItem[]
   overspent?: { job: { id: string; name: string }; by: Cents }[]
-  /** Shorter, for use above a form. */
-  compact?: boolean
+  place?: MapPlace
   /** Whether there is a Jobs screen to send people to for the rest. */
   jobsLink?: boolean
 }
 
 /** Money as shapes: the bigger the amount, the bigger the block. Screen readers get the same as a list. */
-export function MoneyMap({ items, overspent = [], compact = false, jobsLink = false }: Props) {
+export function MoneyMap({ items, overspent = [], place = 'home', jobsLink = false }: Props) {
   /** In sixteenths of a rem, which are pixels unless the browser's own text is larger. Then the words, and room for them, grow alike. */
   const [width, setWidth] = useState(0)
   // Runs whenever the frame appears: there is none while there is no money to draw.
@@ -34,34 +36,51 @@ export function MoneyMap({ items, overspent = [], compact = false, jobsLink = fa
     return () => watcher.disconnect()
   }, [])
 
-  const height = compact ? Math.min(260, Math.max(200, width * 0.65)) : Math.min(420, Math.max(260, width * 0.83))
+  const height = mapHeight(place, width, items.length, useIsWide())
+  // Elsewhere the sentence with this amount is right beside the map.
+  const freeAmount = place === 'front'
   // Half a gap hangs over each edge, so the outer blocks line up with the page.
-  const { blocks, undrawn } = useMemo(
-    () => (width === 0 ? { blocks: [], undrawn: [] } : layoutBlocks(items, { width: width + GAP, height: height + GAP })),
-    [items, width, height],
+  const { blocks, unsaid } = useMemo(
+    () => (width === 0 ? { blocks: [], unsaid: [] } : layoutBlocks(items, { width: width + GAP, height: height + GAP }, freeAmount)),
+    [items, width, height, freeAmount],
   )
 
-  const more = Math.max(0, undrawn.length - NAMED)
+  const more = Math.max(0, unsaid.length - NAMED)
 
   return (
     <div className="money-map">
       {items.length > 0 && (
         <div ref={frame} className="blocks" style={{ height: rem(height) }} aria-hidden="true">
-          {blocks.map((b) => (
+          {blocks.map(({ id, label, amount, kind, said, ...b }) => (
             <div
-              key={b.id}
-              className={`block ${b.kind}${b.cut ? ' cut' : ''}`}
+              key={id}
+              className={`block ${kind}${said?.cut ? ' cut' : ''}`}
               style={{
-                left: rem(b.x), top: rem(b.y), width: rem(b.width - GAP), height: rem(b.height - GAP),
-                // Its dashed edge takes up the difference.
-                padding: b.kind === 'free' ? `calc(${rem(b.padding)} - 3px)` : rem(b.padding),
+                left: rem(b.x), top: rem(b.y), width: rem(b.width - GAP), height: rem(b.height - GAP), borderRadius: rem(b.radius),
+                // The edge of the free money takes up the difference.
+                ...(said && { padding: kind === 'free' ? `calc(${rem(said.padding)} - 1px)` : rem(said.padding) }),
               }}
             >
-              <span style={{ fontSize: rem(b.labelSize), lineHeight: LABEL_LINE }}>{b.label}</span>
-              <strong style={{ fontSize: rem(b.amountSize) }}>{formatCents(b.amount)}</strong>
+              {said && (
+                <>
+                  <span>{label}</span>
+                  {(kind !== 'free' || freeAmount) && <strong>{formatCents(amount)}</strong>}
+                </>
+              )}
             </div>
           ))}
         </div>
+      )}
+      {width > 0 && items.length > 0 && (
+        // It only explains the colours.
+        <ul className="key" aria-hidden="true">
+          {mapKey(items, blocks).map(({ kind, name }) => (
+            <li key={kind}>
+              {kind === 'free' ? <i className="dot free" aria-hidden="true" /> : <KindDot kind={kind} />}
+              {name}
+            </li>
+          ))}
+        </ul>
       )}
       <ul className="unseen" aria-label="Where your money is">
         {items.map((i) => (
@@ -70,13 +89,13 @@ export function MoneyMap({ items, overspent = [], compact = false, jobsLink = fa
           </li>
         ))}
       </ul>
-      {undrawn.length > 0 && (
+      {unsaid.length > 0 && (
         <div className="undrawn hint">
           {/* The list above already has every one of these for screen readers. */}
-          <p aria-hidden="true">
-            Too small to draw: {undrawn.slice(0, NAMED).map((i) => `${i.label} ${formatCents(i.amount)}`).join(', ')}
-            {more > 0 && !jobsLink && `, and ${more} more`}
-          </p>
+          <span aria-hidden="true">
+            Too small to label: {unsaid.slice(0, NAMED).map((i) => `${i.label} ${formatCents(i.amount)}`).join(', ')}
+            {more > 0 && (jobsLink ? ', ' : `, and ${more} more`)}
+          </span>
           {more > 0 && jobsLink && <a {...linkTo('/jobs')}>and {more} more in Jobs</a>}
         </div>
       )}
