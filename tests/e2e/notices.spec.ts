@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { DAY0, test } from './clock.js'
-import { expect, heading, notices, signIn } from './fixtures.js'
+import { addAccount, expect, heading, notices, signIn } from './fixtures.js'
 import { usd, World } from './world.js'
 
 /** Changes screen without loading the page, which can't be done offline. */
@@ -55,13 +55,54 @@ test('a notice stands under the title and above the first panel, on every screen
   await expect(heading(page, 'Catch up with your bank')).toBeVisible()
 })
 
-test('in setup too, and in its settings', async ({ page, network }) => {
+test('on every step of setup, and in its settings', async ({ page, network }) => {
+  const offline = async (step: string) => {
+    await expect(heading(page, step)).toBeVisible()
+    await network.setOffline(true)
+    await expect(notices(page), step).toContainText("You're offline.")
+    expect(await places(page), step).toEqual(RIGHT)
+    // Every step has a panel for it to stand above.
+    expect(await page.locator('main .card:visible').count(), step).toBeGreaterThan(0)
+  }
+  const online = async () => {
+    await network.setOffline(false)
+    await expect(notices(page)).toHaveText('')
+  }
+  const press = (name: string | RegExp) => page.getByRole('button', { name }).click()
   await signIn(page)
-  await expect(heading(page, 'Add your accounts')).toBeVisible()
-  await network.setOffline(true)
-  await expect(notices(page)).toContainText("You're offline.")
-  expect(await places(page)).toEqual(RIGHT)
+  await offline('Add your accounts')
+  await online()
+  await addAccount(page, 'Checking', 'Everyday', '300')
+  await offline('Add your accounts')
+  await online()
+  await press('Continue')
+  await offline('Pick some jobs')
+  await online()
+  await page.getByRole('checkbox', { name: 'Groceries' }).check()
+  await press('Continue')
+  await offline('Give your money jobs')
+  await online()
+  await press(/^Leave/)
+  await offline('Pick your check-in day')
   await go(page, '/settings')
   await expect(heading(page, 'Settings')).toBeFocused()
   expect(await places(page)).toEqual(RIGHT)
+})
+
+test('where the money cannot be loaded, news of a save in doubt still stands under the title', async ({ page, person, network }) => {
+  // A save from before the app was closed, that can't be found out about.
+  network.fail('POST', '/settle_write', 'refused', 20)
+  await page.addInitScript(([id, key]) => {
+    if (Object.keys(localStorage).some((k) => k.startsWith('sb-'))) localStorage.setItem(`unsettled:${key}`, id!)
+  }, [person.sub, crypto.randomUUID()])
+  network.fail('GET', '/accounts', 'refused', 8)
+  await signIn(page)
+  await expect(heading(page, 'Something went wrong')).toBeVisible({ timeout: 15_000 })
+  await page.reload()
+  await expect(notices(page)).toContainText("We couldn't confirm that was saved.", { timeout: 15_000 })
+  await expect(heading(page, 'Something went wrong')).toBeVisible({ timeout: 15_000 })
+  expect(await places(page)).toMatchObject({ count: 1, isUnderTitle: true })
+  const notice = (await notices(page).boundingBox())!
+  const problem = (await page.getByRole('alert').boundingBox())!
+  expect(problem.y).toBeGreaterThanOrEqual(notice.y + notice.height)
 })

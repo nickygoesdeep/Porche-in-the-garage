@@ -45,7 +45,7 @@ export function Setup({ kept: [kept, keep] }: { kept: SetupKept }) {
   useTitleFocus(step)
   const Step = STEPS[step]!
   return (
-    <main className="page setup">
+    <main className="page narrow setup">
       <div className="setup-top">
         <Progress step={step + 1} of={STEPS.length} />
         <a {...linkTo('/settings')} className="icon-link" aria-label="Settings">

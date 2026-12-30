@@ -228,6 +228,9 @@ legend {
 .choice .hint {
   margin-top: 2px;
 }
+.field:has(> .hint) + .choice {
+  margin-top: -9px;
+}
 .choice input {
   flex: none;
   display: grid;

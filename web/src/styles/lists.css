@@ -53,8 +53,17 @@ section {
   justify-content: space-between;
   gap: 16px;
 }
+/* With large text its button goes under the name too. */
 .job-row {
+  flex-wrap: wrap;
   align-items: center;
+  gap: 0 16px;
+}
+.job-row > :first-child {
+  flex: 1 1 6.5rem;
+}
+.job-row > .button {
+  margin-left: auto;
 }
 /* With large text the balance goes under the name, so that no word is cut in two. */
 .account-summary {
@@ -78,6 +87,7 @@ section {
 }
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: -8px 0 -8px -12px;
 }

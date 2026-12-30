@@ -13,7 +13,7 @@ export function GiveJobsStep({ onNext, onBack }: StepProps) {
       <Title>Give your money jobs</Title>
       <Notices />
       <GiveMoney noJobs={<p>You don't have any jobs yet. Go back to pick one, or leave this for later.</p>} />
-      <div className="actions">
+      <div className="actions end">
         <button className={noJobYet === 0 ? 'button' : 'button outline'} onClick={onNext}>
           {noJobYet === 0 ? 'Continue' : noJobYet > 0 ? `Leave ${formatCents(noJobYet)} for later` : 'Sort this out later'}
         </button>

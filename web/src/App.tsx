@@ -179,7 +179,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
       <NoticeContext value={notices}>
         {!isSetUp && route.startsWith('/settings') ? (
           // Someone who gives up half way must still be able to take their data, or delete it.
-          <main className="page setup">
+          <main className="page narrow setup">
             {route === '/settings' && <BackLink to="/">Setup</BackLink>}
             {settings}
           </main>

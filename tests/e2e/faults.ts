@@ -130,6 +130,16 @@ export const faint = (page: Page) =>
     return found
   })
 
+/** The words on each filled button that can be pressed. A screen has one at most. */
+export const filled = (page: Page) =>
+  page.locator('.button:not(.outline, .text, :disabled):visible').allTextContents()
+
+/** How wide the panels are, leaving out any inside another. */
+export const panelWidths = (page: Page) =>
+  page.locator('main .card').evaluateAll((all) => [
+    ...new Set(all.filter((e) => !e.parentElement!.closest('.card')).map((e) => Math.round(e.getBoundingClientRect().width))),
+  ])
+
 /** The text size set in the browser. Set it before the app is opened. */
 export async function setTextSize(page: Page, size: 16 | 32) {
   const browser = await page.context().newCDPSession(page)

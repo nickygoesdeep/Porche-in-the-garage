@@ -69,7 +69,7 @@ Amounts in lists sit at the right and never wrap. A minus there is a real minus 
 - **Row** (`.rows`): 1px `--line` between rows, at least 44px high, name left, amount right, second line in `--muted`; the whole row is pressed when it leads somewhere or opens in place. It has an arrow on a line that leads to another screen and on a row that opens in place, but not in lists of jobs, bills and purchases.
 - **Buttons** (`.button`, `.button.outline`, `.button.text`): filled, quiet and words only; 8px corners, 44px high, 600. When a form opens, the screen's other filled button turns quiet.
 - **Fields** (`.field` around `.box`): label above, box 46px high, 8px corners, `--field` outline, `$` inside at the left. A press anywhere inside the outline reaches the field. An error has a red outline, an icon and words underneath.
-- **Radio and tick** (`.choice`): a 20px mark in a 44px row, the whole row pressed.
+- **Radio and tick** (`.choice`): a 20px mark in a 44px row, the whole row pressed. A thin line between the answers to one question, except the days of the week, which stand in two columns.
 - **Large figure** (`.figure`): the amount on a line of its own, then the words that finish its sentence.
 - **Job row** (`.job-line`): name and amount, bar, then status; one line where the list is at least 36rem wide. An overspent one has a second link, "Cover it", in the same row.
 - **Facts** (`.facts`): a name in `--muted` at the left and its value at the right, with a line between; with large text the value goes under its name.

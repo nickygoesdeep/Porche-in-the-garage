@@ -1,17 +1,18 @@
-/* Setup */
-.setup {
-  margin: 0 auto;
-  max-width: 47.5rem;
-}
+/* Setup and the check-in */
 .setup-top {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
+}
+/* Its words end where the panels' own do, and its space to press starts right after the icon's. */
+.setup-top > .icon-link + .button {
+  margin-left: -14px;
+  padding-inline: 6px 0;
 }
 .progress-top {
   display: grid;
   flex: 1;
-  gap: 4px;
+  gap: 7px;
 }
 .progress {
   display: flex;
@@ -20,9 +21,9 @@
 }
 .progress span {
   flex: 1;
-  height: 6px;
+  height: 4px;
   border: 0;
-  border-radius: 3px;
+  border-radius: 2px;
   background: var(--todo);
   box-shadow: inset 0 0 0 1px var(--field);
 }
@@ -39,17 +40,97 @@
     background: CanvasText;
   }
 }
-.starters {
+/* A page's last buttons, under its panels */
+.end {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
   margin-top: 4px;
 }
-.starters .card {
-  padding: 6px var(--pad);
+.end > .button {
+  width: 100%;
 }
-.starters .picked {
-  padding-bottom: 12px;
+.end > .button.text {
+  justify-self: center;
+  width: auto;
 }
-.starters .choice {
-  font-weight: 600;
+@media (min-width: 56.25em) {
+  .end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+  }
+  .end > .button {
+    width: auto;
+    min-width: 11.25rem;
+  }
+  .end > .button.text {
+    min-width: 2.75rem;
+  }
+}
+@media (max-width: 56.1875em) {
+  .setup-top {
+    padding-block: 9px 3px;
+  }
+  .new-account .actions > .button {
+    flex: 1;
+  }
+}
+/* A list whose lines hold several things, one under another */
+.rows.stacked > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 14px 0;
+  line-height: inherit;
+}
+.stacked :is(h3, .amount) {
+  font-weight: 400;
+}
+/* These bring their own space. */
+.rows.stacked > li:has(> .job-row) {
+  padding: 8px 0;
+}
+.stacked .job-row > .button {
+  margin-right: -12px;
+}
+.rows.stacked > li:has(> .choice) {
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+}
+.card > .rows.stacked:has(> li > .choice) {
+  margin-top: -7px;
+}
+/* What comes after them in the same panel */
+.card > .stacked:not(:last-child) {
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--line);
+}
+.card > .stacked + .button {
+  margin-bottom: -4px;
+}
+/* Fields under a tick or a chosen radio */
+.under {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 2px 0 16px 2rem;
+}
+/* With very large text the indent would cost whole words. */
+@media (max-width: 15em) {
+  .under {
+    padding-left: 0;
+  }
+}
+/* The days of the week, in two columns where there is room, and so with no lines */
+.days .field {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7.5rem, 50% - 6px)), 1fr));
+  gap: 0 12px;
+}
+.days .field > .choice {
+  border: 0;
 }
 /* Where the free money stands: the large figure, or an icon and words */
 .standing {
@@ -163,9 +244,6 @@
 /* An open card must not stretch the one beside it. */
 .checkin .two-wide {
   align-items: start;
-}
-.card .days {
-  padding: 0;
 }
 .step-actions {
   margin-top: 8px;

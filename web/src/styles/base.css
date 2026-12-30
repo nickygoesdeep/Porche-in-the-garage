@@ -128,7 +128,7 @@ h3:focus {
   text-align: left;
 }
 /* A form whose fields are panels stands as they do. */
-.column > form {
+:is(.column, .narrow) > form {
   gap: inherit;
 }
 .narrow {
@@ -223,6 +223,7 @@ h3:focus {
   }
   /* Words and links on the page itself stand in from the edge of the panels, in line with the title. */
   :is(.page, .column, .decide) > p:not(.card, .notice),
+  .narrow > form > p,
   .column > .free-money:not(.card),
   .page > .legal-links,
   :is(.page, .column) > [role='status'] > .did {
