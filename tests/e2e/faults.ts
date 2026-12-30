@@ -5,6 +5,8 @@ export const faults = (page: Page) =>
   page.evaluate(async () => {
     // The order can change with the width, and a day in a list only has its real height once it was drawn, a moment after.
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    // The blocks of the map glide to a new place, and pass over each other on the way.
+    await Promise.allSettled(document.getAnimations().map((a) => a.finished))
     const found: string[] = []
     // A phone zooms out to fit a page that is too wide, so its window says it fits.
     if (document.documentElement.scrollWidth > Math.min(window.innerWidth, screen.width)) {
