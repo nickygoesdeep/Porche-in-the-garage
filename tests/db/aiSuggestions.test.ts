@@ -53,7 +53,7 @@ describe('sending one', () => {
     const before = await everythingElse()
     expect(Object.keys(before).length).toBeGreaterThan(15)
     const sent = await send({ group: 'Pay off the card', reason: 'You asked for it', changes: [move(700)] })
-    expect(sent).toEqual({ id: expect.any(String), state: 'waiting', isNew: true })
+    expect(sent).toEqual({ id: expect.any(String), state: 'waiting', isNew: true, hasSameWords: true })
     expect(await loadWaiting(me)).toEqual([{
       id: sent.id, clientId: caller.client_id, agent: 'Test AI', groupId: expect.any(String), groupTitle: 'Pay off the card', kind: 'plan',
       reason: 'You asked for it', content: [expect.objectContaining({ type: 'move', from_job_id: null, to_job_id: w.rent, amount: 700 })],
@@ -80,9 +80,14 @@ describe('sending one', () => {
     await declineSuggestion(me, ids[1]!)
     await withdrawSuggestion(ai, ids[2]!)
     for (const [i, [key, state]] of ([[waiting, 'waiting'], [declined, 'declined'], [withdrawn, 'withdrawn']] as const).entries()) {
-      expect(await send({}, key)).toEqual({ id: ids[i], state, isNew: false })
+      expect(await send({}, key)).toEqual({ id: ids[i], state, isNew: false, hasSameWords: true })
       expect(await suggestionByKey(ai, key)).toMatchObject({ id: ids[i], state })
-      for (const over of [{ changes: [move(501)] }, { reason: 'Another' }, { group: 'Another' }]) await fails(send(over, key), 'key_reused')
+      await fails(send({ changes: [move(501)] }, key), 'key_reused')
+      // Other words for the same changes are not another suggestion, and the first ones stay.
+      for (const over of [{ reason: 'Another' }, { group: 'Another' }]) {
+        expect(await send(over, key)).toEqual({ id: ids[i], state, isNew: false, hasSameWords: false })
+      }
+      expect(await suggestionByKey(ai, key)).toMatchObject({ reason: null, groupTitle: null })
     }
     expect(await suggestionByKey(ai, aiKey())).toBeNull()
     // Another AI is not told what became of it.
@@ -131,7 +136,7 @@ describe('sending one', () => {
     await fails(send(), 'too_many')
     await fails(send({}, aiKey(), db.client(other)), 'too_many')
     // One that is there already is still found.
-    expect(await send({ changes: [job, move()] }, key)).toEqual({ id: first.id, state: 'waiting', isNew: false })
+    expect(await send({ changes: [job, move()] }, key)).toEqual({ id: first.id, state: 'waiting', isNew: false, hasSameWords: true })
     await declineSuggestion(me, first.id)
     expect((await send()).isNew).toBe(true)
     await fails(send(), 'too_many')

@@ -1,4 +1,5 @@
 import { inOrder, readChanges, workOut, workOutAll, type Change, type Worked } from '../../../core/src/aiSuggestions.js'
+import { likelyDoubles } from '../../../core/src/doubles.js'
 import { MOST_NAME } from '../../../core/src/limits.js'
 import type { Promise_ } from '../../../core/src/promises.js'
 import type { Job, Ledger } from '../../../core/src/types.js'
@@ -99,6 +100,8 @@ export interface Around {
   waitingJobs: Map<string, string>
   /** The same ones as they would be. */
   newJobs: ReadonlyMap<string, Job>
+  /** What may be there already, by suggestion and then by its place among the changes kept. */
+  doubles: ReturnType<typeof likelyDoubles>
 }
 
 /** The job that a suggestion would add, by the id it would have: the suggestion's own. */
@@ -113,10 +116,11 @@ export function newJobsOf(id: string, changes: Change[]): Map<string, Job> {
 }
 
 /** What there is besides the ledger that a suggestion depends on. */
-export function around(items: Item[], promises: Promise_[], today: string): Around {
+export function around(items: Item[], promises: Promise_[], today: string, l: Ledger): Around {
   const newJobs = new Map(items.flatMap(({ s, parts }) => [...newJobsOf(s.id, keptOf(parts ?? []))]))
   const waitingJobs = new Map([...newJobs].map(([id, { name }]) => [id, plainText(name, MOST_NAME)]))
-  return { today, hasOpenPromise: promises.some((p) => p.result === 'open'), waitingJobs, newJobs }
+  const doubles = likelyDoubles(items.map(({ s, parts }) => ({ id: s.id, changes: keptOf(parts ?? []) })), l)
+  return { today, hasOpenPromise: promises.some((p) => p.result === 'open'), waitingJobs, newJobs, doubles }
 }
 
 /** One that can be read, with what approving it would do. */

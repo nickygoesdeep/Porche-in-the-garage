@@ -52,12 +52,18 @@ const toSuggestion = (r: Row): AiSuggestion => ({
   decidedAt: r.decided_at,
 })
 
+export interface Sent {
+  id: string
+  state: SuggestionState
+  isNew: boolean
+  /** False when the first one has another group or reason, which stay as they are. */
+  hasSameWords: boolean
+}
+
 /** For an AI. The same `key` again returns the first one, in whatever state it is by then. */
-export async function sendSuggestion(
-  db: SupabaseClient, s: NewSuggestion, key: string,
-): Promise<{ id: string; state: SuggestionState; isNew: boolean }> {
+export async function sendSuggestion(db: SupabaseClient, s: NewSuggestion, key: string): Promise<Sent> {
   const sent = await call<Row>(db, 'suggest', { p_kind: s.kind, p_group: s.group, p_reason: s.reason, p_changes: s.changes, p_key: key })
-  return { id: sent.id, state: sent.state, isNew: sent.is_new }
+  return { id: sent.id, state: sent.state, isNew: sent.is_new, hasSameWords: sent.same_words }
 }
 
 /** For an AI: takes back one of its own that is not decided. */
@@ -110,9 +116,26 @@ export async function loadSuggestions(db: SupabaseClient, ids: string[]): Promis
   return oldestFirst(found)
 }
 
-/** For an AI: its own latest, whatever became of them, newest first. */
-export async function loadNewest(db: SupabaseClient, most: number): Promise<AiSuggestion[]> {
-  const all = await readAll(db, 'ai_suggestions', 'id,created_at')
-  const newest = all.toSorted((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, most)
-  return (await loadSuggestions(db, newest.map((r) => r.id))).toReversed()
+export interface SuggestionPage {
+  /** Those waiting first, and then the newest. */
+  page: AiSuggestion[]
+  total: number
+  waiting: number
+  hasMore: boolean
+}
+
+/** For an AI: its own, whatever became of them, from the one after `after` on. Null when that isn't one of its own. */
+export async function loadPage(db: SupabaseClient, after: string | null, most: number): Promise<SuggestionPage | null> {
+  const newest = (await readAll(db, 'ai_suggestions', 'id,state,created_at'))
+    .toSorted((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1))
+  const isWaiting = (r: Row) => r.state === 'waiting'
+  const waiting = newest.filter(isWaiting)
+  const ids = [...waiting, ...newest.filter((r) => !isWaiting(r))].map((r) => r.id as string)
+  const from = after === null ? 0 : ids.indexOf(after) + 1
+  if (after !== null && from === 0) return null
+  const wanted = ids.slice(from, from + most)
+  const found = new Map((await loadSuggestions(db, wanted)).map((s) => [s.id, s]))
+  return {
+    page: wanted.flatMap((id) => found.get(id) ?? []), total: ids.length, waiting: waiting.length, hasMore: from + most < ids.length,
+  }
 }

@@ -209,12 +209,16 @@ begin
   end if;
   title := nullif(btrim(private.hide_numbers(p_group)), '');
   why := nullif(btrim(private.hide_numbers(p_reason)), '');
-  hash := md5(jsonb_build_array(p_kind, title, why, changes)::text);
+  -- Not the title or the reason: the same changes in other words are still the same suggestion.
+  hash := md5(jsonb_build_array(p_kind, changes)::text);
 
   select s.* into earlier from public.ai_suggestions s where s.user_id = auth.uid() and s.key = p_key;
   if found then
     if (earlier.client_id, earlier.sent_hash) is distinct from (agent.client_id, hash) then raise exception 'key_reused'; end if;
-    return jsonb_build_object('id', earlier.id, 'state', earlier.state, 'is_new', false);
+    return jsonb_build_object(
+      'id', earlier.id, 'state', earlier.state, 'is_new', false,
+      'same_words', (earlier.group_title, earlier.reason) is not distinct from (title, why)
+    );
   end if;
   -- An AI could once change the ledger itself. What it sent with a key then must not be done a second time.
   if exists (select from public.settled_keys k where k.user_id = auth.uid() and k.key = p_key) then raise exception 'cancelled'; end if;
@@ -242,7 +246,7 @@ begin
   insert into public.ai_suggestions (user_id, client_id, client_name, group_id, group_title, kind, reason, content, key, sent_hash)
   values (auth.uid(), agent.client_id, agent.client_name, coalesce(joined, gen_random_uuid()), title, p_kind, why, changes, p_key, hash)
   returning * into made;
-  return jsonb_build_object('id', made.id, 'state', made.state, 'is_new', true);
+  return jsonb_build_object('id', made.id, 'state', made.state, 'is_new', true, 'same_words', true);
 end
 $$;
 

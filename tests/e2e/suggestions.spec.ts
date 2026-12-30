@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { addDays, addMonths, formatDueDay } from '../../core/src/dates.js'
+import { addDays, addMonths, formatDay, formatDueDay } from '../../core/src/dates.js'
 import { declineSuggestion, loadSuggestions, sendSuggestion, type SuggestionKind } from '../../data/aiSuggestions.js'
 import { connectAgent, disconnectAgent } from '../../data/agents.js'
 import { addTxns, deleteTxn, updateJob } from '../../data/writes.js'
@@ -156,6 +156,30 @@ test('changing a part, or leaving one out, saves only what is left', async ({ pa
   await button(page, 'Approve: 2 purchases').click()
   await expect(said(page, 'Saved: 2 purchases.')).toBeVisible()
   expect((await w.load()).txns.map((t) => [t.merchant, t.amount, t.confirmed]).toSorted()).toEqual([['Bakery', -usd(9), false], ['Corner Cafe', -usd(12), false]])
+})
+
+test('what may be there already, or be suggested twice, is said and stops nothing', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  await addTxns(w.db, [{ accountId: w.accounts.Everyday!, date: w.today, amount: -usd(12.5), description: 'CORNER CAFE', merchant: 'Corner Cafe' }], randomUUID())
+  const ai = await helper({ backend, person })
+  await ai.suggest('purchases', [buy(w, 12.5, 'Cafe'), buy(w, 30, 'Books')], 'May')
+  await ai.suggest('purchases', [buy(w, 30, 'Book shop')], 'May')
+  await ai.suggest('purchases', [buy(w, 7, 'Bus')], 'May')
+  await open(page)
+
+  const known = page.getByText(`You may have this already: Corner Cafe, $12.50, ${formatDay(w.today, w.today)}`)
+  await expect(known).toHaveCount(1)
+  const twice = page.getByText(`This may be the same as in another suggestion here: Books, $30, ${formatDay(w.today, w.today)}`)
+  await expect(twice).toHaveCount(1)
+  await expect(together(page, 3)).toContainText('2 of these may be doubles. Each says so above.')
+
+  await button(page, /^Change it: 2 purchases/).click()
+  await page.getByRole('checkbox', { name: 'Leave this out: Purchase: Cafe, $12.50' }).check()
+  await button(page, 'Use these changes').click()
+  await expect(known).toHaveCount(0)
+  await expect(together(page, 3)).toContainText('1 of these may be a double. It says so above.')
+  await button(page, 'Approve all 3').click()
+  await expect(said(page, 'All 3 saved.')).toBeVisible()
 })
 
 test('leaving everything out, or cancelling, changes nothing', async ({ page, backend, person }) => {

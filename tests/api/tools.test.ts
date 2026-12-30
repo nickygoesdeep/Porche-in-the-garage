@@ -12,7 +12,7 @@ import { openPromise, overview } from '../../core/src/overview.js'
 import { suggest } from '../../core/src/suggest.js'
 import { readChanges } from '../../core/src/aiSuggestions.js'
 import { loadAgentCalls } from '../../data/agentLog.js'
-import { declineSuggestion, loadSuggestions } from '../../data/aiSuggestions.js'
+import { declineSuggestion, loadSuggestions, sendSuggestion } from '../../data/aiSuggestions.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { loadCheckins } from '../../data/profile.js'
 import { loadPromises } from '../../data/promises.js'
@@ -185,7 +185,8 @@ describe('the list of tools', () => {
       expect(about(name), name).toContain('Nothing happens until the person approves it in the app')
     }
     // So that nothing already waiting is suggested twice.
-    for (const name of ['get_checkin', 'add_transactions', 'assign_money', 'create_job']) expect(about(name), name).toMatch(/list_suggestions.* first/)
+    for (const name of ['get_checkin', 'create_job']) expect(about(name), name).toMatch(/list_suggestions.* first/)
+    for (const name of SUGGEST) expect(about(name), name).toContain("Look at list_suggestions first: what is waiting doesn't show in the ledger.")
     expect(about('list_suggestions')).toContain('may have changed or left out part of it')
     // `list_suggestions` gives these back.
     for (const field of ['description', 'group', 'reason']) expect(about('list_suggestions')).toMatch(new RegExp(`Fields called [^.]*\\b${field}\\b`))
@@ -197,6 +198,7 @@ describe('the list of tools', () => {
     const { result } = await rpc(ai, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
     expect(result.instructions).toContain('never recompute')
     expect(result.instructions).toContain('Nothing you send changes anything until the person approves it in the app: say that it is waiting for them, never that it is done.')
+    expect(result.instructions).toContain("Look at list_suggestions first: what is waiting doesn't show in the ledger.")
     expect(result.instructions).not.toContain('Ask the person before')
   })
 
@@ -490,7 +492,7 @@ describe('every tool that suggests', () => {
       update_job: { name: 'Water' },
       set_promise: { amount_cents: 5_001 },
     }[name]!
-    expect(await refusal(ai, name, { ...args, ...other })).toMatch(/key was used before.*nothing was suggested/)
+    expect(await refusal(ai, name, { ...args, ...other })).toMatch(/key was used before.*or for something that was already saved, so nothing was suggested\. Look in the ledger before you use a new key/)
     expect(await stored(id)).toEqual(before)
     expect(await suggestions()).toHaveLength(1)
   })
@@ -498,6 +500,33 @@ describe('every tool that suggests', () => {
   it('keeps why and the group for the person', async () => {
     const id = await leaves('create_job', { key: 'k', name: 'Trip', kind: 'goal', reason: 'You asked about June', group: 'June trip' })
     expect((await loadSuggestions(me, [id]))[0]).toMatchObject({ reason: 'You asked about June', groupTitle: 'June trip', kind: 'plan', agent: 'Test AI' })
+  })
+
+  it.each(SUGGEST)('%s: the same key with only another reason or group is the first one, and says those were not used', async (name) => {
+    const args: object = { ...(await writes())[name]!, key: 'k', reason: 'You asked', group: 'June' }
+    const id = await leaves(name, args)
+    const [before] = await loadSuggestions(me, [id])
+    for (const other of [{ reason: 'Another' }, { group: 'July' }, { reason: undefined }]) {
+      const answer = await ask(ai, name, { ...args, ...other })
+      expect(answer).toMatchObject({ result: 'already_sent', suggestion_id: id, state: 'waiting' })
+      expect(answer.note).toBe(`${NOTES.waiting} You sent another reason or group this time, and it was not used.`)
+    }
+    expect(await loadSuggestions(me, [id])).toEqual([before])
+    expect(await suggestions()).toHaveLength(1)
+    await decline(id)
+    expect((await ask(ai, name, { ...args, reason: 'Another' })).note).toContain('it was not used')
+  })
+
+  it('refuses what the app could not show to the person', async () => {
+    // Nothing but a sign that can't be seen, which the database doesn't know of.
+    const unseen = '\u{1D173}'
+    for (const [name, args] of [
+      ['create_job', { key: 'k', name: unseen, kind: 'goal' }], ['set_promise', { key: 'k', kind: 'own_words', text: unseen }],
+      ['add_transactions', { key: 'k', transactions: [{ account_id: w.checking, date: DAY, amount_cents: -5, description: unseen }] }],
+    ] as const) {
+      expect(await refusal(ai, name, args), name).toContain("The app couldn't show this to the person, so nothing was suggested.")
+    }
+    expect(await suggestions()).toHaveLength(0)
   })
 
   it('keeps the same key apart for two AIs and two tools', async () => {
@@ -526,6 +555,26 @@ describe('every tool that suggests', () => {
 })
 
 describe('add_transactions', () => {
+  it('says which may be there already, or are waiting already, and suggests them all the same', async () => {
+    const there = await mine((sql) => addTxn(sql, w.checking, -1_250, { date: DAY, merchant: 'Corner Cafe' }))
+    const row = (amount_cents: number, over: object = {}) => ({ account_id: w.checking, date: DAY, amount_cents, description: 'Books', ...over })
+    const waiting = await leaves('add_transactions', { key: 'a', transactions: [row(-700)] })
+    const args = { key: 'b', transactions: [row(-5), row(-1_250), row(-700)] }
+    const answer = await ask(ai, 'add_transactions', args)
+    expect(answer).toMatchObject({
+      result: 'waiting_for_approval',
+      may_be_there_already: [
+        { index: 1, transaction_id: there.id, suggestion_id: null, date: DAY, amount: cents(-1_250), name: 'Corner Cafe' },
+        { index: 2, transaction_id: null, suggestion_id: waiting, date: DAY, amount: cents(-700), name: 'Books' },
+      ],
+    })
+    expect(answer.note).toBe(`${NOTES.waiting} Some of these may be there already: look at may_be_there_already. If one is the same, take this back with withdraw_suggestion and suggest the others with a new key.`)
+    // The same call again says the same, and not that it is its own double.
+    expect(await ask(ai, 'add_transactions', args)).toMatchObject({ result: 'already_sent', may_be_there_already: answer.may_be_there_already })
+    await accept(answer.suggestion_id)
+    expect(await ask(ai, 'add_transactions', args)).toEqual({ result: 'already_sent', suggestion_id: answer.suggestion_id, state: 'approved', note: NOTES.approved })
+  })
+
   const rows = () => [
     { account_id: w.checking, date: DAY, amount_cents: -1_250, description: '  SQ *CORNER   CAFE ', job_id: w.dining },
     { account_id: w.checking, date: DAY, amount_cents: 90_000, description: 'Payroll' },
@@ -763,6 +812,22 @@ describe('create_job', () => {
       expect(await loadPromises(me)).toMatchObject([{ kind: 'save', targetId: id, amount: 2_000 }])
     })
 
+    it('is taken for a purchase, new or there already', async () => {
+      const id = await trip()
+      const own = await mine((sql) => addTxn(sql, w.checking, -900))
+      const [bought] = (await ask(ai, 'list_transactions', { account_id: w.checking })).transactions
+      const given = await leaves('categorize_transactions', { transactions: [{ transaction_id: own.id, version: bought.version, jobs: [{ job_id: id }] }] })
+      const added = await leaves('add_transactions', { key: 'a', transactions: [{ account_id: w.checking, date: DAY, amount_cents: -5, description: 'Map', job_id: id }] })
+      for (const one of [id, given, added]) await accept(one)
+      expect(jobAvailable(await ledger(), id)).toBe(-905)
+    })
+
+    it('cannot be changed yet, and says how to', async () => {
+      const id = await trip()
+      expect(await refusal(ai, 'update_job', { job_id: id, version: 'x', name: 'Beach' })).toContain(
+        'That job is still waiting for the person. Take it back with withdraw_suggestion and suggest it again as it should be.')
+    })
+
     it('is refused where the job could not have it', async () => {
       const id = await trip()
       expect(await refusal(ai, 'assign_money', { ...fund(id), to_available_cents: 1 })).toContain('figures have changed')
@@ -896,7 +961,7 @@ describe('list_suggestions and withdraw_suggestion', () => {
   const trip = (key: string, over: object = {}) => leaves('create_job', { key, name: `Trip ${key}`, kind: 'goal', ...over })
   const listed = async (who = ai): Promise<any[]> => (await ask(who, 'list_suggestions')).suggestions
 
-  it('lists what became of each, newest first, with nothing of what is in one declined or withdrawn', async () => {
+  it('lists what became of each, waiting ones first and then the newest, with nothing of what is in one declined or withdrawn', async () => {
     const [a, b, c, d, e] = [await trip('a', { reason: 'Why', group: 'Summer' }), await trip('b'), await trip('c'), await trip('d'), await trip('e')]
     await accept(b!)
     await decline(c!)
@@ -904,11 +969,13 @@ describe('list_suggestions and withdraw_suggestion', () => {
     await accept(e!)
     await undo(e!)
     const all = await listed()
-    expect(all.map((s) => [s.suggestion_id, s.state])).toEqual([[e, 'undone'], [d, 'withdrawn'], [c, 'declined'], [b, 'approved'], [a, 'waiting']])
-    expect(all[4]).toMatchObject({ reason: 'Why', group: 'Summer', decided_at: null, changes: [{ type: 'add_job', name: 'Trip a', kind: 'goal', amount: null }] })
-    expect(all.map((s) => s.change_count)).toEqual([1, null, null, 1, 1])
-    expect([all[1].changes, all[2].changes]).toEqual([null, null])
-    expect(JSON.stringify([all[1], all[2]])).not.toContain('Trip')
+    expect(all.map((s) => [s.suggestion_id, s.state])).toEqual([[a, 'waiting'], [e, 'undone'], [d, 'withdrawn'], [c, 'declined'], [b, 'approved']])
+    expect(all[0]).toMatchObject({ reason: 'Why', group: 'Summer', decided_at: null, changes: [{ type: 'add_job', name: 'Trip a', kind: 'goal', amount: null }] })
+    expect(all.map((s) => s.change_count)).toEqual([1, 1, null, null, 1])
+    expect(all.map((s) => s.kind)).toEqual(Array(5).fill('plan'))
+    expect(all.map((s) => s.changes_are)).toEqual(['here', 'here', 'not_kept', 'not_kept', 'here'])
+    expect([all[2].changes, all[3].changes]).toEqual([null, null])
+    expect(JSON.stringify([all[2], all[3]])).not.toContain('Trip')
   })
 
   it('has every kind of change, by the names its tools use', async () => {
@@ -924,27 +991,43 @@ describe('list_suggestions and withdraw_suggestion', () => {
     ])
   })
 
-  it('has the newest 50 at most', async () => {
+  it('has 50 at a time, waiting ones first however old, and says how many there are and how to go on', async () => {
+    const waiting = await trip('old')
     const ids: string[] = []
     for (let i = 0; i < 52; i++) {
       ids.push((await ask(ai, 'create_job', { key: `${i}`, name: `Trip ${i}`, kind: 'goal' })).suggestion_id)
       await ask(ai, 'withdraw_suggestion', { suggestion_id: ids[i] })
     }
-    expect((await listed()).map((s) => s.suggestion_id)).toEqual(ids.slice(2).reverse())
+    const first = await ask(ai, 'list_suggestions')
+    expect(first.suggestions.map((s: any) => s.suggestion_id)).toEqual([waiting, ...ids.slice(3).reverse()])
+    expect(first).toMatchObject({ total: 53, waiting_total: 1, more: true })
+    const next = await ask(ai, 'list_suggestions', { after: first.suggestions.at(-1).suggestion_id })
+    expect(next.suggestions.map((s: any) => s.suggestion_id)).toEqual(ids.slice(0, 3).reverse())
+    expect(next).toMatchObject({ total: 53, waiting_total: 1, more: false })
+    expect(await refusal(ai, 'list_suggestions', { after: randomUUID() })).toContain('no suggestion of yours')
+    expect(await refusal(ai, 'list_suggestions', { after: waiting, suggestion_id: waiting })).toContain('one or the other')
+    const description = (await toolsOf(ai)).find((x) => x.name === 'list_suggestions').description
+    for (const word of ['waiting first, then the newest', '"total"', '"waiting_total"', '"more"', 'after']) expect(description).toContain(word)
+  })
+
+  it('says of one it cannot read that it cannot, and not that it was left out', async () => {
+    await sendSuggestion(db.client(ai), { kind: 'promise', group: null, reason: null, changes: [{ type: 'promise', kind: 'own_words', text: '\u{1D173}' }] }, 'k')
+    expect(await listed()).toMatchObject([{ kind: 'promise', change_count: 1, changes: null, changes_are: 'unreadable' }])
   })
 
   it('gives at most 100 changes, whole suggestions only, waiting ones first and then the newest, and one in full when asked', async () => {
     const buy = (key: string, rows: number) =>
-      leaves('add_transactions', { key, transactions: Array.from({ length: rows }, (_, i) => ({ account_id: w.checking, date: DAY, amount_cents: -5, description: `${key} ${i}` })) })
+      leaves('add_transactions', { key, transactions: Array.from({ length: rows }, (_, i) => ({ account_id: w.checking, date: DAY, amount_cents: -100 * key.charCodeAt(0) - i, description: `${key} ${i}` })) })
     const [waiting, older, newer, small, declined] = [await buy('a', 60), await buy('b', 50), await buy('c', 30), await buy('d', 10), await buy('e', 1)]
     for (const id of [older, newer, small]) await accept(id)
     await decline(declined)
     const all = await listed()
     const sizes = (some: any[]) => some.map((s) => [s.suggestion_id, s.changes?.length ?? null, s.change_count])
-    expect(sizes(all)).toEqual([[declined, null, null], [small, 10, 10], [newer, 30, 30], [older, null, 50], [waiting, 60, 60]])
+    expect(sizes(all)).toEqual([[waiting, 60, 60], [declined, null, null], [small, 10, 10], [newer, 30, 30], [older, null, 50]])
+    expect(all[4].changes_are).toBe('left_out')
     const one = async (id: string) => (await ask(ai, 'list_suggestions', { suggestion_id: id })).suggestions
     expect(sizes(await one(older))).toEqual([[older, 50, 50]])
-    expect(await one(newer)).toEqual([all[2]])
+    expect(await one(newer)).toEqual([all[3]])
     expect(sizes(await one(declined))).toEqual([[declined, null, null]])
   })
 

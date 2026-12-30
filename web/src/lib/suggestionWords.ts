@@ -3,6 +3,7 @@ import { placeOf } from '../../../core/src/activity.js'
 import { effects } from '../../../core/src/changes.js'
 import { formatDay, formatDueDay } from '../../../core/src/dates.js'
 import { tidyMerchant } from '../../../core/src/dedupe.js'
+import type { Double } from '../../../core/src/doubles.js'
 import { accountsInOrder, jobsInOrder } from '../../../core/src/listOrder.js'
 import { MOST_NAME, MOST_TEXT } from '../../../core/src/limits.js'
 import { formatCents } from '../../../core/src/money.js'
@@ -31,6 +32,15 @@ const isNew = (label: string, after: string): Fact => ({ label, before: null, af
 const against = (label: string, before: string, after: string): Fact =>
   before === after ? isNew(label, `${after}, as it is now`) : { label, before, after }
 
+/** One of another year has that year with it: "Jun 20" could be the one to come. */
+const pastDay = (date: string, today: string) => (date.slice(0, 4) === today.slice(0, 4) ? formatDay(date, today) : formatDueDay(date, today))
+
+/** What a suggested purchase, or money in, may be the same as. */
+export function doubleWords(d: Double, today: string): string {
+  const what = [plainText(d.name, PAYEE), formatCents(Math.abs(d.amount)), pastDay(d.date, today)].filter((part) => part !== '').join(', ')
+  return `${d.isWaiting ? 'This may be the same as in another suggestion here' : 'You may have this already'}: ${what}`
+}
+
 /** Every figure that is different afterwards, the free money first. */
 export function figureFacts({ after, freeMoney, balances, jobs }: Pick<Worked, 'after' | 'freeMoney' | 'balances' | 'jobs'>): Fact[] {
   const moved = (label: string, { from, to }: { from: number; to: number }): Fact => ({ label, before: formatCents(from), after: formatCents(to) })
@@ -48,8 +58,7 @@ export function figureFacts({ after, freeMoney, balances, jobs }: Pick<Worked, '
 export function changeWords(changes: Change[], w: Worked, l: Ledger, today: string, newJobs: NewJobs = new Map()): SuggestedWords[] {
   const money = (cents: number | null) => (cents === null ? 'None' : formatCents(cents))
   const dueDay = (date: string | null) => (date === null ? 'None' : formatDueDay(date, today))
-  /** A purchase of another year has that year with it: "Jun 20" could be the one to come. */
-  const day = (date: string) => (date.slice(0, 4) === today.slice(0, 4) ? formatDay(date, today) : formatDueDay(date, today))
+  const day = (date: string) => pastDay(date, today)
   const jobOf = (id: string) => l.jobs.find((j) => j.id === id) ?? newJobs.get(id)
   const jobName = (id: string | null, none: string, gone = 'a removed job'): string =>
     id === null ? none : plainText((jobOf(id) ?? w.after.jobs.find((j) => j.id === id))?.name ?? gone, NAME)

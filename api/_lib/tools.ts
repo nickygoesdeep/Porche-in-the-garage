@@ -4,17 +4,17 @@ import { LoadError, loadAccess } from '../../data/loadLedger.js'
 import { WriteError, type WriteErrorCode } from '../../data/writes.js'
 import { READ_TOOLS } from './readTools.js'
 import { listSuggestions, withdrawSuggestionTool } from './suggestionTools.js'
-import { CHANGED_SINCE, EQUATION, ToolError, UNTRUSTED, type Caller, type Tool } from './tool.js'
+import { CHANGED_SINCE, EQUATION, LOOK_FIRST, ToolError, UNTRUSTED, type Caller, type Tool } from './tool.js'
 import { WRITE_TOOLS } from './writeTools.js'
 
 const TOOLS: Tool[] = [...READ_TOOLS, listSuggestions, ...WRITE_TOOLS, withdrawSuggestionTool]
 
 /** For the AI, once, when it connects. */
-export const INSTRUCTIONS = `This app gives every dollar the person already has a job. ${EQUATION} ${UNTRUSTED} Amounts you send are whole US cents: 1250 is $12.50. Nothing here moves real money. Nothing you send changes anything until the person approves it in the app: say that it is waiting for them, never that it is done. Don't give personalised investment advice.`
+export const INSTRUCTIONS = `This app gives every dollar the person already has a job. ${EQUATION} ${UNTRUSTED} Amounts you send are whole US cents: 1250 is $12.50. Nothing here moves real money. Nothing you send changes anything until the person approves it in the app: say that it is waiting for them, never that it is done. ${LOOK_FIRST} Don't give personalised investment advice.`
 
 const READ_ONLY = 'This connection is read-only. You can change that in Settings.'
 const DISCONNECTED = "This app isn't connected any more, so nothing can be seen or suggested. The person can connect it again. This does not mean they have no money or accounts."
-const KEY_USED = 'This key was used before, with other details or for something since undone or deleted, so nothing was suggested. Use a new key only if the person wants this suggested now.'
+const KEY_USED = 'This key was used before, with other details, for something since undone or deleted, or for something that was already saved, so nothing was suggested. Look in the ledger before you use a new key, and use one only if the person wants this suggested now.'
 const BROKEN = 'Something went wrong on our side. Read how things are now before you try again.'
 
 /** Where the app's own words, meant for a person at a screen, wouldn't help an AI. */

@@ -1,17 +1,18 @@
 import { z } from 'zod'
 import { hasJobs, placeOf } from '../../core/src/activity.js'
 import { readChanges, workOut } from '../../core/src/aiSuggestions.js'
+import { likelyDoubles, type Double } from '../../core/src/doubles.js'
 import { availableIn, mostToMove } from '../../core/src/ledger.js'
 import { debtsWithoutJob, nextDue } from '../../core/src/shortfall.js'
 import { mostToPromise, promiseTargets } from '../../core/src/suggestPromise.js'
 import type { Job, Ledger, Split, Txn } from '../../core/src/types.js'
-import { loadSuggestions } from '../../data/aiSuggestions.js'
+import { loadSuggestions, loadWaiting } from '../../data/aiSuggestions.js'
 import { loadPromises } from '../../data/promises.js'
 import { WriteError } from '../../data/writes.js'
 import { loadBooks, type Books } from './books.js'
 import { about, leave } from './suggestionTools.js'
-import { anyCents, CHANGED_SINCE, date, EQUATION, id, key, ONLY_SUGGESTS, positiveCents, refuseProblems, signedCents, suggestTool, ToolError, UNTRUSTED, type Caller } from './tool.js'
-import { jobName, moneyOrNull } from './toolResults.js'
+import { anyCents, CHANGED_SINCE, date, EQUATION, id, key, LOOK_FIRST, ONLY_SUGGESTS, positiveCents, refuseProblems, signedCents, suggestTool, ToolError, UNTRUSTED, type Caller } from './tool.js'
+import { jobName, money, moneyOrNull } from './toolResults.js'
 import { jobVersions, txnVersions } from './versions.js'
 
 // Each of these leaves a suggestion and changes nothing. It is refused for what the person can't approve, as things are
@@ -19,11 +20,16 @@ import { jobVersions, txnVersions } from './versions.js'
 
 const MOST_ROWS = 100
 const ALREADY_SO = 'That is how it is already, so there is nothing to suggest.'
+const WAITING_JOB = 'For a job you suggested with create_job that is still waiting, this is its suggestion_id.'
+
+/** The one being sent, among those that wait. It has no id yet. */
+const THIS = 'this'
+const MAY_BE_THERE = 'Some of these may be there already: look at may_be_there_already. If one is the same, take this back with withdraw_suggestion and suggest the others with a new key.'
 
 const addTransactions = suggestTool({
   name: 'add_transactions',
   title: 'Suggest transactions',
-  description: `Suggests up to ${MOST_ROWS} purchases or money received that aren't in the app yet, for the person to approve all together. ${ONLY_SUGGESTS} It moves no real money. Look with list_transactions and list_suggestions first, so nothing is suggested twice. A purchase can be given a job. Money in always arrives with no job, and what it adds to the free money can get one from assign_money once it is approved. Not for moves between the person's own accounts, which they record in the app. ${UNTRUSTED}`,
+  description: `Suggests up to ${MOST_ROWS} purchases or money received that aren't in the app yet, for the person to approve all together. ${ONLY_SUGGESTS} It moves no real money. ${LOOK_FIRST} Look with list_transactions too, so nothing is suggested twice. If some may be there already, the answer says which in may_be_there_already. A purchase can be given a job. Money in always arrives with no job, and what it adds to the free money can get one from assign_money once it is approved. Not for moves between the person's own accounts, which they record in the app. ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     ...about,
@@ -34,7 +40,7 @@ const addTransactions = suggestTool({
           date: date.describe('YYYY-MM-DD, today or earlier.'),
           amount_cents: signedCents,
           description: z.string().trim().min(1).max(200).describe('Who it was with, in the bank’s words if you have them.'),
-          job_id: id.optional().describe('Only for money out. Leave it out if you are not sure.'),
+          job_id: id.optional().describe(`Only for money out. Leave it out if you are not sure. ${WAITING_JOB}`),
           in_starting_balance: z.boolean().optional().describe("Needed only for a row on the account's start_date: whether the starting balance had it already."),
         }),
       )
@@ -45,25 +51,40 @@ const addTransactions = suggestTool({
     const rows = input.transactions
     const refuse = (problemOf: (r: (typeof rows)[number]) => string | null) => refuseProblems("Some of these can't be added, so none were.", rows.map(problemOf))
     refuse((r) => (r.amount_cents > 0 && r.job_id !== undefined ? 'Money in arrives with no job. Leave job_id out. What becomes free money can get one from assign_money.' : null))
-    return leave(caller, 'add_transactions', 'purchases', input, async (first) => {
+    const asked = rows.map((r) => ({
+      type: 'add_transaction', account_id: r.account_id, date: r.date, amount: r.amount_cents, description: r.description,
+      job_id: r.job_id ?? null, in_start: r.in_starting_balance ?? null,
+    }))
+    let doubles: [at: number, Double][] = []
+    const left = await leave(caller, 'add_transactions', 'purchases', input, async (first) => {
+      if (first && first.state !== 'waiting') return asked
+      const books = await loadBooks(caller)
       if (!first) {
-        const { ledger, today } = await loadBooks(caller)
+        const l = await withWaitingJobs(caller, books, rows.map((r) => r.job_id ?? null))
         refuse((r) => {
-          const place = placeOf(ledger, { accountId: r.account_id, date: r.date, inStart: r.in_starting_balance ?? false })
+          const place = placeOf(l, { accountId: r.account_id, date: r.date, inStart: r.in_starting_balance ?? false })
           if (!place.account) return 'There is no account with that account_id.'
           if (place.account.archived) return 'That account is archived.'
-          if (r.date > today) return "That date is in the future. Add it once it has happened."
+          if (r.date > books.today) return "That date is in the future. Add it once it has happened."
           if (place.isFirstDay && r.in_starting_balance === undefined) return "That is the account's start_date. Ask the person whether its starting balance had this already, and say so in in_starting_balance."
           if (r.job_id === undefined) return null
           if (!place.hasJobs) return 'A row from before the account was set up, or on an account that counts toward net worth only, has no job. Leave job_id out.'
-          return jobProblem(ledger, r.job_id)
+          return jobProblem(l, r.job_id)
         })
       }
-      return rows.map((r) => ({
-        type: 'add_transaction', account_id: r.account_id, date: r.date, amount: r.amount_cents, description: r.description,
-        job_id: r.job_id ?? null, in_start: r.in_starting_balance ?? null,
-      }))
+      const others = (await loadWaiting(caller.db)).filter((s) => s.id !== first?.id)
+      const all = [...others.map((s) => ({ id: s.id, changes: readChanges(s.content) ?? [] })), { id: THIS, changes: readChanges(asked) ?? [] }]
+      doubles = [...(likelyDoubles(all, books.ledger).get(THIS) ?? [])].toSorted(([a], [b]) => a - b)
+      return asked
     })
+    if (doubles.length === 0) return left
+    return {
+      ...left,
+      note: `${left.note} ${MAY_BE_THERE}`,
+      may_be_there_already: doubles.map(([index, d]) => ({
+        index, transaction_id: d.isWaiting ? null : d.id, suggestion_id: d.isWaiting ? d.id : null, date: d.date, amount: money(d.amount), name: d.name,
+      })),
+    }
   },
 })
 
@@ -81,7 +102,7 @@ const isSplitAs = (t: Txn, splits: Split[]): boolean => {
 const categorizeTransactions = suggestTool({
   name: 'categorize_transactions',
   title: 'Suggest jobs for purchases',
-  description: `Suggests which job each of up to ${MOST_ROWS} purchases was for, in place of what it says now, for the person to approve all together. ${ONLY_SUGGESTS} Only for money out: what money in added to the free money gets a job through assign_money. Give each one's version from list_transactions: if it has changed since, nothing is suggested. ${UNTRUSTED}`,
+  description: `Suggests which job each of up to ${MOST_ROWS} purchases was for, in place of what it says now, for the person to approve all together. ${ONLY_SUGGESTS} ${LOOK_FIRST} Only for money out: what money in added to the free money gets a job through assign_money. Give each one's version from list_transactions: if it has changed since, nothing is suggested. ${UNTRUSTED}`,
   input: z.strictObject({
     key: key.optional(),
     ...about,
@@ -93,7 +114,7 @@ const categorizeTransactions = suggestTool({
           jobs: z
             .array(
               z.strictObject({
-                job_id: id.nullable().describe('Null is "no job yet".'),
+                job_id: id.nullable().describe(`Null is "no job yet". ${WAITING_JOB}`),
                 amount_cents: anyCents.max(-1).optional().describe('Whole US cents, negative like the purchase: -1250 is $12.50. Leave it out when there is only one part. The parts must add up to the purchase.'),
               }),
             )
@@ -109,7 +130,8 @@ const categorizeTransactions = suggestTool({
     return leave(caller, 'categorize_transactions', 'sorting', input, async (first) => {
       // What was left out went with the content of the first.
       if (first?.content === null && rows.some((r) => r.jobs.some((p) => p.amount_cents === undefined))) return null
-      const { ledger } = await loadBooks(caller)
+      const books = await loadBooks(caller)
+      const ledger = first ? books.ledger : await withWaitingJobs(caller, books, rows.flatMap((r) => r.jobs.map((p) => p.job_id)))
       const found = rows.map((r) => ledger.txns.find((t) => t.id === r.transaction_id))
       // An amount left out is the whole purchase: as it was when this was first sent, where that is still known.
       const sent = new Map(readChanges(first?.content)?.flatMap((c) => (c.type === 'give_jobs' ? [[c.txnId, c.splits[0]!.amount] as const] : [])))
@@ -150,12 +172,10 @@ async function withWaitingJobs(caller: Caller, { ledger, today }: Books, ids: (s
   return l
 }
 
-const WAITING_JOB = 'For a job you suggested with create_job that is still waiting, this is its suggestion_id.'
-
 const assignMoneyTool = suggestTool({
   name: 'assign_money',
   title: 'Suggest moving money between jobs',
-  description: `Suggests giving free money a job, taking it back, or moving it from one job to another. ${ONLY_SUGGESTS} Look at list_suggestions first, so nothing waiting is suggested twice. Null is "no job yet", the free money. No real money moves. Only money that is there now can be moved, and what you suggested before has not moved any yet. Give what each end holds now: if either is different, nothing is suggested. ${EQUATION} ${UNTRUSTED}`,
+  description: `Suggests giving free money a job, taking it back, or moving it from one job to another. ${ONLY_SUGGESTS} ${LOOK_FIRST} Null is "no job yet", the free money. No real money moves. Only money that is there now can be moved, and what you suggested before has not moved any yet. Give what each end holds now: if either is different, nothing is suggested. ${EQUATION} ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     ...about,
@@ -199,7 +219,7 @@ const createJob = suggestTool({
   name: 'create_job',
   title: 'Suggest a job',
   description:
-    `Suggests a new job: something to set money aside for. ${ONLY_SUGGESTS} Its suggestion_id becomes the job's id, and assign_money and set_promise take it before then too. It starts empty, so use assign_money to suggest money for it. Look at list_jobs and list_suggestions first, so there aren’t two for one thing. A bill has an amount, a due date and how often it repeats. Spending has an amount for each month. A goal has an amount and can have a date. A debt job pays off one card or loan, and each has at most one. ${UNTRUSTED}`,
+    `Suggests a new job: something to set money aside for. ${ONLY_SUGGESTS} Its suggestion_id becomes the job's id, and assign_money and set_promise take it before then too. It starts empty, so use assign_money to suggest money for it. ${LOOK_FIRST} Look at list_jobs too, so there aren’t two for one thing. A bill has an amount, a due date and how often it repeats. Spending has an amount for each month. A goal has an amount and can have a date. A debt job pays off one card or loan, and each has at most one. ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     ...about,
@@ -232,7 +252,7 @@ const createJob = suggestTool({
 const updateJobTool = suggestTool({
   name: 'update_job',
   title: 'Suggest changing a job',
-  description: `Suggests a new name, amount, due date or repeat for a job. ${ONLY_SUGGESTS} Give only what should change, and its version from list_jobs: if the job has changed since, nothing is suggested. Null clears a value. What a job holds is changed with assign_money. Only the person can archive a job or mark a bill paid. ${UNTRUSTED}`,
+  description: `Suggests a new name, amount, due date or repeat for a job. ${ONLY_SUGGESTS} ${LOOK_FIRST} Give only what should change, and its version from list_jobs: if the job has changed since, nothing is suggested. Null clears a value. What a job holds is changed with assign_money. Only the person can archive a job or mark a bill paid. ${UNTRUSTED}`,
   input: z.strictObject({
     key: key.optional(),
     ...about,
@@ -250,6 +270,9 @@ const updateJobTool = suggestTool({
     return leave(caller, 'update_job', 'plan', input, async (first) => {
       if (!first) {
         const books = await loadBooks(caller)
+        if (jobProblem(books.ledger, input.job_id) && !jobProblem(await withWaitingJobs(caller, books, [input.job_id]), input.job_id)) {
+          throw new ToolError('That job is still waiting for the person. Take it back with withdraw_suggestion and suggest it again as it should be.')
+        }
         const gone = jobProblem(books.ledger, input.job_id)
         if (gone) throw new ToolError(gone)
         const job = books.ledger.jobs.find((j) => j.id === input.job_id)!
@@ -270,7 +293,7 @@ const PROMISE_OPEN = 'There is already an open promise. The person settles it in
 const setPromise = suggestTool({
   name: 'set_promise',
   title: 'Suggest this week’s promise',
-  description: `Suggests the person's promise for the week. ${ONLY_SUGGESTS} There is one at a time. pay_debt: take this much off a card or loan. save: put this much in a goal or bill. limit: spend no more than this from a spending job. own_words: anything else, which only they can judge. A pay_debt promise can take more than its amount to keep, because new charges are paid first. The app shows them that figure before they approve it, and get_promises has it afterwards as pay_in_all: never work it out yourself. ${UNTRUSTED}`,
+  description: `Suggests the person's promise for the week. ${ONLY_SUGGESTS} ${LOOK_FIRST} There is one at a time. pay_debt: take this much off a card or loan. save: put this much in a goal or bill. limit: spend no more than this from a spending job. own_words: anything else, which only they can judge. A pay_debt promise can take more than its amount to keep, because new charges are paid first. The app shows them that figure before they approve it, and get_promises has it afterwards as pay_in_all: never work it out yourself. ${UNTRUSTED}`,
   input: z.strictObject({
     key,
     ...about,

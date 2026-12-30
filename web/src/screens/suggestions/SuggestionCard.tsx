@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import type { Change } from '../../../../core/src/aiSuggestions.js'
+import type { Double } from '../../../../core/src/doubles.js'
 import { placeOf } from '../../../../core/src/activity.js'
 import { useApp } from '../../lib/app.js'
 import { agentName, plainText } from '../../lib/plainText.js'
 import { count } from '../../lib/signed.js'
 import { answered, type Around, type Item, type Look, type Part } from '../../lib/suggestionGroups.js'
-import { headline, inLine, isAllShown, suggestionWords, type SuggestedWords } from '../../lib/suggestionWords.js'
+import { doubleWords, headline, inLine, isAllShown, suggestionWords, type SuggestedWords } from '../../lib/suggestionWords.js'
 import type { Approving } from '../../lib/useApprove.js'
 import type { PanelState } from '../../lib/usePanel.js'
 import { WillDo } from '../../ui/EffectList.js'
@@ -72,7 +73,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
               onCancel={() => panel.show(null)}
             />
           ) : (
-            <Changes look={look} words={words} parts={parts} agent={agentName(s.agent)} onEdit={onEdit} />
+            <Changes look={look} words={words} parts={parts} doubles={ctx.doubles.get(s.id)} agent={agentName(s.agent)} today={today} onEdit={onEdit} />
           )}
         </>
       )}
@@ -111,12 +112,14 @@ interface ChangesProps {
   look: Look
   words: SuggestedWords[]
   parts: Part[]
+  doubles: Map<number, Double> | undefined
   agent: string
+  today: string
   onEdit: (parts: Part[]) => void
 }
 
 /** Every change with what is wrong with it, and what all of them come to. None is folded away: approving saves them all. */
-function Changes({ look, words, parts, agent, onEdit }: ChangesProps) {
+function Changes({ look, words, parts, doubles, agent, today, onEdit }: ChangesProps) {
   const { changes, worked } = look
   const kept = parts.flatMap((part, at) => (part.out ? [] : [{ part, at }]))
   const isOne = changes.length === 1
@@ -128,6 +131,7 @@ function Changes({ look, words, parts, agent, onEdit }: ChangesProps) {
       {changes.map((change, i) => {
         const { part, at } = kept[i]!
         const { title, facts, quote } = words[i]!
+        const double = doubles?.get(i)
         const isPurchase = change.type === 'add_transaction' || change.type === 'give_jobs'
         const inside = (
           <>
@@ -138,6 +142,12 @@ function Changes({ look, words, parts, agent, onEdit }: ChangesProps) {
             )}
             {!isOne && isPurchase ? <p className="hint">{inLine(facts)}</p> : <Facts facts={facts} />}
             {part.isMine && <p className="hint">You changed this.</p>}
+            {double && (
+              <p className="warning">
+                <Icon name="warning" />
+                <span>{doubleWords(double, today)}</span>
+              </p>
+            )}
             {worked.problems.filter((p) => p.index === i).map((p, n) => (
               <p key={n} className="warning">
                 <Icon name="warning" />

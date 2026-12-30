@@ -1,9 +1,6 @@
 import type { DraftTxn } from './csv.js'
-import { daysBetween } from './dates.js'
+import { pairUp } from './doubles.js'
 import type { AccountKind, Cents, Ledger, Txn } from './types.js'
-
-/** How many days a bank can take to show something the person already typed in. */
-const TYPED_DAYS = 4
 
 export interface SortedRows {
   fresh: DraftTxn[]
@@ -18,17 +15,8 @@ export function sortRows(rows: DraftTxn[], existing: Set<string>, l: Ledger, acc
   const already = rows.filter((r) => existing.has(r.fingerprint))
   const others = rows.filter((r) => !existing.has(r.fingerprint))
   const byHand = l.txns.filter((t) => t.accountId === accountId && t.importBatchId === null && !t.adjustment)
-  const close = byHand
-    .flatMap((txn) => others.filter((r) => r.amount === txn.amount).map((row) => ({ row, txn, gap: Math.abs(daysBetween(txn.date, row.date)) })))
-    .filter(({ gap }) => gap <= TYPED_DAYS)
-    .toSorted((a, b) => a.gap - b.gap)
-  const pairs = new Map<DraftTxn, Txn>()
-  const used = new Set<Txn>()
-  for (const { row, txn } of close) {
-    if (pairs.has(row) || used.has(txn)) continue
-    pairs.set(row, txn)
-    used.add(txn)
-  }
+  const named = others.map((row) => ({ row, accountId, date: row.date, amount: row.amount }))
+  const pairs = new Map([...pairUp(named, byHand)].map(([{ row }, txn]) => [row, txn]))
   return {
     fresh: others.filter((r) => !pairs.has(r)),
     already,

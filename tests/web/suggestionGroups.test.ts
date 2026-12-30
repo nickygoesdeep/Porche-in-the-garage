@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AiSuggestion } from '../../data/aiSuggestions.js'
 import { answered, around, changed, keptOf, lookAtAll, lookAtEach, toGroups, toItems, type Edits, type Part } from '../../web/src/lib/suggestionGroups.js'
-import { account, job, ledger, usd } from '../core/build.js'
+import { account, job, ledger, txn, usd } from '../core/build.js'
 
 const TODAY = '2026-03-10'
 const l = ledger({ accounts: [account('Everyday', 'checking', usd(1000))], jobs: [job('Rent')] })
@@ -41,6 +41,17 @@ describe('the groups on the page', () => {
 })
 
 describe('looking at suggestions', () => {
+  it('finds what may be there already among those kept, as the person has them now', () => {
+    const buy = (amount: number) => ({ type: 'add_transaction', account_id: 'Everyday', date: TODAY, amount, description: 'Shop', job_id: null })
+    const known = { ...l, txns: [txn('Everyday', -100, { id: 't', date: TODAY })] }
+    const s = suggestion('g', [buy(-5), buy(-90)])
+    const [first, second] = toItems([s], new Map())[0]!.parts!
+    const doubles = (edits: Edits) => around(toItems([s], edits), [], TODAY, known).doubles.get(s.id)
+    expect(doubles(new Map())).toBeUndefined()
+    const mine = changed(second!, { ...second!.change, amount: -100 } as Part['change'])
+    expect([...doubles(new Map([[s.id, [{ ...first!, out: true }, mine]]]))!.keys()]).toEqual([0])
+  })
+
   it('leaves out what the person did, and what this version cannot read', () => {
     const [mine, odd] = [suggestion('g', [move('Rent', 100), move('Rent', 200)]), suggestion('g', [{ type: 'later' }])]
     const [first, second] = toItems([mine], new Map())[0]!.parts!
@@ -48,10 +59,10 @@ describe('looking at suggestions', () => {
     const items = toItems([mine, odd], edits)
     expect(items[1]!.parts).toBeNull()
     expect(keptOf(items[0]!.parts!)).toHaveLength(1)
-    const looks = lookAtEach(items, l, around(items, [], TODAY))
+    const looks = lookAtEach(items, l, around(items, [], TODAY, l))
     expect([...looks.keys()]).toEqual([mine.id])
     expect(looks.get(mine.id)!.worked.freeMoney).toEqual({ from: usd(1000), to: usd(998) })
-    expect(lookAtAll(items, l, around(items, [], TODAY)).each).toHaveLength(1)
+    expect(lookAtAll(items, l, around(items, [], TODAY, l)).each).toHaveLength(1)
   })
 
   it('takes the job off a purchase the starting balance includes, and gives it back', () => {
@@ -71,15 +82,15 @@ describe('looking at suggestions', () => {
   it('names a new job that others wait for in plain text, unless the person left it out', () => {
     const job = suggestion('g', [{ ...add, name: 'Ti\u202Eres' }])
     const items = toItems([job], new Map())
-    expect(around(items, [], TODAY).waitingJobs).toEqual(new Map([[job.id, 'Ti res']]))
-    expect(around(items, [], TODAY).newJobs.get(job.id)).toMatchObject({ id: job.id, kind: 'goal', target: usd(600), archived: false })
+    expect(around(items, [], TODAY, l).waitingJobs).toEqual(new Map([[job.id, 'Ti res']]))
+    expect(around(items, [], TODAY, l).newJobs.get(job.id)).toMatchObject({ id: job.id, kind: 'goal', target: usd(600), archived: false })
     const out = toItems([job], new Map([[job.id, items[0]!.parts!.map((p) => ({ ...p, out: true }))]]))
-    expect(around(out, [], TODAY).waitingJobs.size).toBe(0)
+    expect(around(out, [], TODAY, l).waitingJobs.size).toBe(0)
   })
 
   it('works out each of several on what the one before it left', () => {
     const items = toItems([suggestion('g', [move('Rent', usd(700))]), suggestion('g', [move('Rent', usd(200))]), suggestion('g', [move('Rent', usd(150))])], new Map())
-    const { each, total } = lookAtAll(items, l, around(items, [], TODAY))
+    const { each, total } = lookAtAll(items, l, around(items, [], TODAY, l))
     expect(each.map((e) => e.worked.freeMoney.from)).toEqual([usd(1000), usd(300), usd(100)])
     expect(each[1]!.on).toBe(each[0]!.worked.after)
     expect(each[2]!.worked.problems.map((p) => p.text)).toEqual(['There is only $100 to move.'])

@@ -28,7 +28,7 @@ export function AiSuggestions() {
 
   const items = useMemo(() => toItems(suggestions ?? [], edits), [suggestions, edits])
   const groups = useMemo(() => toGroups(items, opened), [items, opened])
-  const ctx = useMemo(() => around(items, promises, today), [items, promises, today])
+  const ctx = useMemo(() => around(items, promises, today, ledger), [items, promises, today, ledger])
 
   const headings = () => [...(page.current?.querySelectorAll<HTMLElement>('[data-decide]') ?? [])]
   const nameOf = (id: string) => (heading: HTMLElement) => heading.dataset.decide === id

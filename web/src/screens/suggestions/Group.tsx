@@ -119,6 +119,7 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, decide,
   }
   const isChanging = shown.some(({ s }) => s.id === panel.open)
   const n = shown.length
+  const doubles = shown.reduce((sum, { s }) => sum + (ctx.doubles.get(s.id)?.size ?? 0), 0)
   const press = { at: id, ids: shown.map(({ s }) => s.id) }
   return (
     <div className="card">
@@ -144,6 +145,12 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, decide,
           ))}
           <WillDo after={total.after} />
         </>
+      )}
+      {doubles > 0 && (
+        <p className="warning">
+          <Icon name="warning" />
+          <span>{doubles === 1 ? '1 of these may be a double. It says so above.' : `${doubles.toLocaleString('en-US')} of these may be doubles. Each says so above.`}</span>
+        </p>
       )}
       {trouble}
       <div className="actions">
