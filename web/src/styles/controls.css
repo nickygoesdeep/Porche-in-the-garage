@@ -78,9 +78,11 @@ legend {
   margin-bottom: 6px;
 }
 /* The outline is around the field and what stands beside it: a sign, an arrow or a button.
-   The space inside it belongs to the field, so that a press anywhere in it counts. */
+   The space inside it belongs to the field, so that a press anywhere in it counts.
+   What is layered in it stays in it, so that no sign is drawn over the bar. */
 .box {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

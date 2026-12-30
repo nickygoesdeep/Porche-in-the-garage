@@ -54,6 +54,43 @@ test('a desktop has a bar along the top with Settings at the right, and it stays
   expect((await menu(page).boundingBox())!.y).toBe(0)
 })
 
+for (const [width, height] of [[1280, 180], [390, 400]] as const) {
+  test(`nothing in a field shows through the bar at ${width} wide`, async ({ page, backend, person }) => {
+    const w = new World({ backend, person })
+    await w.account('Everyday', 'checking', usd(1000))
+    const visa = await w.account('Visa', 'card', usd(-900), usd(900))
+    await w.job('Visa debt', 'debt', { accountId: visa })
+    await w.ready()
+    // Short, so that both forms are long enough to scroll.
+    await page.setViewportSize({ width, height })
+    await signIn(page)
+    await expect(menu(page)).toBeVisible()
+
+    /** Whether the bar looks the same with the field behind it as with the field out of sight. */
+    const hidden = async (label: string) => {
+      const box = page.locator('.box', { has: page.getByLabel(label, { exact: true }) })
+      await expect(box).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const clip = (await menu(page).boundingBox())!
+      const off = async () => {
+        const { y, height } = (await box.boundingBox())!
+        return y + height / 2 - (clip.y + clip.height / 2)
+      }
+      await page.evaluate((by) => window.scrollBy(0, by), await off())
+      // Of the page, because a picture of the bar alone scrolls the field away first.
+      const behind = await page.screenshot({ clip })
+      expect(Math.abs(await off()), `${label} is behind the bar`).toBeLessThan(2)
+      await box.evaluate((e) => void (e.style.visibility = 'hidden'))
+      return behind.equals(await page.screenshot({ clip }))
+    }
+    await page.goto('/give')
+    expect.soft(await hidden('Amount'), 'the $ stays behind the bar').toBe(true)
+    await page.goto(`/jobs/${w.jobs['Visa debt']!}`)
+    await page.getByRole('button', { name: 'Edit' }).click()
+    expect.soft(await hidden('Interest rate'), 'the % stays behind the bar').toBe(true)
+  })
+}
+
 for (const [width, side] of [[1280, 360], [1100, 360], [1099, 300], [900, 300]] as const) {
   test(`${width} wide has a side column of ${side}`, async ({ page, backend, person }) => {
     await open(page, { backend, person }, width)
