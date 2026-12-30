@@ -127,7 +127,7 @@ test('an app left open past midnight loads again by itself', async ({ page, back
   while (todayIn(TIMEZONE, new Date(midnight - 1)) !== addDays(today(), -1)) midnight -= minute
   await page.clock.install({ time: midnight - minute / 2 })
   await page.reload()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await recordElsewhere(backend, person, 5_000)
   await page.clock.fastForward(2 * minute)
   await expect(heading(page, '$50 has no job yet')).toBeVisible()

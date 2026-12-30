@@ -17,7 +17,7 @@ export function ChangedPromise() {
   const now = changedSince(last, ledger, { on: reviewed.finishedOn, at: reviewed.finishedAt }, neighboursOf(last, promises, checkins))
   if (now === null) return null
   return (
-    <p className="card hint" role="note">
+    <p className="hint" role="note">
       Your promise from {formatDay(last.madeOn, today)}, {promiseTitle(last, ledger)}, was settled at {formatCents(last.actual!)}. With what has been{' '}
       {last.kind === 'save' ? 'moved out' : 'added'} since, it comes to {formatCents(now)}. The result stays as it was.
     </p>

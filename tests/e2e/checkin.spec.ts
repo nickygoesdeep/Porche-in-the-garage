@@ -43,7 +43,7 @@ const world = (where: Where, over?: { card?: boolean }) => promised(where, null,
 const spend = (w: World, dollars: number, account?: string) => w.spend('Dining', usd(dollars), account)
 
 const openCheckin = async (page: Page) => {
-  await page.getByRole('link', { name: /^(Start|Carry on with) your check-in/ }).click()
+  await page.getByRole('link', { name: /^(Your check-in is ready|Carry on with your check-in)/ }).click()
 }
 const next = (page: Page) => button(page, 'Continue').click()
 const reaches = async (page: Page, title: string) => expect(heading(page, title)).toBeFocused()
@@ -75,7 +75,7 @@ test('a promise is made, left half way, picked up at the same step, and looked a
   await expect.poll(async () => (await kept(w))?.step).toBe('make_promise')
 
   await page.getByRole('link', { name: 'Close the check-in' }).click()
-  await expect(heading(page, 'Every dollar has a job')).toBeFocused()
+  await expect(heading(page, 'All your money has a job')).toBeFocused()
   await openCheckin(page)
   await expect(heading(page, TITLES.promise)).toBeVisible()
   await page.reload()
@@ -752,7 +752,7 @@ test('a step finished elsewhere while away is passed over', async ({ page, backe
   await giveJobs(w.db, [{ txn: shop, splits: [{ jobId: w.jobs.Dining!, amount: shop.amount }] }])
   await expect(heading(page, "You've assigned $12 more than you have")).toBeVisible()
   await comeBack(page)
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await openCheckin(page)
   await reaches(page, TITLES.promise)
 })

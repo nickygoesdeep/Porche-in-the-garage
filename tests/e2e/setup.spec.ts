@@ -29,13 +29,13 @@ test('from nothing to every dollar has a job', async ({ page, backend, person })
   await page.getByRole('button', { name: /^Give \$800 to Rent or mortgage/ }).click()
   await expect(page.getByText('$200 has no job yet')).toBeVisible()
   await giveAll(page, 'Groceries')
-  await expect(page.getByText('Every dollar has a job')).toBeVisible()
+  await expect(page.getByText('All your money has a job')).toBeVisible()
   await page.getByRole('button', { name: next }).click()
 
   await expect(heading(page, 'Pick your check-in day')).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Sunday' })).toBeChecked()
   await page.getByRole('button', { name: 'Finish setup' }).click()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
 
   const db = backend.db.client(person)
   const today = todayIn('America/Chicago', new Date())
@@ -44,7 +44,7 @@ test('from nothing to every dollar has a job', async ({ page, backend, person })
   expect(await loadCheckins(db)).toMatchObject([{ dueDate: today, finishedOn: today }])
 
   await page.reload()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
 })
 
 test('the first check-in shown is at least four days away', async ({ page }) => {

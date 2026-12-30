@@ -1445,7 +1445,7 @@ test.describe('when the money cannot be loaded', () => {
   test('an export, disconnecting and signing out still work', async ({ page, backend, person, network }) => {
     const { who } = await failing({ page, backend, person, network })
     await expect(page.getByRole('alert')).toContainText("Your money couldn't be loaded")
-    await expect(page.getByText(/\$0|Every dollar|Add your accounts/)).toHaveCount(0)
+    await expect(page.getByText(/\$0|All your money|Add your accounts/)).toHaveCount(0)
     await expect(page.getByText('Can look and suggest')).toBeVisible()
     expect(await faults(page)).toEqual([])
     const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Download everything').click()])

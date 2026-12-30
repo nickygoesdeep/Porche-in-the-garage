@@ -82,6 +82,10 @@
   color: var(--muted);
   font-size: 0.875rem;
 }
+/* All of it free, and said so in its block. */
+.key:empty {
+  display: none;
+}
 .key li {
   display: flex;
   align-items: center;

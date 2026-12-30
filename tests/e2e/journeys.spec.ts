@@ -55,7 +55,7 @@ test.describe('what is picked in setup', () => {
     await giveAll(page, 'Groceries')
     await button(page, 'Continue').click()
     await button(page, 'Finish setup').click()
-    await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+    await expect(heading(page, 'All your money has a job')).toBeVisible()
     await expect.poll(() => keptHere(page)).toEqual([])
   })
 

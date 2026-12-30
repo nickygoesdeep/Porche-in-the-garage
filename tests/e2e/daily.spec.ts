@@ -5,10 +5,11 @@ import { updateAccount } from '../../data/accounts.js'
 import { removeJob } from '../../data/jobs.js'
 import { markBillPaid, updateJob } from '../../data/writes.js'
 import { faults } from './faults.js'
-import { expect, giveAll, heading, signIn, test } from './fixtures.js'
+import { expect, giveAll, heading, notices, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const isWide = (page: Page) => page.viewportSize()!.width >= 900
 const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
 
 /** $1,000 in checking; Groceries holds $300 of $480, Dining $100. $600 is free. */
@@ -110,7 +111,7 @@ test.describe('an overspent job', () => {
     await w.spend('Dining', usd(138))
     expect(await w.free()).toBe(usd(562))
     await signIn(page)
-    await expect(page.getByText('Dining is overspent by $38')).toBeVisible()
+    await expect(page.getByRole('link', { name: /^Dining −\$38\.00 Overspent$/ })).toBeVisible()
     await page.getByRole('link', { name: 'Cover Dining' }).click()
     await expect(heading(page, 'Dining')).toBeVisible()
     await button(page, 'Cover $38').click()
@@ -214,7 +215,7 @@ test.describe('leftover money after setup', () => {
     await signIn(page)
     await page.getByRole('main').getByRole('link', { name: 'Give it a job' }).click()
     await button(page, 'Place them all for me').click()
-    await expect(page.getByText('Every dollar has a job')).toBeVisible()
+    await expect(page.getByText('All your money has a job')).toBeVisible()
     expect([await w.holds('Phone'), await w.free()]).toEqual([usd(65), 0])
   })
 
@@ -438,8 +439,9 @@ test.describe('more assigned than there is', () => {
     await w.spend(null, usd(200))
     await signIn(page)
     await expect(heading(page, "You've assigned $200 more than you have")).toBeVisible()
+    expect(await faults(page)).toEqual([])
     await button(page, /^Take \$200 back from Trip/).click()
-    await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+    await expect(heading(page, 'All your money has a job')).toBeVisible()
     expect([await w.holds('Trip'), await w.free()]).toEqual([usd(400), 0])
   })
 
@@ -574,7 +576,7 @@ test.describe('a bill', () => {
     const w = await everyday({ backend, person })
     await w.job('Water', 'bill', { target: usd(40), dueDate: addDays(today, -3), repeat: 'monthly' })
     await signIn(page)
-    await expect(page.getByRole('link', { name: /^Water.*Overdue, \$40 short/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /^Water \$0\.00 Overdue since .*, \$40 short$/ })).toBeVisible()
     expect(await faults(page)).toEqual([])
     await openJob(page, 'Water')
     await expect(page.getByText(/^Overdue since .*, \$40 short/)).toBeVisible()
@@ -688,7 +690,7 @@ test.describe('Home', () => {
     )
     await backend.db.owner('alter table checkins enable trigger user')
     await comeBack(page)
-    await page.getByRole('link', { name: /^Start your check-in/ }).click()
+    await page.getByRole('link', { name: /^Your check-in is ready/ }).click()
     await expect(heading(page, 'Catch up with your bank')).toBeFocused()
   })
 
@@ -703,6 +705,67 @@ test.describe('Home', () => {
     await expect(card).toContainText('Dining under $80')
     await expect(card).toContainText('$50 spent')
     await expect(card.locator('.parts .done')).toHaveCount(3)
+  })
+
+  test('puts a notice under the plain Home row on a phone, and above everything on a desktop', async ({ page, backend, person, network }) => {
+    await everyday({ backend, person })
+    await signIn(page)
+    await expect(heading(page, '$600 has no job yet')).toBeVisible()
+    await network.setOffline(true)
+    await expect(notices(page)).toContainText("You're offline.")
+    const notice = (await notices(page).boundingBox())!
+    expect(notice.y + notice.height).toBeLessThanOrEqual((await page.locator('main .card').first().boundingBox())!.y)
+    const row = page.getByRole('main').getByText('Home', { exact: true })
+    if (isWide(page)) return expect(row).toHaveCount(0)
+    const home = (await row.boundingBox())!
+    expect(notice.y).toBeGreaterThanOrEqual(home.y + home.height)
+  })
+
+  test('shows what needs attention, and every job where there is room', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.job('Rent', 'bill', { target: usd(500), dueDate: addDays(today, 10), repeat: 'monthly' })
+    await w.spend('Dining', usd(138))
+    await signIn(page)
+    const list = page.getByRole('region', { name: isWide(page) ? 'Jobs' : 'Needs attention' })
+    await expect(list.locator('.job-line')).toHaveCount(isWide(page) ? 3 : 2)
+    await expect(list).toContainText(`$500 short, due ${formatDay(addDays(today, 10), today)}`)
+    await expect(list.getByRole('link', { name: 'See all jobs' })).toHaveCount(isWide(page) ? 0 : 1)
+    await expect(page.getByRole('link', { name: 'Cover Dining' })).toHaveCount(1)
+    expect(await faults(page)).toEqual([])
+  })
+
+  test('shows the next bills on a phone when nothing needs attention', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.job('Rent', 'bill', { target: usd(500), dueDate: addDays(today, 10), repeat: 'monthly' }, usd(500))
+    await signIn(page)
+    await expect(page.getByText('Net worth')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Needs attention' })).toHaveCount(0)
+    if (isWide(page)) return expect(page.getByRole('region', { name: 'Next bills' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Next bills' }).getByRole('link', { name: /^Rent .* Ready$/ })).toBeVisible()
+  })
+
+  test('lists the latest purchases on a wide screen only, and not before there are any', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await signIn(page)
+    await expect(page.getByText('Net worth')).toBeVisible()
+    const latest = page.getByRole('region', { name: 'Latest purchases' })
+    await expect(latest).toHaveCount(0)
+    await w.spend('Dining', usd(12.5))
+    await comeBack(page)
+    await expect(page.getByText('$987.50', { exact: true })).toBeVisible()
+    if (!isWide(page)) return expect(latest).toHaveCount(0)
+    await expect(latest.getByRole('listitem')).toHaveCount(1)
+    await expect(latest.getByRole('link', { name: /^Shop .*, Dining paid \$12\.50$/ })).toBeVisible()
+    await latest.getByRole('link', { name: 'See all purchases' }).click()
+    await expect(heading(page, 'Activity')).toBeFocused()
+  })
+
+  test('with all the money placed says so, with nothing to press', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await w.assign(null, 'Groceries', usd(600))
+    await signIn(page)
+    await expect(heading(page, 'All your money has a job')).toBeVisible()
+    await expect(page.getByRole('main').getByRole('link', { name: 'Give it a job' })).toHaveCount(0)
   })
 })
 

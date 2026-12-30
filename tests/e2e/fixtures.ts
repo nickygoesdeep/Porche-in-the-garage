@@ -175,7 +175,7 @@ export async function finishSetup(page: Page): Promise<void> {
   await giveAll(page, 'Emergency fund')
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Finish setup' }).click()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
 }
 
 export async function giveAll(page: Page, job: string): Promise<void> {

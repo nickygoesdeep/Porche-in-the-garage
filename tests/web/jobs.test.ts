@@ -4,7 +4,8 @@ import type { Job, Ledger } from '../../core/src/types.js'
 import { changesTo, emptyJobFields, fieldsOfJob, readJobFields } from '../../web/src/lib/jobFields.js'
 import { billWords, jobWords } from '../../web/src/lib/jobWords.js'
 import { freeMoneyTitle } from '../../web/src/lib/moneyBlocks.js'
-import { homeTiles } from '../../web/src/lib/homeTiles.js'
+import { homeJobs } from '../../web/src/lib/homeJobs.js'
+import { latestPurchases } from '../../web/src/lib/latestPurchases.js'
 import { failedNews } from '../../web/src/lib/saveNews.js'
 import { withKeys } from '../../web/src/lib/suggestionKeys.js'
 import { WriteError } from '../../data/writes.js'
@@ -97,14 +98,60 @@ it('two suggestions for one job have keys of their own, and the others keep thei
   expect(keys(all.slice(1))).toEqual(keys(all).slice(1))
 })
 
-it('Home shows the jobs that need something, then the smallest, and at most six', () => {
+describe('the jobs on Home', () => {
+  const due = (id: string, dueDate: string) => job(id, { kind: 'bill', target: usd(100), dueDate, repeat: 'monthly' })
+  const spent = [jobTxn('checking', 'dining', usd(-38)), jobTxn('checking', 'gone', usd(-50))]
   const jobs = [
-    ...['a', 'b', 'c', 'd', 'e', 'f'].map((id) => job(id, { target: usd(10) })),
-    bill(),
-    job('gone', { archived: true }),
-  ].map((j, i) => ({ ...j, id: `${j.id}${i}` }))
-  const l = world({ jobs, assignments: jobs.slice(0, 6).map((j, i) => assign(null, j.id, usd(i + 1))) })
-  expect(homeTiles(l, TODAY).map((j) => j.id)).toEqual(['b6', 'a0', 'b1', 'c2', 'd3', 'e4'])
+    job('dining'), job('gone', { archived: true }), due('water', '2026-01-10'), due('rent', '2026-02-01'),
+    due('phone', '2026-01-25'), due('power', '2026-02-10'), due('gas', '2026-02-12'),
+  ]
+  const ids = (list: Job[]) => list.map((j) => j.id)
+
+  it('on a phone are the overspent ones, largest first, then three late or short bills by date', () => {
+    const { attention, nextBills } = homeJobs(world({ jobs, txns: spent }), TODAY)
+    expect(ids(attention)).toEqual(['gone', 'dining', 'water', 'phone', 'rent'])
+    expect(nextBills).toEqual([])
+  })
+
+  it('on a phone are the next bills when nothing needs attention, and none without bills', () => {
+    const funded = [due('rent', '2026-02-01'), due('phone', '2026-01-25')]
+    const l = world({ jobs: [...funded, job('dining')], assignments: funded.map((j) => assign(null, j.id, usd(100))) })
+    expect(homeJobs(l, TODAY)).toMatchObject({ attention: [], nextBills: [{ id: 'phone' }, { id: 'rent' }] })
+    expect(homeJobs(world({ jobs: [job('dining')] }), TODAY)).toMatchObject({ attention: [], nextBills: [] })
+  })
+
+  it('on a desktop are all of up to eight, and an archived one that is overspent', () => {
+    const { wide, isPart } = homeJobs(world({ jobs, txns: spent }), TODAY)
+    expect([ids(wide), isPart]).toEqual([['gas', 'phone', 'power', 'rent', 'water', 'dining', 'gone'], false])
+    const eight = Array.from({ length: 8 }, (_, i) => job(`s${i}`))
+    expect(homeJobs(world({ jobs: [...eight, job('old', { archived: true })] }), TODAY).isPart).toBe(false)
+    expect(homeJobs(world({ jobs: [...eight, job('s8')] }), TODAY).isPart).toBe(true)
+  })
+
+  it('from nine are the overspent, the overdue and the next three bills, short or ready', () => {
+    const nine = [...jobs, due('insurance', '2026-01-22'), job('fun'), job('gifts')]
+    const l = world({ jobs: nine, txns: spent, assignments: [assign(null, 'insurance', usd(100))] })
+    expect(ids(homeJobs(l, TODAY).wide)).toEqual(['gone', 'dining', 'water', 'insurance', 'phone', 'rent'])
+  })
+
+  it('from nine are filled up to six with the smallest, which the map hides', () => {
+    const many = [...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id) => job(id, { target: usd(10) })), bill(), job('gone', { archived: true })]
+      .map((j, i) => ({ ...j, id: `${j.id}${i}` }))
+    const l = world({ jobs: many, assignments: many.slice(0, 8).map((j, i) => assign(null, j.id, usd(i + 1))) })
+    expect(ids(homeJobs(l, TODAY).wide)).toEqual(['b8', 'a0', 'b1', 'c2', 'd3', 'e4'])
+  })
+})
+
+it('the latest purchases are the newest five, without money in, transfers or adjustments', () => {
+  const l = world({
+    txns: [
+      ...Array.from({ length: 6 }, (_, i) => jobTxn('checking', null, usd(-1), { id: `p${i}`, date: `2026-01-0${i + 2}` })),
+      jobTxn('checking', null, usd(9), { id: 'pay', date: '2026-01-19' }),
+      jobTxn('checking', null, usd(-9), { id: 'moved', date: '2026-01-19', transferId: 't' }),
+      jobTxn('checking', null, usd(-9), { id: 'fixed', date: '2026-01-19', adjustment: true }),
+    ],
+  })
+  expect(latestPurchases(l).map((t) => t.id)).toEqual(['p5', 'p4', 'p3', 'p2', 'p1'])
 })
 
 it('news of a part-saved change says why the rest was not', () => {

@@ -158,6 +158,10 @@ h3:focus {
 .title-row .title {
   flex: 1 1 8.75rem;
 }
+/* One short word, so that Settings stays beside it with large text. */
+.title-row p.title {
+  flex-basis: 5rem;
+}
 /* On a phone a quiet button beside the title is words only. */
 @media (max-width: 56.1875em) {
   .title-row .button.outline {

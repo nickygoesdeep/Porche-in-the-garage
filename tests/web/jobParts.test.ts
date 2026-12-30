@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { Balance } from '../../web/src/ui/Balance.js'
 import { Figure } from '../../web/src/ui/Figure.js'
 import { Meter } from '../../web/src/ui/Meter.js'
+import { Paid } from '../../web/src/ui/Paid.js'
 import { Words } from '../../web/src/ui/Words.js'
 
 it('a meter shows how full a job is, and nothing when there is nothing to measure against', () => {
@@ -29,4 +30,10 @@ it('money owed is a minus to the eye and "You owe" to a screen reader', () => {
   expect(draw('card', -50_000)).toBe('<span class="unseen">You owe $500</span><span aria-hidden="true">\u2212$500.00</span>')
   expect(draw('card', 500)).toBe('$5.00 in credit')
   expect(draw('checking', 500)).toBe('$5.00')
+})
+
+it('a purchase has no sign, and a screen reader is told which way the money went', () => {
+  const draw = (cents: number, strong?: boolean) => renderToStaticMarkup(createElement(Paid, { cents, strong }))
+  expect(draw(-1250)).toBe('<span class="unseen">paid </span><span class="amount">$12.50</span>')
+  expect(draw(1250, true)).toBe('<span class="unseen">money in </span><strong class="amount">+$12.50</strong>')
 })

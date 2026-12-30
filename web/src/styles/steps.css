@@ -148,10 +148,6 @@
   gap: 14px;
   max-width: 42.5rem;
 }
-.next-check-in {
-  color: inherit;
-  text-decoration: none;
-}
 @media (max-width: 56.1875em) {
   .checkin .step-actions,
   .checkin > form > .actions {

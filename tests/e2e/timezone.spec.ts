@@ -48,7 +48,7 @@ test.describe('a device where the days differ from the ones they follow', () => 
     await expect(notice(page)).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
     await page.reload()
-    await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+    await expect(heading(page, 'All your money has a job')).toBeVisible()
     await expect(notice(page)).toHaveCount(0)
     // It can still be changed.
     await page.goto('/settings')
@@ -123,7 +123,7 @@ test('a timezone with the same clock is not worth asking about', async ({ page, 
   await living({ backend, person }, 'America/Menominee')
   await clock.to('2027-01-04T18:00:00Z')
   await signIn(page)
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await expect(notice(page)).toHaveCount(0)
 })
 
@@ -143,7 +143,7 @@ test('today going back a day leaves everything done "tomorrow" as it was, and ba
   expect(await stored(w)).toEqual(before)
   // They have just chosen, so nothing asks about this device's.
   await page.getByRole('link', { name: 'Back to Home' }).or(page.getByRole('link', { name: 'Home' })).first().click()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await expect(notice(page)).toHaveCount(0)
 
   // The check-in finished "tomorrow" stays done, its promise is still open, and the bill due then isn't late.

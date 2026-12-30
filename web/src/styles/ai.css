@@ -65,11 +65,3 @@
     padding-inline: 10px;
   }
 }
-
-/* Six job tiles in a row only once each has room for a long word. */
-@media (min-width: 80em) {
-  .tiles.six {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-

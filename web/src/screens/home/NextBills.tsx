@@ -1,30 +1,29 @@
 import { formatDay } from '../../../../core/src/dates.js'
-import type { Overview } from '../../../../core/src/overview.js'
+import { jobStanding } from '../../../../core/src/standing.js'
+import type { Job } from '../../../../core/src/types.js'
 import { useApp } from '../../lib/app.js'
 import { billWords } from '../../lib/jobWords.js'
 import { linkTo } from '../../lib/useRoute.js'
 import { Words } from '../../ui/Words.js'
 
-/** The bills due soonest, late ones first, each with whether its money is there. */
-export function NextBills({ bills }: { bills: Overview['nextBills'] }) {
-  const { today } = useApp()
-  if (bills.length === 0) return null
+/** The bills due soonest, each with whether its money is there. */
+export function NextBills({ bills }: { bills: Job[] }) {
+  const { data, today } = useApp()
   return (
-    <section aria-labelledby="next-bills">
-      <h2 id="next-bills" className="unseen">
-        Next bills
-      </h2>
-      <ul className="bills">
-        {bills.map(({ job, standing, due }) => (
+    <ul className="bills">
+      {bills.map((job) => {
+        const standing = jobStanding(job, data.ledger, today)
+        return (
           <li key={job.id}>
-            <a {...linkTo(`/jobs/${job.id}`)} className="card">
-              <strong className="bill-name">{job.name}</strong>
-              <span className="hint">{formatDay(due, today)}</span>
+            <a {...linkTo(`/jobs/${job.id}`)}>
+              <span>
+                <span>{job.name}</span> {standing.due && <span className="hint">{formatDay(standing.due, today)}</span>}
+              </span>{' '}
               <Words said={billWords(standing)} />
             </a>
           </li>
-        ))}
-      </ul>
-    </section>
+        )
+      })}
+    </ul>
   )
 }

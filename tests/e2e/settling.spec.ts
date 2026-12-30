@@ -84,7 +84,7 @@ test.describe('the cases that recorded wrong money', () => {
     await reachMoney(page)
     network.fail('POST', '/rpc/assign_money', 'lost')
     await giveAll(page, 'Dining')
-    await expect(page.getByText('Every dollar has a job')).toBeVisible()
+    await expect(page.getByText('All your money has a job')).toBeVisible()
     await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('')
     await expect(page.getByText(/couldn't|\$0 to move/)).toHaveCount(0)
     expect((await ledgerOf({ backend, person })).assignments).toHaveLength(1)
@@ -198,7 +198,7 @@ const KINDS: Kind[] = [
     path: '/rpc/assign_money',
     reach: reachMoney,
     save: (page) => giveAll(page, 'Dining'),
-    done: (page) => expect(page.getByText('Every dollar has a job')).toBeVisible(),
+    done: (page) => expect(page.getByText('All your money has a job')).toBeVisible(),
     count: async (where) => (await ledgerOf(where)).assignments.length,
   },
   {

@@ -74,7 +74,7 @@ describe('where the money stands', () => {
   it('has a different line for free, placed, over-assigned and no money', () => {
     const jobs = [job('rent')]
     expect(freeMoneyTitle(ledger({ accounts: [checking], jobs }))).toBe('$1,000 has no job yet')
-    expect(freeMoneyTitle(ledger({ accounts: [checking], jobs, assignments: [assign(null, 'rent', usd(1000))] }))).toBe('Every dollar has a job')
+    expect(freeMoneyTitle(ledger({ accounts: [checking], jobs, assignments: [assign(null, 'rent', usd(1000))] }))).toBe('All your money has a job')
     expect(freeMoneyTitle(ledger({ accounts: [checking], jobs, assignments: [assign(null, 'rent', usd(1200))] }))).toBe(
       "You've assigned $200 more than you have",
     )

@@ -119,9 +119,7 @@ for (const [width, side] of [[1280, 360], [1100, 360], [1099, 300], [900, 300]] 
 
 test('899 wide is still one column with tabs at the bottom', async ({ page, backend, person }) => {
   await open(page, { backend, person }, 899)
-  const [main, aside] = await page.locator('.columns > .column').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON()))
-  expect(aside.left).toBe(main.left)
-  expect(aside.top).toBeGreaterThanOrEqual(main.bottom)
+  await expect(page.locator('.columns > .column')).toHaveCount(1)
   await expect(menu(page).getByRole('link')).toHaveCount(4)
 })
 

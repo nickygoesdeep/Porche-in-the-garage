@@ -9,7 +9,7 @@ export const faults = (page: Page) =>
       const wide = [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > screen.width)
       found.push(`the page is wider than the screen: ${wide.at(-1)?.outerHTML.slice(0, 200)}`)
     }
-    for (const box of document.querySelectorAll<HTMLElement>('.tile, .job-line, .figure, .card, .inset, .box, .notice, .block, .free-money, .txn')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.job-line, .waiting-link, .bills li, .latest li, .figure, .card, .inset, .box, .notice, .block, .free-money, .txn')) {
       const outer = box.getBoundingClientRect()
       if (outer.width === 0) continue
       for (const text of box.querySelectorAll<HTMLElement>('span, strong, p, h2, dd, a, button')) {
@@ -40,7 +40,7 @@ export const faults = (page: Page) =>
     }
     // No real word is so long that it needs cutting. An invented name of 40 letters is, and so is a web address.
     const LONGEST_WORD = 20
-    for (const box of document.querySelectorAll<HTMLElement>('.card, .inset, .tile, .job-line, .figure, .block, .money-map, .notice, .lead, .title, nav a')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.card, .inset, .job-line, .figure, .block, .money-map, .notice, .lead, .title, nav a')) {
       const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
       while (texts.nextNode()) {
         const text = texts.currentNode
@@ -81,8 +81,8 @@ export const faint = (page: Page) =>
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     while (walker.nextNode()) {
       const element = walker.currentNode.parentElement!
-      // What can't be used is meant to look it, and a tile's level is behind its words without being around them.
-      if (!walker.currentNode.textContent!.trim() || element.closest('.unseen, .tile, script, style, option, :disabled') || !element.checkVisibility()) continue
+      // What can't be used is meant to look it.
+      if (!walker.currentNode.textContent!.trim() || element.closest('.unseen, script, style, option, :disabled') || !element.checkVisibility()) continue
       const style = getComputedStyle(element)
       const [low, high] = [light(style.color), light(behind(element))].sort((a, b) => a - b) as [number, number]
       const size = parseFloat(style.fontSize)

@@ -57,7 +57,7 @@ async function plan(ai: Helper, w: World, rent = 250) {
 
 async function open(page: Page) {
   await signIn(page)
-  await page.getByRole('link', { name: /left \d+ suggestion/ }).click()
+  await page.getByRole('link', { name: /has (a|\d+) suggestions?/ }).click()
   await expect(heading(page, TITLE)).toBeFocused()
 }
 
@@ -75,7 +75,10 @@ test('Home shows a card only when something waits, and it opens the page', async
   const ai = await helper({ backend, person })
   await ai.suggest('purchases', [buy(w, 12)])
   await page.goto('/')
-  await page.getByRole('link', { name: 'Claude left 1 suggestion' }).click()
+  const link = page.getByRole('link', { name: /^Claude has a suggestion/ })
+  await expect(link).toContainText('Purchase: Corner Cafe, $12')
+  await expect(link).toContainText('Nothing happens until you decide.')
+  await link.click()
   await expect(heading(page, TITLE)).toBeFocused()
   await expect(page.getByText('Nothing here has happened yet. You decide.')).toBeVisible()
   await page.goto('/settings')
@@ -370,7 +373,7 @@ for (const how of ['another screen', 'a reload'] as const) {
     if (how === 'a reload') await page.reload()
     else {
       await page.getByRole('link', { name: 'Home' }).first().click()
-      await page.getByRole('link', { name: /left \d+ suggestion/ }).click()
+      await page.getByRole('link', { name: /has (a|\d+) suggestions?/ }).click()
     }
     await expect(button(page, /^Approve/)).toBeEnabled()
     await expect(page.getByRole('alert')).toHaveCount(0)
@@ -885,9 +888,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 375, height: 720 })
     await page.emulateMedia({ colorScheme })
     await signIn(page)
-    await expect(page.getByRole('link', { name: /left 2 suggestions/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /(has|have) 2 suggestions/ })).toBeVisible()
     expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
-    await page.getByRole('link', { name: /left 2 suggestions/ }).click()
+    await page.getByRole('link', { name: /(has|have) 2 suggestions/ }).click()
     await expect(page.getByText('Dining will be overspent')).toHaveCount(1)
     expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
     await button(page, 'Change it: 3 purchases').click()
@@ -911,14 +914,14 @@ test('opens at once with as much waiting as an AI can leave', async ({ page, bac
   /** From pressing the link until the first can be approved. */
   const showPage = () =>
     page.evaluate(async () => {
-      const link = [...document.querySelectorAll('a')].find((a) => a.textContent.includes('left 200 suggestions'))!
+      const link = [...document.querySelectorAll('a')].find((a) => a.textContent.includes('has 200 suggestions'))!
       const start = performance.now()
       link.click()
       while (!document.querySelector('.decide li.card .actions .button')) await new Promise(requestAnimationFrame)
       return performance.now() - start
     })
   await signIn(page)
-  const link = page.getByRole('link', { name: 'Claude left 200 suggestions' })
+  const link = page.getByRole('link', { name: 'Claude has 200 suggestions' })
   await expect(link).toBeVisible(SLOW)
   const inOne = await showPage()
   await expect(page.locator('.decide li.card')).toHaveCount(5)
@@ -950,10 +953,10 @@ test('more suggestions than this device can keep never cost the money that can b
     `insert into ai_suggestions (user_id, client_id, client_name, group_id, group_title, kind, content, key, sent_hash)
      select user_id, client_id, client_name, group_id, group_title, kind, content, key || n, sent_hash from ai_suggestions, generate_series(2, 130) n where id = $1`, [id])
   await signIn(page)
-  await expect(page.getByRole('link', { name: 'Claude left 130 suggestions' })).toBeVisible(SLOW)
+  await expect(page.getByRole('link', { name: 'Claude has 130 suggestions' })).toBeVisible(SLOW)
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
   await page.reload()
-  await expect(page.getByRole('link', { name: 'Claude left 130 suggestions' })).toBeVisible(SLOW)
+  await expect(page.getByRole('link', { name: 'Claude has 130 suggestions' })).toBeVisible(SLOW)
   await network.setOffline(true)
   await page.reload()
   await expect(heading(page, '$950 has no job yet')).toBeVisible()
