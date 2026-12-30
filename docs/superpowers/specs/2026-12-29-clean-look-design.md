@@ -119,7 +119,7 @@ Lists always show cents (`$1,650.00`) so columns line up. Sentences, map blocks 
 ### Parts
 
 - **Panel** (`.card`): `--card`, 1px `--edge`, 10px corners, 18px padding (20 on desktop), no shadow. It holds a group, never a single row of a list. The lone figures on Home (net worth, next check-in) are the exception. No panel inside a panel; a form or question that opens in place may be a grey inset.
-- **Row**: 1px `--line` between rows, at least 44 high. Name left, amount right, second line in `--muted`. When a row leads somewhere or opens in place, the whole row is pressed, and an arrow says so.
+- **Row**: 1px `--line` between rows, at least 44 high. Name left, amount right, second line in `--muted`. When a row leads somewhere or opens in place, the whole row is pressed. An arrow says so on a line that leads to another screen and on a row that opens in place; rows in lists of jobs, bills and purchases have none, as in the pictures.
 - **Buttons**: 8px corners, 44 high, 600. Filled (one a screen at most), quiet (white with a `--field` outline) and words only. Disabled is `--track` with `--muted` words. When a form opens, the screen's other filled button turns quiet.
 - **Fields**: label above in .875rem 500, box 46 high, 8px corners, `--field` outline, `$` inside at the left. An error has a red outline, an icon and words underneath.
 - **Radio and tick**: 20px mark in a 44px row, the whole row pressed.
@@ -224,6 +224,9 @@ Everything not listed keeps today's words.
 | Your AIs left 4 suggestions | Your AIs have 4 suggestions | same |
 | Dining is overspent by $16.90 (Home) | a job row: Dining, −$16.90, Overspent, Cover it | |
 | $80 short, Jan 18 | $80 short, due Jan 18 | |
+| (new heading in import) | If you import | heads the Now and After table |
+| Over time. An account counts from the day you added it. | Net worth over time, An account counts from the day you added it. | as in the pictures |
+| Import a bank file (button on a phone) | Import; screen readers still hear the whole name | as in the pictures |
 | Too small to draw | Too small to label | they are drawn now |
 | Tap a block to place it. | Tap one to place it. | they are rows now |
 | You owe $2,205.10 (on screen) | −$2,205.10 | one rule for money owed |
