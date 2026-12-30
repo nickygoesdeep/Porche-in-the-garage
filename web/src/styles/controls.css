@@ -184,14 +184,6 @@ legend {
 .percent-input input {
   font-variant-numeric: tabular-nums;
 }
-.field input[type='file'] {
-  width: 100%;
-  min-height: 46px;
-  padding: 6px 12px;
-  border: 1px solid var(--field);
-  border-radius: 8px;
-  background: var(--card);
-}
 .problem {
   display: flex;
   align-items: flex-start;

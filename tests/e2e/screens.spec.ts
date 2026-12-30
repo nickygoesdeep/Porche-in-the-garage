@@ -20,7 +20,7 @@ async function world(where: Where): Promise<World> {
   return w
 }
 
-const SCREENS = ['/', '/give', '/jobs', '/activity', '/activity/import', '/activity/rules', '/accounts', '/settings', '/check-in']
+const SCREENS = ['/', '/give', '/jobs', '/activity', '/activity/import', '/activity/check', '/activity/imports', '/activity/rules', '/accounts', '/settings', '/check-in']
 
 const open = async (page: Page) => {
   await signIn(page)

@@ -5,6 +5,7 @@ import type { Account } from '../../../../core/src/types.js'
 import { useApp } from '../../lib/app.js'
 import type { ImportPlan } from '../../lib/importPlan.js'
 import { count } from '../../lib/signed.js'
+import { FigureTable } from '../../ui/FigureTable.js'
 
 interface Props {
   account: Account
@@ -34,11 +35,14 @@ export function PlanSummary({ account, plan, refused, knowsWay }: Props) {
       <ul className="notes">
         {notes.map((note, i) => (note ? <li key={i}>{note}</li> : null))}
       </ul>
-      {knowsWay && (
-        <p>
-          The balance of {account.name} {before === after ? `stays ${formatCents(before)}` : `goes from ${formatCents(before)} to ${formatCents(after)}`}.
-        </p>
-      )}
+      {knowsWay &&
+        (before === after ? (
+          <p>
+            The balance of {account.name} stays {formatCents(before)}.
+          </p>
+        ) : (
+          <FigureTable title="If you import" figures={[{ label: `${account.name} balance`, now: before, after }]} />
+        ))}
     </section>
   )
 }

@@ -6,6 +6,7 @@ import { useApp } from '../../lib/app.js'
 import { isPicked } from '../../lib/checkGroups.js'
 import { confirmJobs, inSteps, withJobs } from '../../lib/giveJob.js'
 import { count } from '../../lib/signed.js'
+import { usePanel } from '../../lib/usePanel.js'
 import { useSave } from '../../lib/useSave.js'
 import { useToCheck } from '../../lib/useToCheck.js'
 import { DidDo, WillDo } from '../../ui/EffectList.js'
@@ -24,6 +25,7 @@ export function ToCheck() {
   const { db, data, readOnly } = useApp()
   const { ledger } = data
   const save = useSave()
+  const billPanel = usePanel<string>()
   const [done, setDone] = useState<Done | null>(null)
   const [shown, setShown] = useState(STEP)
   const picked = useMemo(() => confirmJobs(ledger, groups.flatMap((g) => g.rows).filter((t) => isPicked(ledger, t))).given, [ledger, groups])
@@ -54,12 +56,12 @@ export function ToCheck() {
       ) : (
         <p className="lead">Nothing here changes until you say so.</p>
       )}
-      <div ref={list} className="questions">
+      <div ref={list} className="column">
         {pairs.length > 0 && (
-          <section>
+          <section className="card">
             <h2>Is this one transfer?</h2>
             <p className="hint">Moves between your own accounts aren't spending, so they need no job.</p>
-            <ul className="cards">
+            <ul className="asks">
               {pairs.map((pair, i) => (
                 <CheckPair key={`${pair.out.id} ${pair.in.id}`} pair={pair} onDone={(text, before) => answered(i, text)(before)} />
               ))}
@@ -67,10 +69,10 @@ export function ToCheck() {
           </section>
         )}
         {groups.length > 0 && (
-          <section>
+          <section className="card">
             <h2>What was it for?</h2>
             {picked.length > 0 && (
-              <div className="card">
+              <div className="chosen">
                 <p>Your "always do this" rules, or your assistant, already chose a job for {count(picked.length, 'transaction')}. Look them over below first.</p>
                 <OldBalanceNote given={picked} />
                 <WillDo after={withJobs(ledger, picked)} />
@@ -80,7 +82,7 @@ export function ToCheck() {
                 </button>
               </div>
             )}
-            <ul className="cards">
+            <ul className="asks">
               {groups.slice(0, shown).map((group, i) => (
                 <CheckMerchant key={group.key} group={group} onDone={(text, before) => answered(pairs.length + i, text)(before)} />
               ))}
@@ -98,14 +100,15 @@ export function ToCheck() {
           </section>
         )}
         {bills.length > 0 && (
-          <section>
+          <section className="card">
             <h2>Is this a bill?</h2>
             <p className="hint">These look like the same payment, again and again. As a bill, you can set the money aside before it's due.</p>
-            <ul className="cards">
+            <ul className="asks">
               {bills.map((bill, i) => (
                 <CheckBill
                   key={`${bill.merchant} ${bill.amount} ${bill.repeat}`}
                   bill={bill}
+                  panel={billPanel}
                   onDone={(text, before) => answered(pairs.length + Math.min(shown, groups.length) + i, text)(before)}
                 />
               ))}

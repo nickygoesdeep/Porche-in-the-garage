@@ -42,7 +42,7 @@ export function CheckPair({ pair, onDone }: Props) {
 
   const side = (t: Txn) => `${nameOf(t)}, ${formatDay(t.date, today)}`
   return (
-    <li className="card">
+    <li>
       <h3 data-question tabIndex={-1}>
         {formatCents(back.amount)} from {accountOf(out)} to {accountOf(back)}
       </h3>

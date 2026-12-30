@@ -122,6 +122,15 @@ h3:focus {
 .column > .button {
   justify-self: stretch;
 }
+.column > .button.text {
+  justify-self: start;
+  margin-left: -12px;
+  text-align: left;
+}
+/* A form whose fields are panels stands as they do. */
+.column > form {
+  gap: inherit;
+}
 .narrow {
   max-width: 45rem;
   margin-inline: auto;
@@ -201,6 +210,16 @@ h3:focus {
   .title + .notices:empty + .lead,
   .title + .notices:empty + :empty + .lead {
     margin-top: -10px;
+  }
+  .column > .button.text {
+    margin-left: -8px;
+  }
+  .column > form > .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .column > form > .actions > .button {
+    justify-self: stretch;
   }
   /* Words and links on the page itself stand in from the edge of the panels, in line with the title. */
   :is(.page, .column, .decide) > p:not(.card, .notice),

@@ -1,13 +1,9 @@
 /* Activity */
-.questions,
 .filter-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-content: start;
-}
-.questions {
-  gap: 28px;
 }
 /* The lines above the list: what is waiting, and what came in and went out */
 .line-links {
@@ -45,6 +41,10 @@
 }
 .txns > li {
   padding: 4px 0;
+}
+/* A row has its own space above and below. */
+.txns > li:has(> .txn:only-child) {
+  padding: 0;
 }
 .txns > li + li {
   border-top: 1px solid var(--line);
@@ -306,17 +306,6 @@
   justify-self: start;
   margin-left: -12px;
 }
-input[type='file']::file-selector-button {
-  min-height: 32px;
-  margin-right: 12px;
-  padding: 4px 12px;
-  border: 1px solid var(--field);
-  border-radius: 8px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-}
 /* Search and its filters button share a row on a phone, unless the text is too large for that. */
 .search-row {
   display: flex;
@@ -409,10 +398,15 @@ input[type='file']::file-selector-button {
     background: CanvasText;
   }
 }
-.effects,
-.notes {
+.effects {
   display: grid;
   gap: 8px;
+}
+.notes {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 .effect {
   display: flex;
@@ -454,6 +448,146 @@ input[type='file']::file-selector-button {
   border-top: 1px solid var(--line);
   border-radius: 0;
 }
+/* Questions in one panel, with a line between them */
+.asks > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 0;
+}
+.asks > li + li,
+.asks:not(.card),
+.chosen,
+.leftover + .leftover {
+  border-top: 1px solid var(--line);
+}
+.asks:not(.card) > li:last-child {
+  padding-bottom: 0;
+}
+.chosen {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 14px 0 2px;
+}
+.card.asks {
+  gap: 0;
+  padding-block: 4px;
+}
+/* What it says about itself stands close under its name. */
+.asks > li > :is(h3, .row, .hint) + .hint,
+.asks > li > .field + .choice {
+  margin-top: -10px;
+}
+.asks > li > .hint + .field {
+  margin-top: 6px;
+}
+.asks > li > h3,
+.asks .row :is(h2, h3) {
+  font-weight: 500;
+}
+/* With large text the amount goes under the name, so that no word is cut in two. */
+.asks .row:has(> .amount) {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.asks .row > h3 {
+  flex: 1 1 6.5rem;
+}
+.asks .row > .amount {
+  margin-left: auto;
+  font-weight: 400;
+}
+.card:has(> :is(.asks, .txns)) > h2 + .hint,
+.card > h2 + :is(.facts, .notes) {
+  margin-top: -6px;
+}
+.asks > li > .actions,
+.chosen > .button {
+  margin-top: 4px;
+}
+/* Words only have no edge to be kept away from. */
+.asks > li > .actions > .button.text:first-child {
+  margin: -8px 0 -12px -12px;
+}
+.asks .row > .button,
+.leftover > .row > .button {
+  margin-right: -12px;
+}
+/* It stays there to be read out when something comes into it, but takes no room. */
+:is(.asks > li, .chosen) > [aria-live]:empty {
+  position: absolute;
+}
+.leftover {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 44 high, without making the line of its heading taller. */
+.leftover > .row > .button {
+  margin-block: -11px;
+}
+.leftover + .leftover {
+  padding-top: 14px;
+}
+.leftover:last-child > .txns > li:last-child {
+  margin-bottom: -10px;
+}
+.leftover > .button.text {
+  margin-left: -12px;
+}
+
+/* A sentence about something to look at, which isn't wrong */
+.card > .words.note {
+  gap: 8px;
+  color: var(--ink);
+}
+.card > .words.note > .icon {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+/* The first rows of a file, between two lines */
+.card > .facts + h3 {
+  margin-top: -12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.card > h3 + .txns {
+  margin-top: -10px;
+  border-bottom: 1px solid var(--line);
+}
+.card > .button + .field {
+  margin-top: 4px;
+}
+
+/* Our own button in place of the browser's, whose field is hidden inside it */
+.file-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.file-choice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-choice .button {
+  position: relative;
+}
+.file-choice input[type='file'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.file-choice .button:has(input:focus-visible) {
+  outline: 2px solid var(--action-text);
+  outline-offset: 2px;
+}
 .refused {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -463,14 +597,23 @@ input[type='file']::file-selector-button {
 .refused > .panel {
   justify-self: stretch;
 }
+.refused:first-child {
+  padding-top: 0;
+}
 .refused code {
-  max-width: 100%;
-  color: var(--muted);
+  justify-self: stretch;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--ground);
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
 .refused > .button {
   margin-left: -12px;
+}
+.refused:last-child > .button:last-child {
+  margin-bottom: -16px;
 }
 .facts .words {
   display: flex;

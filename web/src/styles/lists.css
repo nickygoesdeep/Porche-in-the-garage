@@ -138,6 +138,118 @@ section {
   }
 }
 
+/* Figures now, and as a change would leave them */
+.figures {
+  container-type: inline-size;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.figures [role='table'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.figures [role='row'] {
+  display: contents;
+}
+.figures [role='row'] > * {
+  min-width: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.figures [role='row'] > :not(:first-child) {
+  padding-left: 18px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.figures .was {
+  color: var(--muted);
+}
+.figures .heads > * {
+  padding: 0 0 6px;
+  border: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.figures .heads > :first-child {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.figures i {
+  display: none;
+  font-style: normal;
+}
+/* With large text the headings go, and each amount says which it is, under its name. */
+@container (max-width: 17rem) {
+  .figures [role='table'],
+  .figures .heads {
+    display: block;
+  }
+  .figures .heads > :not(:first-child) {
+    display: none;
+  }
+  .figures [role='row']:not(.heads) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .figures [role='row']:not(.heads) > * {
+    padding: 0;
+    border: 0;
+  }
+  .figures [role='row'] > [role='rowheader'] {
+    flex: 1 0 100%;
+  }
+  .figures [role='row'] > [role='cell'] {
+    white-space: normal;
+  }
+  .figures [role='cell'] > span {
+    white-space: nowrap;
+  }
+  .figures i {
+    display: inline;
+    color: var(--muted);
+  }
+}
+/* Longer amounts would leave the names too little room sooner. */
+@container (max-width: 28rem) {
+  .figures.long [role='table'],
+  .figures.long .heads {
+    display: block;
+  }
+  .figures.long .heads > :not(:first-child) {
+    display: none;
+  }
+  .figures.long [role='row']:not(.heads) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .figures.long [role='row']:not(.heads) > * {
+    padding: 0;
+    border: 0;
+  }
+  .figures.long [role='row'] > [role='rowheader'] {
+    flex: 1 0 100%;
+  }
+  .figures.long [role='row'] > [role='cell'] {
+    white-space: normal;
+  }
+  .figures.long [role='cell'] > span {
+    white-space: nowrap;
+  }
+  .figures.long i {
+    display: inline;
+    color: var(--muted);
+  }
+}
+
 /* A status in words, always with an icon unless it is plain */
 .words {
   display: inline-flex;

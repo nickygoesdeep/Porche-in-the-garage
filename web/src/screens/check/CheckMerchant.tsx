@@ -10,7 +10,7 @@ import { useApp } from '../../lib/app.js'
 import type { CheckGroup } from '../../lib/checkGroups.js'
 import { confirmJobs, giveJob, inSteps, withJobs } from '../../lib/giveJob.js'
 import { CHOOSE_JOB, jobStillThere } from '../../lib/txnFields.js'
-import { count, signed } from '../../lib/signed.js'
+import { count } from '../../lib/signed.js'
 import { nameOf } from '../../lib/txnWords.js'
 import { useSave } from '../../lib/useSave.js'
 import type { Step } from '../../lib/useWriter.js'
@@ -20,6 +20,7 @@ import { CheckField } from '../../ui/fields.js'
 import { SaveError } from '../../ui/Form.js'
 import { JobSelect } from '../../ui/JobSelect.js'
 import { OldBalanceNote } from '../../ui/OldBalanceNote.js'
+import { Paid } from '../../ui/Paid.js'
 import { TxnRow } from '../../ui/TxnRow.js'
 
 interface Props {
@@ -60,12 +61,12 @@ export function CheckMerchant({ group, onDone }: Props) {
 
   const when = formatDay(newest.date, today)
   return (
-    <li className="card">
+    <li>
       <div className="row">
         <h3 data-question tabIndex={-1}>
           {nameOf(newest)}
         </h3>
-        <span className="amount">{signed(total)}</span>
+        <Paid cents={total} />
       </div>
       <p className="hint">
         {rows.length === 1 ? when : `${count(rows.length, isOut ? 'purchase' : 'payment in', isOut ? 'purchases' : 'payments in')}, the last on ${when}`}
