@@ -1,7 +1,9 @@
+import type { Page } from '@playwright/test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { faults } from './faults.js'
 import { addAccount, expect, heading, signIn, test } from './fixtures.js'
+import { usd, World } from './world.js'
 
 /** Without it a phone lays the page out 980 wide. */
 const PHONE = '<meta name="viewport" content="width=device-width">'
@@ -45,6 +47,56 @@ test('nothing spills and every target is big enough, with long names and uneven 
   await page.getByRole('link', { name: 'Accounts' }).click()
   await expect(heading(page, 'Accounts')).toBeVisible()
   expect(await faults(page)).toEqual([])
+})
+
+/** Where the words themselves are, whatever space is around them. */
+const wordsAt = (page: Page, selector: string) =>
+  page.locator(selector).first().evaluate((e) => {
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    const { left, top, bottom } = range.getBoundingClientRect()
+    return { left: Math.round(left), middle: Math.round((top + bottom) / 2) }
+  })
+
+test('every title starts where the pictures have it, and so do the words that stand on the page', async ({ page, backend, person }, { project }) => {
+  const w = new World({ backend, person })
+  await w.account('Everyday', 'checking', usd(1000))
+  await w.job('Dining', 'spending', { target: usd(200) }, usd(100))
+  await w.ready()
+  await signIn(page)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  const isPhone = project.name === 'phone'
+  const left = isPhone ? 18 : 40
+  for (const path of ['/', '/give', '/jobs', '/activity', '/accounts', '/settings']) {
+    await page.goto(path)
+    if (path === '/' && !isPhone) continue
+    await expect(page.locator('.title').first()).toBeVisible()
+    const title = await wordsAt(page, '.title')
+    expect(title.left, path).toBe(left)
+    if (isPhone) expect(Math.abs(title.middle - 28), path).toBeLessThanOrEqual(1)
+  }
+  for (const path of ['/activity/check', '/activity/import', '/activity/imports', '/activity/rules', '/settings/delete-account', '/suggestions', '/settings/ai-log', `/jobs/${w.jobs.Dining!}`, '/jobs/6f1c1c86-0000-4000-8000-000000000000']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const title = await wordsAt(page, 'h1')
+    expect(title.left, path).toBe(left)
+    const back = (await page.locator('.back .icon').boundingBox())!.x
+    expect(Math.round(back), path).toBe(isPhone ? 12 : 34)
+    if (isPhone) expect(Math.abs(title.middle - 64), path).toBeLessThanOrEqual(2)
+    if ((await page.locator('.lead').count()) > 0) {
+      const lead = await wordsAt(page, '.lead')
+      expect(lead.left, path).toBe(left)
+      if (isPhone) expect(lead.middle, path).toBeGreaterThan(title.middle)
+    }
+  }
+  if (!isPhone) return
+  await page.goto('/give')
+  expect(Math.round((await page.locator('.page .card').first().boundingBox())!.y)).toBe(56)
+  await page.goto('/jobs')
+  expect((await wordsAt(page, '.free-money > p')).left).toBe(18)
+  await page.goto('/check-in')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  expect((await wordsAt(page, 'h1')).left).toBe(18)
 })
 
 test('the built site holds nothing of the test backend', () => {

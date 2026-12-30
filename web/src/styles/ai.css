@@ -11,6 +11,11 @@
   gap: 16px;
   max-width: 42.5rem;
 }
+@media (max-width: 56.1875em) {
+  .decide {
+    gap: 12px;
+  }
+}
 .decide > section + section {
   margin-top: 16px;
 }

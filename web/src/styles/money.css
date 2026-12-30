@@ -68,7 +68,8 @@ a.button {
 .marked > .icon {
   margin-top: 0.1875rem;
 }
-.marked.bad > .icon {
+.marked.bad > .icon,
+.standing.bad > .icon {
   color: var(--warning);
 }
 @media (min-width: 56.25em) {
@@ -489,6 +490,11 @@ p > a {
   color: var(--action-text);
   font-weight: 600;
   text-decoration: none;
+}
+@media (max-width: 56.1875em) {
+  .back {
+    margin: -6px 0 -12px -2px;
+  }
 }
 .job-actions {
   display: flex;

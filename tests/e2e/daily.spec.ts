@@ -187,7 +187,7 @@ test.describe('an overspent job', () => {
 })
 
 test.describe('leftover money after setup', () => {
-  test('is given jobs one at a time, by choice, or all at once', async ({ page, backend, person }) => {
+  test('is given jobs one at a time, by choice, or all at once', async ({ page, backend, person }, { project }) => {
     const w = await everyday({ backend, person })
     await w.job('Phone', 'bill', { target: usd(65), dueDate: addDays(today, 5), repeat: 'monthly' })
     await signIn(page)
@@ -198,7 +198,9 @@ test.describe('leftover money after setup', () => {
     const row = button(page, /^Give \$65 to Phone/)
     await expect(row).toHaveText(/^Phone is due .* and is \$65 short\s*\$65\.00$/)
     await expect(page.getByText('Tap one to place it. Nothing moves until you do.')).toBeVisible()
-    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(56)
+    const { height } = (await row.boundingBox())!
+    if (project.name === 'phone') expect(height).toBeGreaterThanOrEqual(56)
+    else expect(Math.round(height)).toBe(50)
     await expect(button(page, 'Place them all for me')).toHaveClass('button outline')
     expect(await faults(page)).toEqual([])
     // Looking changes nothing.
@@ -463,6 +465,10 @@ test.describe('more assigned than there is', () => {
     const panel = page.locator('.card', { has: page.locator('.standing') })
     await expect(panel).toContainText("You've assigned $200 more than you have")
     await expect(panel.getByText('Tap one to take the money back. Nothing moves until you do.')).toBeVisible()
+    // As on Home: only the icon is red.
+    const colors = await panel.locator('.standing').evaluate((e) => [e.querySelector('span')!, e.querySelector('svg')!, document.body].map((part) => getComputedStyle(part).color))
+    expect(colors[0]).toBe(colors[2])
+    expect(colors[1]).not.toBe(colors[2])
     await expect(button(page, /^Take \$100 back from Trip/)).toHaveText(/^Trip can give back \$100\s*\$100\.00$/)
     await expect(panel.locator('.money-map')).toHaveCount(0)
     await expect(page.locator('.card > .money-map')).toHaveCount(1)
@@ -750,6 +756,25 @@ test.describe('Home', () => {
     if (isWide(page)) return expect(row).toHaveCount(0)
     const home = (await row.boundingBox())!
     expect(notice.y).toBeGreaterThanOrEqual(home.y + home.height)
+  })
+
+  test('keeps focus on its heading when the money changes under it', async ({ page, backend, person, network }) => {
+    const w = await everyday({ backend, person })
+    await signIn(page)
+    await page.getByRole('navigation').getByRole('link', { name: 'Jobs' }).click()
+    await page.getByRole('navigation').getByRole('link', { name: 'Home' }).click()
+    await expect(heading(page, '$600 has no job yet')).toBeFocused()
+    /** Then loads everything again, as coming back online does. */
+    const again = async () => (await network.setOffline(true), await network.setOffline(false))
+    await w.assign(null, 'Dining', usd(600))
+    await again()
+    await expect(heading(page, 'All your money has a job')).toBeFocused()
+    await w.spend(null, usd(50))
+    await again()
+    await expect(heading(page, "You've assigned $50 more than you have")).toBeFocused()
+    await w.assign('Dining', null, usd(60))
+    await again()
+    await expect(heading(page, '$10 has no job yet')).toBeFocused()
   })
 
   test('shows what needs attention, and every job where there is room', async ({ page, backend, person }) => {

@@ -91,7 +91,7 @@ test('the job rows on Home cut no word in two at the narrowest they are shown', 
 })
 
 /** Checked at every width of the design with text twice the size, too. */
-const redrawn: ((w: World) => string)[] = [() => '/', () => '/give', () => '/jobs', (w) => `/jobs/${w.jobs.Groceries!}`]
+const redrawn: ((w: World) => string)[] = [() => '/', () => '/give', () => '/jobs', (w) => `/jobs/${w.jobs.Groceries!}`, (w) => `/jobs/${w.jobs['Rent or mortgage']!}`]
 
 for (const width of [320, 900, 1280]) {
   test(`the redrawn screens fit ${width} wide with text twice the size`, async ({ page, backend, person, clock }) => {

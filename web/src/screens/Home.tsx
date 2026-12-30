@@ -1,13 +1,13 @@
+import type { ReactNode } from 'react'
 import { formatCents } from '../../../core/src/money.js'
 import { openPromise, overview, type Overview } from '../../../core/src/overview.js'
-import type { Cents } from '../../../core/src/types.js'
 import { exact } from '../lib/amounts.js'
 import { useApp } from '../lib/app.js'
 import { everyDollarHasAJob, freeMoneyTitle, moneyBlocks } from '../lib/moneyBlocks.js'
 import { useIsWide } from '../lib/useIsWide.js'
 import { linkTo } from '../lib/useRoute.js'
 import { useSaid, type SaidState } from '../lib/useSaid.js'
-import { Figure } from '../ui/Figure.js'
+import { FigureWords } from '../ui/Figure.js'
 import { Icon } from '../ui/Icon.js'
 import { MoneyMap } from '../ui/MoneyMap.js'
 import { Notices } from '../ui/Notices.js'
@@ -58,14 +58,8 @@ export function Home() {
       <Said said={said} />
       <div className="columns">
         <div className="column">
-          {now.noJobYet < 0 && <TooMuch now={now} say={say} />}
+          <FreeMoney now={now} say={say} map={map} />
           {now.noJobYet < 0 && map && <div className="card">{map}</div>}
-          {now.noJobYet >= 0 && (
-            <div className="card free-panel">
-              <FreeMoney noJobYet={now.noJobYet} />
-              {map}
-            </div>
-          )}
           {!isWide && waiting}
           <HomeJobs />
           {!isWide && netWorth}
@@ -82,33 +76,31 @@ export function Home() {
   )
 }
 
-/** The money without a job and the way to give it one, or that there is none. */
-function FreeMoney({ noJobYet }: { noJobYet: Cents }) {
+/** The money without a job and the way to give it one, that there is none, or that there is less than none. Its heading stays the same one throughout, so that it keeps focus when the money changes. */
+function FreeMoney({ now, say, map }: { now: Overview; say: SaidState['say']; map: ReactNode }) {
   const { ledger } = useApp().data
-  if (noJobYet > 0) {
-    return (
-      <div className="free-money">
-        <Figure heading amount={formatCents(noJobYet)}>
-          has no job yet
-        </Figure>
-        <a {...linkTo('/give')} className="button">
-          Give it a job
-        </a>
-      </div>
-    )
-  }
-  if (!everyDollarHasAJob(ledger)) return <Title>{freeMoneyTitle(ledger)}</Title>
+  const { noJobYet } = now
+  const isTooMuch = noJobYet < 0
   return (
-    <div className="marked">
-      <Icon name="check" />
-      <Title>{freeMoneyTitle(ledger)}</Title>
+    <div className={isTooMuch ? 'card too-much' : 'card free-panel'}>
+      <div className={noJobYet > 0 ? 'free-money' : isTooMuch ? 'marked bad' : 'marked'}>
+        {(isTooMuch || everyDollarHasAJob(ledger)) && <Icon name={isTooMuch ? 'warning' : 'check'} />}
+        <Title className={noJobYet > 0 ? 'figure' : ''}>
+          {noJobYet > 0 ? <FigureWords amount={formatCents(noJobYet)}>has no job yet</FigureWords> : freeMoneyTitle(ledger)}
+        </Title>
+        {noJobYet > 0 && (
+          <a {...linkTo('/give')} className="button">
+            Give it a job
+          </a>
+        )}
+      </div>
+      {isTooMuch ? <TakeBack now={now} say={say} /> : map}
     </div>
   )
 }
 
 /** Less than no free money: why, what jobs could give back, and what they can't. */
-function TooMuch({ now, say }: { now: Overview; say: SaidState['say'] }) {
-  const { ledger } = useApp().data
+function TakeBack({ now, say }: { now: Overview; say: SaidState['say'] }) {
   const { cash, cardNew } = now
   const { fromJobs, short } = now.missing
   const why =
@@ -116,11 +108,7 @@ function TooMuch({ now, say }: { now: Overview; say: SaidState['say'] }) {
       ? `Your new card charges are ${formatCents(short)} more than your cash`
       : `${formatCents(short)} more has gone out than you had`
   return (
-    <div className="card too-much">
-      <div className="marked bad">
-        <Icon name="warning" />
-        <Title>{freeMoneyTitle(ledger)}</Title>
-      </div>
+    <>
       <p>
         {short === 0 && `Your jobs hold ${formatCents(fromJobs)} that isn't there. Choose where to take it back from, and the rest is real again.`}
         {short > 0 && fromJobs > 0 && `Your jobs can give back ${formatCents(fromJobs)}. `}
@@ -128,6 +116,6 @@ function TooMuch({ now, say }: { now: Overview; say: SaidState['say'] }) {
         {short > 0 && `${why}, so you stay ${formatCents(short)} short until money comes in.`}
       </p>
       <Suggestions say={say} />
-    </div>
+    </>
   )
 }

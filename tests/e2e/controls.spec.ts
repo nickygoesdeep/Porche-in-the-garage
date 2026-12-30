@@ -147,3 +147,19 @@ test.describe('without the offline copy, which would answer with the font', () =
     await expect(whole).toHaveCount(withFont > without ? 1 : 0)
   })
 })
+
+test('with high contrast on, the bar of a job still shows how full it is', async ({ page, backend, person }) => {
+  const w = new World({ backend, person })
+  await w.account('Everyday', 'checking', usd(1000))
+  await w.job('Dining', 'spending', { target: usd(200) }, usd(100))
+  await w.ready()
+  await page.emulateMedia({ forcedColors: 'active' })
+  await open(page, '/jobs')
+  const bar = await page.locator('.meter').evaluate((e) => {
+    const behind = getComputedStyle(document.body).backgroundColor
+    const { borderTopStyle, borderTopColor } = getComputedStyle(e)
+    const part = e.firstElementChild!
+    return { isOutlined: borderTopStyle === 'solid' && borderTopColor !== behind, isFilled: getComputedStyle(part).backgroundColor !== behind, share: part.clientWidth / e.clientWidth }
+  })
+  expect(bar).toEqual({ isOutlined: true, isFilled: true, share: 0.5 })
+})

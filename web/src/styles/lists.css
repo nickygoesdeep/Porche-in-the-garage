@@ -128,6 +128,15 @@ section {
 .meter.spending i {
   background: var(--spending);
 }
+/* Colours of our own are taken away there. */
+@media (forced-colors: active) {
+  .meter {
+    border: 1px solid CanvasText;
+  }
+  .meter[class] i {
+    background: CanvasText;
+  }
+}
 
 /* A status in words, always with an icon unless it is plain */
 .words {

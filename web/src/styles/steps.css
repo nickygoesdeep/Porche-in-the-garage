@@ -121,9 +121,11 @@
 .suggestions + .button {
   margin-top: -4px;
 }
-/* The way on, under the panels of its column */
-.column > .button {
-  justify-self: stretch;
+@media (min-width: 56.25em) {
+  .suggestion {
+    min-height: 50px;
+    padding: 6px 0;
+  }
 }
 @media (max-width: 56.1875em) {
   .suggestions + .button {

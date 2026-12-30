@@ -2,9 +2,10 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { Balance } from '../../web/src/ui/Balance.js'
-import { Figure } from '../../web/src/ui/Figure.js'
+import { Figure, FigureWords } from '../../web/src/ui/Figure.js'
 import { Meter } from '../../web/src/ui/Meter.js'
 import { Paid } from '../../web/src/ui/Paid.js'
+import { Title } from '../../web/src/ui/Title.js'
 import { Words } from '../../web/src/ui/Words.js'
 
 it('a meter shows how full a job is, and nothing when there is nothing to measure against', () => {
@@ -15,7 +16,7 @@ it('a meter shows how full a job is, and nothing when there is nothing to measur
 
 it('a figure reads as one sentence, and can be the heading of the page', () => {
   expect(renderToStaticMarkup(createElement(Figure, { amount: '$60.00', children: 'in this job' }))).toBe('<p class="figure"><strong class="amount">$60.00</strong> <span>in this job</span></p>')
-  expect(renderToStaticMarkup(createElement(Figure, { amount: '$600', heading: true, children: 'has no job yet' }))).toMatch(/^<h1 class="title figure" tabindex="-1"><strong class="amount">\$600<\/strong> <span>has no job yet<\/span><\/h1>$/)
+  expect(renderToStaticMarkup(createElement(Title, { className: 'figure', children: createElement(FigureWords, { amount: '$600', children: 'has no job yet' }) }))).toMatch(/^<h1 class="title figure" tabindex="-1"><strong class="amount">\$600<\/strong> <span>has no job yet<\/span><\/h1>$/)
 })
 
 it('every tone but the plain one comes with an icon', () => {

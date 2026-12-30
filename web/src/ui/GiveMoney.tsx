@@ -32,7 +32,7 @@ export function GiveMoney({ noJobs, jobsLink = false, leave }: Props) {
     <>
       <div className={isTooMuch ? 'card too-much' : 'card free-panel'}>
         {/* Always there, so that a change in it is read out. */}
-        <div className={isTooMuch ? 'standing warning' : 'standing'} aria-live="polite">
+        <div className={isTooMuch ? 'standing bad' : 'standing'} aria-live="polite">
           {noJobYet > 0 ? (
             <Figure amount={formatCents(noJobYet)}>has no job yet</Figure>
           ) : (

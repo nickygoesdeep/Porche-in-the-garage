@@ -118,6 +118,10 @@ h3:focus {
     grid-template-columns: minmax(0, 1fr) 22.5rem;
   }
 }
+/* The way on, under the panels of its column */
+.column > .button {
+  justify-self: stretch;
+}
 .narrow {
   max-width: 45rem;
   margin-inline: auto;
@@ -179,6 +183,49 @@ h3:focus {
   /* Under the way back they are pressed past the title's own line, so that it stays close to both. */
   .back + .title-row .button {
     margin-block: -8px;
+  }
+  /* A bar 56 tall at the top of a screen, and what follows starts right under it. */
+  .title-row,
+  .setup-top,
+  :is(.page, .decide) > .title {
+    min-height: 56px;
+    margin-block: -12px;
+    padding: 6px 4px;
+  }
+  :is(.page, .decide) > .title {
+    padding-block: 15px;
+  }
+  .title-row > .icon-link {
+    margin-right: -10px;
+  }
+  /* Under the way back, or the steps, the title is no bar of its own. */
+  :is(.back, .setup-top) + :is(.title, .title-row) {
+    min-height: 0;
+    margin-top: 0;
+    padding-block: 0 14px;
+  }
+  .setup-top + .title {
+    padding-top: 4px;
+  }
+  .title + .lead,
+  .title + .notices:empty + .lead,
+  .title + .notices:empty + :empty + .lead {
+    margin-top: -10px;
+  }
+  /* Words and links on the page itself stand in from the edge of the panels, in line with the title. */
+  :is(.page, .column, .decide) > p:not(.card, .notice),
+  .column > .free-money:not(.card),
+  .page > .legal-links {
+    padding-inline: 4px;
+  }
+  :is(.page, .decide) > .start-line,
+  .column > .links {
+    margin-left: -8px;
+  }
+  .page > .lead,
+  .decide > .lead,
+  .column > .free-money:not(.card) {
+    margin-bottom: 2px;
   }
 }
 .lead {
