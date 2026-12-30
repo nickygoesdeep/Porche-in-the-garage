@@ -1765,7 +1765,7 @@ test.describe('signing up', () => {
   })
 })
 
-test('privacy and terms are public, marked as drafts, and linked from everywhere', async ({ page, backend, person }) => {
+test('privacy and terms are public, marked as drafts, and linked from everywhere', async ({ page, backend, person }, info) => {
   await page.goto('/')
   for (const [link, title] of [['Privacy policy', 'Privacy policy'], ['Terms', 'Terms']] as const) {
     await page.goto('/')
@@ -1773,6 +1773,8 @@ test('privacy and terms are public, marked as drafts, and linked from everywhere
     await expect(heading(page, title)).toBeVisible()
     await expect(page.getByText('Draft, not yet reviewed')).toBeVisible()
     expect(await faults(page)).toEqual([])
+    const { width } = (await page.locator('main.legal').boundingBox())!
+    expect(Math.round(width)).toBe(info.project.name === 'desktop' ? 720 : 390)
   }
   await page.goto('/oauth/consent')
   await expect(page.getByRole('link', { name: 'Privacy policy' })).toBeVisible()

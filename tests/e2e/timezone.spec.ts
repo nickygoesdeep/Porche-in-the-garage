@@ -64,7 +64,7 @@ test.describe('a device where the days differ from the ones they follow', () => 
     await button(page, 'Keep Tokyo').click()
     await page.goto('/settings')
     await button(page, 'Sign out').click()
-    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+    await expect(heading(page, 'Know what your money is for')).toBeVisible()
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
   })
 
@@ -85,7 +85,7 @@ test.describe('a device where the days differ from the ones they follow', () => 
     const other = await page.context().newPage()
     await other.goto('/settings')
     await button(other, 'Sign out').click()
-    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+    await expect(heading(page, 'Know what your money is for')).toBeVisible()
     release('sent')
     await expect.poll(async () => (await loadProfile(w.db))!.timezone).toBe('America/Chicago')
     // Long enough for the page to hear that, and to act on it if it was going to.

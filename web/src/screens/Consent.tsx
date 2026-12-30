@@ -6,6 +6,7 @@ import { decideConsent, loadConsent, signInWithGoogle, type ConsentRequest, type
 import { describeAddress } from '../lib/returnAddress.js'
 import { supabase } from '../lib/supabase.js'
 import { usePageReturn } from '../lib/usePageReturn.js'
+import { BrandTop } from '../ui/BrandTop.js'
 import { RadioField } from '../ui/fields.js'
 import { LegalLinks } from '../ui/LegalLinks.js'
 import { Problem } from '../ui/Problem.js'
@@ -24,26 +25,28 @@ export function Consent() {
   useEffect(load, [load])
 
   return (
-    <main className="page narrow consent">
-      <p className="brand">{APP_NAME}</p>
-      <Title>Connect an AI</Title>
-      {view.kind === 'loading' && <p role="status">Loading...</p>}
-      {view.kind === 'error' && (
-        <div className="card">
-          <Problem>{view.message}</Problem>
-          {view.canRetry && (
-            <button className="button outline" onClick={load}>
-              Try again
-            </button>
-          )}
-          <OpenSettings />
-        </div>
-      )}
-      {view.kind === 'signed-out' && <SignInFirst error={view.error} />}
-      {view.kind === 'ask' && <Ask request={view.request} />}
-      {view.kind === 'returning' && <Returning url={view.url} />}
-      <LegalLinks />
-    </main>
+    <>
+      <BrandTop />
+      <main className="page narrow consent">
+        <Title>Connect an AI</Title>
+        {view.kind === 'loading' && <p role="status">Loading...</p>}
+        {view.kind === 'error' && (
+          <div className="card">
+            <Problem>{view.message}</Problem>
+            {view.canRetry && (
+              <button className="button outline" onClick={load}>
+                Try again
+              </button>
+            )}
+            <OpenSettings />
+          </div>
+        )}
+        {view.kind === 'signed-out' && <SignInFirst error={view.error} />}
+        {view.kind === 'ask' && <Ask request={view.request} />}
+        {view.kind === 'returning' && <Returning url={view.url} />}
+        <LegalLinks />
+      </main>
+    </>
   )
 }
 

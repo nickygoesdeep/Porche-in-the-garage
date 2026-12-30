@@ -1,4 +1,4 @@
-/* Settings, connecting an AI, and the pages about privacy and terms */
+/* Settings, connecting an AI, the front page, and the pages about privacy and terms */
 .start-line {
   justify-self: start;
   margin: -8px 0 -8px -12px;
@@ -165,6 +165,12 @@
 .notice.words {
   flex-wrap: nowrap;
   align-items: flex-start;
+  gap: 10px;
+  color: var(--ink);
+  font-weight: 400;
+}
+.notice.words.warning > .icon {
+  color: var(--warning);
 }
 .consent .facts div:last-child {
   padding-bottom: 0;
@@ -246,11 +252,10 @@
   text-decoration: none;
 }
 .legal {
-  margin: 0 auto;
-  max-width: 47.5rem;
+  line-height: 1.5;
 }
-.legal section > p {
-  max-width: 65ch;
+.legal :is(.lead, .points) {
+  max-width: none;
 }
 .legal mark {
   padding: 0 4px;
@@ -259,4 +264,85 @@
   background: none;
   color: var(--warning);
   font-weight: 600;
+}
+/* The front page, and the app's name above it and above connecting an AI */
+.brand-top {
+  display: flex;
+  align-items: center;
+  min-height: 3.5rem;
+  padding-inline: 18px;
+}
+.landing {
+  gap: 32px;
+}
+.landing > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: center;
+}
+.landing .title {
+  font-size: 2.125rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.landing .lead {
+  margin: -6px 0 6px;
+  font-size: 1.125rem;
+}
+.landing > div > :is(.lead, .hint) {
+  max-width: 27rem;
+}
+.landing .button + .hint {
+  margin-top: -3px;
+}
+.landing .hint + .legal-links {
+  margin-top: -5px;
+}
+.landing figcaption {
+  margin-top: 10px;
+}
+/* The map stands on the page itself here, not on a panel. */
+.landing .block.free {
+  --card: var(--ground);
+}
+@media (max-width: 56.1875em) {
+  /* Nothing here is a panel, so all of it stands in line with the name. */
+  .landing {
+    padding: 18px 18px 24px;
+  }
+  .landing > .legal-links {
+    margin-top: -20px;
+    padding-inline: 0;
+  }
+  .legal > section {
+    padding-inline: 4px;
+  }
+  .landing .button {
+    justify-self: stretch;
+  }
+  /* The name is the bar at the top, so the title under it is none of its own. */
+  .brand-top + .page > .title {
+    min-height: 0;
+    padding-top: 4px;
+  }
+}
+@media (min-width: 56.25em) {
+  .brand-top {
+    min-height: 3.75rem;
+    border-bottom: 1px solid var(--edge);
+    background: var(--card);
+    padding-inline: max(24px, calc((100% - 75rem) / 2));
+  }
+  .landing {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 48px;
+    align-content: center;
+    align-items: center;
+    min-height: calc(100vh - 3.75rem);
+  }
+  .landing .title {
+    font-size: 2.75rem;
+  }
 }

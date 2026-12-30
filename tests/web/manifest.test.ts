@@ -22,3 +22,9 @@ it('each picture of the icon has the size the manifest says', () => {
   const pictures = { 'icon-192.png': 192, 'icon-512.png': 512, 'icon-maskable-512.png': 512, 'apple-touch-icon.png': 180 }
   for (const [name, size] of Object.entries(pictures)) expect([sizeOf(name).getUint32(16), sizeOf(name).getUint32(20)], name).toEqual([size, size])
 })
+
+it('describes itself in the words of the front page', () => {
+  expect(JSON.parse(readFileSync(file('manifest.webmanifest'), 'utf8')).description).toBe('Know what your money is for.')
+  const page = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')
+  expect(page).toContain('content="Know what your money is for, and check in once a week."')
+})

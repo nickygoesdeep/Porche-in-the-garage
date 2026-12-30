@@ -56,7 +56,7 @@ test('the app opens without a connection after a single visit', async ({ page, n
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
   await network.setOffline(true)
   await page.reload()
-  await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+  await expect(heading(page, 'Know what your money is for')).toBeVisible()
   const hasFont = () => document.fonts.load('1rem "Hanken Grotesk"').then((faces) => faces.length > 0, () => false)
   expect(await page.evaluate(hasFont)).toBe(true)
 })

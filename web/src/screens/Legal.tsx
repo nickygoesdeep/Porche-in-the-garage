@@ -16,14 +16,14 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 )
 
 const Page = ({ title, children }: { title: string; children: ReactNode }) => (
-  <main className="page legal">
+  <main className="page narrow legal">
     <a href="/" className="back">
       <Icon name="back" />
       {APP_NAME}
     </a>
     <Title>{title}</Title>
-    <p className="notice words warning">
-      <Icon name="warning" />
+    <p className="notice words note">
+      <Icon name="note" />
       <span>Draft, not yet reviewed. It may change, and the parts in brackets are still to be filled in.</span>
     </p>
     {children}
@@ -150,7 +150,7 @@ export const Terms = () => (
     <Contact />
     <Part title="What it is">
       <ul className="points">
-        <li>A place to write down what you have, and to give every dollar a job.</li>
+        <li>A place to write down what you have, and to give your money jobs.</li>
         <li>It has no connection to your bank and can't move real money. Moving money between jobs only changes your plan.</li>
         <li>Its figures come from what you type in, bring in, or approve from an AI. Check them against your bank before you rely on them.</li>
       </ul>

@@ -1,7 +1,7 @@
 {
   "name": "Garage",
   "short_name": "Garage",
-  "description": "Give every dollar a job.",
+  "description": "Know what your money is for.",
   "id": "/",
   "start_url": "/",
   "display": "standalone",

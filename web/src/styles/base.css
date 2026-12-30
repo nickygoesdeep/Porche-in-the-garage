@@ -250,7 +250,7 @@ h3:focus {
   font-size: 0.875rem;
 }
 .brand {
-  color: var(--action-text);
+  color: var(--ink);
   font-size: 1.125rem;
   font-weight: 600;
 }

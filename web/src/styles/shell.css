@@ -67,9 +67,6 @@ nav .bar-only {
   nav .brand {
     display: block;
     margin-right: 12px;
-    color: var(--ink);
-    font-size: 1.125rem;
-    font-weight: 600;
   }
   .tab {
     display: flex;
