@@ -1,6 +1,5 @@
-import { hasJobs } from './activity.js'
 import { balanceTransferPortion, splitCardCredit } from './cards.js'
-import { accountBalance, carriedDebt, isTracked, summary } from './ledger.js'
+import { accountBalance, carriedDebt, isTracked } from './ledger.js'
 import type { Cents, Ledger, Split, Txn } from './types.js'
 
 export interface PlannedTransfer {
@@ -71,18 +70,6 @@ export function offOldBalance(l: Ledger, t: Txn): Cents | null {
   return cardCreditPart(l, t, { without: [t.id, ...later.map((o) => o.id)], countsOnStart: t.counted })
 }
 const isAfter = (a: Txn, b: Txn): boolean => (a.createdAt === b.createdAt ? a.id > b.id : a.createdAt > b.createdAt)
-
-/**
- * How much of the money in among these rows can be given a job now: what it added to the free money, but never more than
- * the free money there is. Taking the rows out and looking again counts everything else that they changed, such as a
- * payment after a refund that then came off the old balance. Half of a transfer brought nothing in, so it is left out.
- */
-export function availableFrom(l: Ledger, rows: Txn[]): Cents {
-  const moneyIn = new Set(rows.filter((t) => t.amount > 0 && hasJobs(l, t)).map((t) => t.id))
-  const now = summary(l).noJobYet
-  const added = now - summary({ ...l, txns: l.txns.filter((t) => !moneyIn.has(t.id)) }).noJobYet
-  return Math.max(0, Math.min(added, now))
-}
 
 export function planTransfer(l: Ledger, t: PlannedTransfer, options: Options = {}): TransferPlan {
   const { fromAccountId, toAccountId, amount, date } = t

@@ -5,7 +5,7 @@ import { availableIn, jobAvailable, summary } from '../../core/src/ledger.js'
 import type { Cents, Ledger } from '../../core/src/types.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { settleWrite } from '../../data/settle.js'
-import { assignMoney, undoAgentAction, WriteError, type WriteErrorCode } from '../../data/writes.js'
+import { assignMoney, WriteError, type WriteErrorCode } from '../../data/writes.js'
 import { addTxn, DAY, refused, seed, type World } from './fixtures.js'
 import { createDb, type Caller, type Sql, type TestDb } from './harness.js'
 
@@ -106,12 +106,12 @@ describe('an assignment decided from figures on screen', () => {
 })
 
 describe('who may do it', () => {
-  const as = async (access: 'read' | 'edit'): Promise<Caller> => db.connect(w.me, access)
+  const as = async (access: 'read' | 'suggest'): Promise<Caller> => db.connect(w.me, access)
 
-  it('refuses a read-only AI, a revoked one, someone else and anyone signed out', async () => {
+  it('refuses an AI, whatever it may do, a revoked one, someone else and anyone signed out', async () => {
     const l = await load()
-    await fails(move(l, null, w.rent, 100, db.client(await as('read'))), 'not_allowed')
-    const gone = await as('edit')
+    for (const access of ['read', 'suggest'] as const) await fails(move(l, null, w.rent, 100, db.client(await as(access))), 'not_allowed')
+    const gone = await as('suggest')
     await mine((sql) => sql('update agent_grants set revoked_at = now() where client_id = $1', [gone.client_id]))
     await fails(move(l, null, w.rent, 100, db.client(gone)), 'not_allowed')
     // Their own free money is $0, so only the job can give them away. It must look as if it isn't there.
@@ -119,18 +119,6 @@ describe('who may do it', () => {
     await fails(assignMoney(other, { fromJobId: null, toJobId: w.rent, amount: 1, date: DAY, key: 'a', seen: { from: 0, to: 0 } }), 'not_found')
     await refused(db.as(null, (sql) => sql(`select assign_money(null, null, 1, '${DAY}', 'a', 0, 0)`)), 'permission denied')
     expect((await load()).assignments).toEqual([])
-  })
-
-  it('logs what an AI does, refuses it on old figures, and can be undone', async () => {
-    const ai = db.client(await as('edit'))
-    const l = await load()
-    await move(l, null, w.rent, 100, ai)
-    await fails(move(l, null, w.rent, 100, ai), 'figures_changed')
-    const log = await mine((sql) => sql('select call_id, table_name from agent_actions'))
-    expect(log).toMatchObject([{ table_name: 'assignments' }])
-    await undoAgentAction(me, log[0]!.call_id)
-    expect(await load()).toEqual(l)
-    await move(l, null, w.rent, 100)
   })
 
   it('leaves only one function of that name', async () => {

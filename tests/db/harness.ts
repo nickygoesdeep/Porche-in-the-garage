@@ -84,19 +84,32 @@ export interface TestDb {
   api(caller: Caller | null, request: Request): Promise<Response>
   person(): Promise<Caller>
   /** An AI connected to this person. */
-  connect(person: Caller, access: 'read' | 'edit'): Promise<Caller>
+  connect(person: Caller, access: 'read' | 'edit' | 'suggest'): Promise<Caller>
+  /** The migrations that `upTo` left out. */
+  finish(): Promise<void>
 }
 
-export async function createDb(): Promise<TestDb> {
+/**
+ * `before` puts rows there ahead of one migration, as they are in a database that has been in use. It runs as the owner.
+ * `upTo` is the last migration to apply, for what has to work between two of them.
+ */
+export async function createDb({ before, upTo }: { before?: { file: string; run: (sql: Sql) => Promise<void> }; upTo?: string | undefined } = {}): Promise<TestDb> {
   const pg = new PGlite()
   // Supabase runs 17. From 18 on, queued triggers run as a different role, which our rules depend on.
   const [server] = (await pg.query<{ version: string }>("select current_setting('server_version_num') as version")).rows
   if (!/^17\d{4}$/.test(server!.version)) throw new Error(`These tests must run on Postgres 17, not ${server!.version}`)
   await pg.exec(SUPABASE)
   await pg.exec('set role app_owner')
-  for (const file of readdirSync(MIGRATIONS).sort()) {
-    await pg.transaction((tx) => tx.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8')))
+  const files = readdirSync(MIGRATIONS).sort()
+  for (const file of [before?.file, upTo]) if (file && !files.includes(file)) throw new Error(`There is no migration ${file}`)
+  const now = upTo ? files.indexOf(upTo) + 1 : files.length
+  const apply = async (some: string[]) => {
+    for (const file of some) {
+      if (file === before?.file) await before.run(sqlOf(pg))
+      await pg.transaction((tx) => tx.exec(readFileSync(new URL(file, MIGRATIONS), 'utf8')))
+    }
   }
+  await apply(files.slice(0, now))
 
   const request = <T>(caller: Caller | null, run: (sql: Sql) => Promise<T>, ending?: string): Promise<T> =>
     pg.transaction(async (tx) => {
@@ -146,6 +159,7 @@ export async function createDb(): Promise<TestDb> {
           },
         },
       }),
+    finish: () => apply(files.splice(now)),
     api: (caller, request) => respond((run) => as(caller, run), request),
     async person() {
       const sub = randomUUID()
@@ -256,12 +270,18 @@ async function queryTable(sql: Sql, req: Request, table: string, url: URL, body:
     const limit = Math.min(Number(url.searchParams.get('limit') ?? rowCap), rowCap)
     return rows(`public.${table}`, `${filter} ${order ? `order by t.${name(order)} ${direction === 'desc' ? 'desc' : 'asc'}` : ''} limit ${limit}`)
   }
-  const changed = async (write: string) =>
-    (await sql(
+  const changed = async (write: string) => {
+    // Without being asked for the rows, Supabase doesn't read them back, so the rules on reading have no say.
+    if (!req.headers.get('prefer')?.includes('return=representation')) {
+      await sql(write, params)
+      return null
+    }
+    return (await sql(
       `with changed as (${write} returning *)
        select coalesce(json_agg(r), '[]') as result from (select ${columns.join(', ')} from changed t) r`,
       params,
     ))[0]!.result
+  }
   if (req.method === 'POST') {
     const names = Object.keys(JSON.parse(body!) as Row).map(name).join(', ')
     params.push(body)

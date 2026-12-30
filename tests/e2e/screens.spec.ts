@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { DAY0, test } from './clock.js'
-import { faults } from './faults.js'
+import { faint, faults } from './faults.js'
 import { expect, signIn } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
@@ -42,37 +42,6 @@ const noFaults = async (page: Page, w: World) => {
   })
   expect(all).toEqual({})
 }
-
-/** Words that can't be told from what is behind them: under 4.5:1, or 3:1 when they are large. */
-const faint = (page: Page) =>
-  page.evaluate(() => {
-    const parts = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number)
-    const light = (color: string) => {
-      const [r, g, b] = parts(color).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number]
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-    const behind = (from: Element) => {
-      for (let e: Element | null = from; e; e = e.parentElement) {
-        const color = getComputedStyle(e).backgroundColor
-        if (parts(color)[3] !== 0) return color
-      }
-      return 'rgb(255, 255, 255)'
-    }
-    const found: string[] = []
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-    while (walker.nextNode()) {
-      const element = walker.currentNode.parentElement!
-      // What can't be used is meant to look it, and a tile's level is behind its words without being around them.
-      if (!walker.currentNode.textContent!.trim() || element.closest('.unseen, .tile, script, style, option, :disabled') || !element.checkVisibility()) continue
-      const style = getComputedStyle(element)
-      const [low, high] = [light(style.color), light(behind(element))].sort((a, b) => a - b) as [number, number]
-      const size = parseFloat(style.fontSize)
-      const needed = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5
-      const ratio = (high + 0.05) / (low + 0.05)
-      if (ratio < needed) found.push(`${ratio.toFixed(2)}: ${walker.currentNode.textContent}`)
-    }
-    return found
-  })
 
 test('every main screen can be read in the dark', async ({ page, backend, person, clock }) => {
   const w = await world({ backend, person })

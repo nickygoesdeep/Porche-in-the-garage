@@ -94,7 +94,7 @@ interface RadioFieldProps<T extends string> {
   legend: string
   /** Hides the legend on screen when the page title already asks the question. */
   hideLegend?: boolean
-  options: { value: T; label: string; hint?: string }[]
+  options: { value: T; label: string; hint?: ReactNode }[]
   value: T | null
   onChange: (value: T) => void
   error?: string | undefined

@@ -8,6 +8,7 @@ import { supabase } from './lib/supabase.js'
 import { useDeviceTimezone } from './lib/timezones.js'
 import type { SetupDraft } from './lib/setupPlace.js'
 import { useKeptHere } from './lib/useKeptHere.js'
+import { useUnanswered } from './lib/useUnanswered.js'
 import { useLedger } from './lib/useLedger.js'
 import { usePlaceKeeper } from './lib/usePlaceKeeper.js'
 import { useOnline } from './lib/useOnline.js'
@@ -19,6 +20,7 @@ import { useWriter } from './lib/useWriter.js'
 import { Accounts } from './screens/Accounts.js'
 import { Activity } from './screens/Activity.js'
 import { AiLog } from './screens/AiLog.js'
+import { AiSuggestions } from './screens/AiSuggestions.js'
 import { Check } from './screens/Check.js'
 import { CheckIn, type Ticks } from './screens/CheckIn.js'
 import { DeleteAccount } from './screens/DeleteAccount.js'
@@ -102,6 +104,8 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   const isSetUp = state.kind === 'ready' && state.data.checkins.some((c) => c.finishedAt !== null)
   const setupKept = useKeptHere<SetupDraft>(userId, 'setup')
   const ticks = useKeptHere<Ticks>(userId, 'ticks')
+  const unanswered = useUnanswered(userId, 'unanswered')
+  const unansweredUndos = useUnanswered(userId, 'unanswered-undos')
   const [, keepSetup] = setupKept
   // Finished here or on another device.
   useEffect(() => {
@@ -152,7 +156,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
 
   const { data, stale } = state
   const readOnly = stale !== null || writer.saving
-  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, refresh, isSetUp }
+  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, unanswered, unansweredUndos, refresh, isSetUp }
   const notices = (more: ReactNode) => (
     // Always present, so that a change in it is read out.
     <div role="status" className="notices">
@@ -190,6 +194,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
         >
           {route === '/' && <Home />}
           {route === '/give' && <Give />}
+          {route === '/suggestions' && <AiSuggestions />}
           {route === '/jobs' && <Jobs />}
           {jobId && <JobPage jobId={jobId} />}
           {route === '/activity' && <Activity view={activity} onView={setActivity} />}

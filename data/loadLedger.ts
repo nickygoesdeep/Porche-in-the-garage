@@ -15,18 +15,18 @@ export class LoadError extends Error {
 
 export type Row = Record<string, any>
 
-/** Every row the caller may see, or every one where `only.column` is `only.is`. `key` tells rows apart. */
+/** Every row the caller may see, or every one where `only.column` is `only.is`, or one of them. `key` tells rows apart. */
 export async function readAll(
   db: SupabaseClient,
   table: string,
   columns: string,
-  only?: { column: string; is: string },
+  only?: { column: string; is: string | string[] },
   key = 'id',
 ): Promise<Row[]> {
   const rows: Row[] = []
   for (;;) {
     let query = db.from(table).select(columns).order(key).limit(PAGE_SIZE)
-    if (only) query = query.eq(only.column, only.is)
+    if (only) query = Array.isArray(only.is) ? query.in(only.column, only.is) : query.eq(only.column, only.is)
     const last = rows.at(-1)
     if (last) query = query.gt(key, last[key])
     const { data, error } = await query
@@ -124,11 +124,15 @@ function isWhole({ accounts, snapshots, txns, jobs, assignments }: Ledger): bool
   )
 }
 
+/** Until the last migration (0015) an AI can still have `edit`, from before it could only suggest. This version takes it for that. */
+export const accessNow = <T>(stored: T): T | 'suggest' => (stored === 'edit' ? 'suggest' : stored)
+
 /** What this caller may do, or null for nothing. */
-export async function loadAccess(db: SupabaseClient): Promise<'person' | 'edit' | 'read' | null> {
+export async function loadAccess(db: SupabaseClient): Promise<'person' | 'suggest' | 'read' | null> {
   const { data, error } = await db.rpc('my_access')
   if (error) throw new LoadError(error.code || 'network')
-  return data === 'person' || data === 'edit' || data === 'read' ? data : null
+  const access = accessNow(data)
+  return access === 'person' || access === 'suggest' || access === 'read' ? access : null
 }
 
 /** Without access every table looks empty, so an empty answer means nothing until this has passed. */

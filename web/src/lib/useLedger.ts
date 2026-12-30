@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { loadWaiting } from '../../../data/aiSuggestions.js'
 import { loadImports } from '../../../data/imports.js'
 import { loadLedger, LoadError } from '../../../data/loadLedger.js'
 import { loadCheckins, loadProfile } from '../../../data/profile.js'
@@ -19,10 +20,10 @@ export type LedgerState =
   | { kind: 'ready'; data: AppData; stale: 'offline' | 'failed' | null }
 
 async function loadAll(db: SupabaseClient): Promise<AppData> {
-  const [ledger, profile, checkins, promises, rules, imports, dismissed] = await Promise.all([
-    loadLedger(db), loadProfile(db), loadCheckins(db), loadPromises(db), loadRules(db), loadImports(db), loadDismissals(db),
+  const [ledger, profile, checkins, promises, rules, imports, dismissed, suggestions] = await Promise.all([
+    loadLedger(db), loadProfile(db), loadCheckins(db), loadPromises(db), loadRules(db), loadImports(db), loadDismissals(db), loadWaiting(db),
   ])
-  return { ledger, profile, checkins, promises, rules, imports, dismissed, loadedAt: Date.now() }
+  return { ledger, profile, checkins, promises, rules, imports, dismissed, suggestions, loadedAt: Date.now() }
 }
 
 /**

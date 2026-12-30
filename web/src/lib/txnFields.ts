@@ -37,6 +37,10 @@ export interface TxnErrors {
 
 export const CHOOSE_JOB = 'Choose a job, or "No job yet".'
 
+/** The choice, or empty when that job has been deleted since: it can't be kept, so another has to be chosen. */
+export const jobStillThere = (l: Ledger, choice: string, waiting?: ReadonlyMap<string, string>): string =>
+  choice === NO_JOB || waiting?.has(choice) || l.jobs.some((j) => j.id === choice) ? choice : ''
+
 export const emptyTxnFields = (accountId: string, today: string): TxnFields => ({
   accountId, direction: 'out', name: '', amount: '', date: today, inStart: false, parts: [{ choice: '', amount: '' }],
 })
@@ -72,8 +76,8 @@ export function partsLeft(l: Ledger, f: TxnFields, txn?: Txn): Cents | null {
 export const leftWords = (left: Cents): string =>
   left > 0 ? `${formatCents(left)} still needs a place.` : `That's ${formatCents(-left)} more than the whole amount.`
 
-/** `txn` is the row being changed, if it isn't a new one. */
-export function readTxnFields(l: Ledger, f: TxnFields, today: string, txn?: Txn): { value: NewTxn } | { errors: TxnErrors } {
+/** `txn` is the row being changed, if it isn't a new one. `waiting` are new jobs that only an AI has suggested so far, by id. */
+export function readTxnFields(l: Ledger, f: TxnFields, today: string, txn?: Txn, waiting?: ReadonlyMap<string, string>): { value: NewTxn } | { errors: TxnErrors } {
   const errors: TxnErrors = {}
   const name = f.name.trim()
   if (name === '') errors.name = 'Say who it was with.'
@@ -94,7 +98,7 @@ export function readTxnFields(l: Ledger, f: TxnFields, today: string, txn?: Txn)
     const isSplit = f.parts.length > 1
     const amounts = f.parts.map((p) => (isSplit ? readMoney(p.amount) : { cents: forJobs }))
     const choices = f.parts.map((p, i) => {
-      if (p.choice === '') return CHOOSE_JOB
+      if (jobStillThere(l, p.choice, waiting) === '') return CHOOSE_JOB
       return f.parts.findIndex((other) => other.choice === p.choice) < i ? 'That job is already in the list.' : undefined
     })
     if (choices.some(Boolean)) errors.parts = choices

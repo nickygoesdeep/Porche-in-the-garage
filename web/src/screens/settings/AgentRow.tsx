@@ -28,6 +28,7 @@ export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
   const readOnly = tools.isOffline || (tools.writer.saving && !tools.writer.unconfirmed)
   const name = agentName(agent.name)
   const day = (at: string) => formatDay(todayIn(timezone, new Date(at)), today)
+  const last = agent.lastChange
   const change = `change-${agent.clientId}`
   const end = `end-${agent.clientId}`
   return (
@@ -35,7 +36,10 @@ export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
       <h3>{name}</h3>
       <p>{ACCESS_NAMES[agent.access]}</p>
       <p className="hint">
-        Connected {day(agent.connectedAt)}. {agent.lastChangeAt ? `Last changed something ${day(agent.lastChangeAt)}.` : "It hasn't changed anything."}
+        Connected {day(agent.connectedAt)}.{' '}
+        {!last ? "You haven't approved anything from it."
+          : last.isDirect ? `It last changed something itself on ${day(last.at)}.`
+          : `You last approved something from it on ${day(last.at)}.`}
       </p>
       <div className="row-actions">
         <button {...panel.opener(change)} className="button text" disabled={readOnly} aria-label={`Change what ${name} may do`}>
@@ -59,12 +63,15 @@ export function AgentRow({ tools, agent, panel, onStart, onDone }: Props) {
   )
 }
 
+/** An AI's app often keeps the list of tools it got when a conversation began, or when it was connected. */
+const HOW_TO_START = "Start a new conversation with it. If it still can't suggest, disconnect it and connect it again in the AI's app."
+
 type ChangeProps = Pick<Props, 'tools' | 'agent' | 'onDone'> & { readOnly: boolean; name: string }
 
 function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
   const { db } = tools
   const [access, setAccess] = useState<Access>(agent.access)
-  const isRaising = access === 'edit' && agent.access !== 'edit'
+  const isRaising = access === 'suggest' && agent.access !== 'suggest'
   const save = useSaveWith({ ...tools, isApart: !isRaising })
   const mustWait = isRaising && tools.writer.unconfirmed !== null
   return (
@@ -77,12 +84,12 @@ function ChangeAccess({ tools, readOnly, agent, name, onDone }: ChangeProps) {
       onSubmit={() =>
         void save
           .run({ set: () => changeAccess(db, agent.clientId, access) })
-          .then((ok) => onDone(ok ? { tone: 'good', text: access === 'read' ? `${name} can now only look.` : `${name} can now look and make changes.` } : null))
+          .then((ok) => onDone(ok ? { tone: 'good', text: access === 'read' ? `${name} can now only look.` : `${name} can now look and suggest. ${HOW_TO_START}` } : null))
       }
     >
       <RadioField legend="What may it do?" hideLegend options={ACCESS_OPTIONS} value={access} onChange={setAccess} />
       <p>{NEVER}</p>
-      {mustWait && <p className="hint">Letting it make changes has to wait until we know whether your last change was saved.</p>}
+      {mustWait && <p className="hint">Letting it suggest has to wait until we know whether your last change was saved.</p>}
     </Form>
   )
 }
@@ -99,8 +106,8 @@ function Disconnect({ tools, readOnly, agent, name, onStart, onDone, onCancel }:
     const isClosed = await closeSignIn(db.auth, agent.clientId)
     await onDone(
       isClosed
-        ? { tone: 'good', text: `${name} is disconnected. It can't see or change anything here.` }
-        : { tone: 'warning', text: `${name} can't see or change anything here any more, but its sign-in couldn't be ended. Press "Finish disconnecting" to try that again.` },
+        ? { tone: 'good', text: `${name} is disconnected. It can't see or suggest anything here.` }
+        : { tone: 'warning', text: `${name} can't see or suggest anything here any more, but its sign-in couldn't be ended. Press "Finish disconnecting" to try that again.` },
     )
   }
   return (
@@ -115,7 +122,7 @@ function Disconnect({ tools, readOnly, agent, name, onStart, onDone, onCancel }:
         </button>
       }
     >
-      <p>It loses its access to your money at once. What it changed stays, and so does your log of it. What it has already read stays with the company that runs it.</p>
+      <p>It loses its access to your money at once. What you approved stays, and so does your log of it. Anything it suggested stays for you to decide. What it has already read stays with the company that runs it.</p>
     </Form>
   )
 }

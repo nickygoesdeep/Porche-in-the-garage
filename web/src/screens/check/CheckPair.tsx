@@ -7,7 +7,7 @@ import { dismiss } from '../../../../data/suggestions.js'
 import { saveTransfer } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { joinPlan } from '../../lib/transferFields.js'
-import { CHOOSE_JOB } from '../../lib/txnFields.js'
+import { CHOOSE_JOB, jobStillThere } from '../../lib/txnFields.js'
 import { nameOf } from '../../lib/txnWords.js'
 import { useSave } from '../../lib/useSave.js'
 import { SaveError } from '../../ui/Form.js'
@@ -27,7 +27,7 @@ export function CheckPair({ pair, onDone }: Props) {
   const [choice, setChoice] = useState<string | null>(null)
   const [tried, setTried] = useState(false)
   const { plan, outDebtPortion, inDebtPortion, splits } = joinPlan(ledger, out, back, choice ?? undefined)
-  const job = choice ?? splits[0]?.jobId ?? ''
+  const job = jobStillThere(ledger, choice ?? splits[0]?.jobId ?? '')
   const asksJob = plan.jobs === 'any'
   const accountOf = (t: Txn) => ledger.accounts.find((a) => a.id === t.accountId)?.name ?? 'an account'
 

@@ -74,6 +74,7 @@ describe('readTransferFields', () => {
   it('takes money for a loan from the job they choose, which starts as the loan’s own', () => {
     expect(value({ to: 'loan' })).toMatchObject({ description: 'Loan payment', splits: [{ jobId: 'loanDebt', amount: usd(-350) }] })
     expect(value({ to: 'loan', choice: 'dining' })).toMatchObject({ splits: [{ jobId: 'dining', amount: usd(-350) }] })
+    expect(errors({ to: 'loan', choice: 'gone' })).toEqual({ choice: 'Choose a job, or "No job yet".' })
     expect(value({ to: 'loan', choice: 'none' })).toMatchObject({ splits: [{ jobId: null, amount: usd(-350) }] })
   })
 

@@ -18,6 +18,7 @@ export const EXPORTED = {
   promises: 'id',
   agent_grants: 'id',
   agent_actions: 'id',
+  ai_suggestions: 'id',
   settled_keys: 'key',
 } as const
 

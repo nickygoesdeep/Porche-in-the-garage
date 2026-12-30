@@ -23,6 +23,15 @@ describe('sortRows', () => {
     expect(sort([one!, two!], [one!, two!])).toMatchObject({ fresh: [], already: [one, two] })
   })
 
+  it('settles a tie by what was added by hand first, and then by the order of the file', () => {
+    const [late, early] = [txn('checking', usd(-5), { id: 'late', date: '2026-01-12' }), txn('checking', usd(-5), { id: 'early', date: '2026-01-08' })]
+    const rows = file(['2026-01-10', -5, 'A'], ['2026-01-06', -5, 'B'])
+    // Were the 10th paired with the 8th, the 6th would look new.
+    expect(sort(rows, [], ledger({ accounts, txns: [late, early] })).typed).toEqual([{ row: rows[0], txn: late }, { row: rows[1], txn: early }])
+    const both = file(['2026-01-10', -5, 'A'], ['2026-01-06', -5, 'B'])
+    expect(sort(both, [], ledger({ accounts, txns: [early] })).typed).toEqual([{ row: both[0], txn: early }])
+  })
+
   it('points out rows that look like ones added by hand, one for one, nearest date first', () => {
     const mine = txn('checking', usd(-4.75), { id: 'typed', date: '2026-01-02' })
     const rows = file(['2026-01-05', -4.75, 'A'], ['2026-01-03', -4.75, 'B'], ['2026-01-03', -4.7, 'C'], ['2026-01-07', -4.75, 'D'])

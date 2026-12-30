@@ -8,23 +8,28 @@ export interface Effects {
   bills: { jobId: string; from: string | null; to: string | null }[]
   /** Jobs below zero, by more than they were. */
   overspent: { jobId: string; by: Cents }[]
+  /** Archived jobs that got money, with all that they hold then. It is out of sight there. */
+  archived: { jobId: string; holds: Cents }[]
 }
 
 export function effects(before: Ledger, after: Ledger): Effects {
-  const found: Effects = { bills: [], overspent: [] }
+  const found: Effects = { bills: [], overspent: [], archived: [] }
   for (const job of after.jobs) {
     const was = before.jobs.find((j) => j.id === job.id)
-    if (!was || job.archived) continue
-    const available = jobAvailable(after, job.id)
-    if (available < 0 && available < jobAvailable(before, job.id)) found.overspent.push({ jobId: job.id, by: -available })
-    if (job.kind !== 'bill') continue
+    const [had, available] = [jobAvailable(before, job.id), jobAvailable(after, job.id)]
+    if (job.archived) {
+      if (available > 0 && available > had) found.archived.push({ jobId: job.id, holds: available })
+      continue
+    }
+    if (available < 0 && available < had) found.overspent.push({ jobId: job.id, by: -available })
+    if (job.kind !== 'bill' || !was) continue
     const [from, to] = [billStatus(was, before).nextDue, billStatus(job, after).nextDue]
     if (from !== to) found.bills.push({ jobId: job.id, from, to })
   }
   return found
 }
 
-type Change = Partial<Pick<Txn, 'date' | 'amount' | 'counted' | 'splits' | 'debtPortion'>>
+type Change = Partial<Pick<Txn, 'date' | 'amount' | 'counted' | 'splits' | 'debtPortion' | 'confirmed'>>
 
 /** Whether a row counts, by the database's rule: after the account's first day always, on it only if the person says so. */
 function counted(l: Ledger, { accountId, date }: { accountId: string; date: string }, wanted: boolean): boolean {
@@ -42,7 +47,7 @@ export const withEdit = (l: Ledger, id: string, change: Change): Ledger => ({
   }),
 })
 
-type NewRow = Pick<Txn, 'accountId' | 'date' | 'amount'> & { counted?: boolean; splits?: Split[]; debtPortion?: Cents; transferId?: string }
+type NewRow = Pick<Txn, 'accountId' | 'date' | 'amount'> & Partial<Pick<Txn, 'id' | 'description' | 'merchant' | 'confirmed'>> & { counted?: boolean; splits?: Split[]; debtPortion?: Cents; transferId?: string }
 
 /** The ledger with rows added. */
 export const withNew = (l: Ledger, ...rows: NewRow[]): Ledger => ({

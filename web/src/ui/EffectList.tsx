@@ -1,4 +1,6 @@
 import { effects } from '../../../core/src/changes.js'
+import { summary } from '../../../core/src/ledger.js'
+import { missingWords } from '../../../core/src/suggest.js'
 import type { Ledger } from '../../../core/src/types.js'
 import type { ReactNode } from 'react'
 import type { Done } from '../lib/activityView.js'
@@ -7,7 +9,7 @@ import { effectWords, type EffectLine } from '../lib/effectWords.js'
 import { linkTo } from '../lib/useRoute.js'
 import { Icon } from './Icon.js'
 
-const Line = ({ line, children }: { line: EffectLine; children?: ReactNode }) => (
+const Line = ({ line, children }: { line: Pick<EffectLine, 'tone' | 'text'>; children?: ReactNode }) => (
   <li className={line.tone === 'warning' ? 'warning' : 'effect'}>
     <Icon name={line.tone === 'warning' ? 'warning' : 'jobs'} />
     <span>
@@ -34,8 +36,10 @@ export function WillDo({ after }: { after: Ledger }) {
 }
 
 /** What was just saved, and what it did elsewhere. Always there, so that a change in it is read out. */
-export function DidDo({ done }: { done: Done | null }) {
+export function DidDo({ done, isUndo = false }: { done: Done | null; isUndo?: boolean }) {
   const { data, today } = useApp()
+  /** Undoing one can take money that jobs already hold. */
+  const isTooMuch = isUndo && summary(data.ledger).noJobYet < 0
   const lines = done ? effectWords(data.ledger, effects(done.before, data.ledger), today, 'did') : []
   return (
     <div role="status">
@@ -45,8 +49,9 @@ export function DidDo({ done }: { done: Done | null }) {
             <Icon name="check" />
             <span>{done.text}</span>
           </p>
-          {lines.length > 0 && (
+          {(lines.length > 0 || isTooMuch) && (
             <ul className="effects">
+              {isTooMuch && <Line line={{ tone: 'warning', text: `${missingWords(data.ledger)}.` }} />}
               {lines.map((line) => (
                 <Line key={line.text} line={line}>
                   {line.cover ? <a {...linkTo(`/jobs/${line.jobId}`)}>Cover it</a> : <a {...linkTo(`/jobs/${line.jobId}`)}>See it</a>}

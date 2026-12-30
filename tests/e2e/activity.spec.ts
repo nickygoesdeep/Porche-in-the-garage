@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test'
-import { addDays, addMonths, formatDay } from '../../core/src/dates.js'
+import { addDays, addMonths, formatDay, formatDueDay } from '../../core/src/dates.js'
 import { accountBalance, summary } from '../../core/src/ledger.js'
 import type { Txn } from '../../core/src/types.js'
 import { enterBalance } from '../../data/accounts.js'
 import { dismiss, loadDismissals } from '../../data/suggestions.js'
+import { removeJob } from '../../data/jobs.js'
 import { loadRules } from '../../data/rules.js'
 import { addTxns, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
 import { faults } from './faults.js'
@@ -381,11 +382,11 @@ test.describe('changing', () => {
     await activity(page)
     await openRow(page, 'Nimbus Mobile')
     await button(page, 'Delete').click()
-    const next = formatDay(addMonths(today, 1), today)
-    await expect(page.getByText(`Phone will next be due ${formatDay(today, today)} instead of ${next}.`)).toBeVisible()
+    const next = formatDueDay(addMonths(today, 1), today)
+    await expect(page.getByText(`Phone will next be due ${formatDueDay(today, today)} instead of ${next}.`)).toBeVisible()
     await button(page, 'Delete it').click()
     await expect(heading(page, 'Activity')).toBeVisible()
-    await expect(page.getByText(`Phone is now next due ${formatDay(today, today)}. It was ${next}.`)).toBeVisible()
+    await expect(page.getByText(`Phone is now next due ${formatDueDay(today, today)}. It was ${next}.`)).toBeVisible()
     expect((await w.load()).txns).toEqual([])
   })
 
@@ -589,6 +590,82 @@ test.describe('changing', () => {
     await button(page, 'Save as a transfer').click()
     await expect(page.getByText('Saved as one transfer.')).toBeVisible()
     expect((await w.load()).txns).toHaveLength(2)
+  })
+})
+
+test.describe('a job deleted on another device after it was chosen has to be chosen again', () => {
+  const CHOOSE = 'Choose a job, or "No job yet".'
+  /** Then loads everything again, as coming back online does. */
+  const remove = async (w: World, network: { setOffline(on: boolean): Promise<void> }) => {
+    await removeJob(w.db, w.jobs.Fun!)
+    await network.setOffline(true)
+    await network.setOffline(false)
+  }
+  const isAskedAgain = async (page: Page, label: string, press: string, error = CHOOSE) => {
+    const job = page.getByLabel(label, { exact: true })
+    await expect(job.locator('option:checked')).toHaveText('Choose a job')
+    await button(page, press).click()
+    await expect(page.getByText(error, { exact: true })).toBeVisible()
+    await expect(job).toHaveAttribute('aria-invalid', 'true')
+  }
+  const start = async (where: Where) => {
+    const w = await everyday(where)
+    await w.account('Car loan', 'loan', usd(-900))
+    await w.job('Fun', 'spending')
+    return w
+  }
+  const FROM = 'Which job does the money come from?'
+
+  test('on a new purchase', async ({ page, backend, person, network }) => {
+    const w = await start({ backend, person })
+    await signIn(page)
+    await activity(page)
+    await button(page, 'Add').click()
+    await page.getByLabel('Who did you pay?').fill('Corner Cafe')
+    await page.getByLabel('Amount', { exact: true }).fill('8')
+    await page.getByLabel('Which job is it for?').selectOption({ label: 'Fun ($0)' })
+    await remove(w, network)
+    await isAskedAgain(page, 'Which job is it for?', 'Add it')
+    expect((await w.load()).txns).toHaveLength(0)
+  })
+
+  test('on a purchase to check', async ({ page, backend, person, network }) => {
+    const w = await start({ backend, person })
+    await add(w, 'Corner Cafe', -8)
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await page.getByLabel('Job', { exact: true }).selectOption({ label: 'Fun ($0)' })
+    await remove(w, network)
+    await isAskedAgain(page, 'Job', 'Save', 'Choose a job.')
+    expect((await find(w, 'Corner Cafe')).splits).toEqual([{ jobId: null, amount: usd(-8) }])
+  })
+
+  test('on a row that becomes a transfer', async ({ page, backend, person, network }) => {
+    const w = await start({ backend, person })
+    await add(w, 'Loan Co', -100)
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Loan Co')
+    await button(page, "It's a move between my accounts").click()
+    await page.getByLabel('Which account did it go to?').selectOption({ label: 'Car loan' })
+    await page.getByLabel(FROM).selectOption({ label: 'Fun ($0)' })
+    await remove(w, network)
+    await isAskedAgain(page, FROM, 'Save as a transfer')
+    expect((await w.load()).txns).toHaveLength(1)
+  })
+
+  test('on two rows that look like one transfer', async ({ page, backend, person, network }) => {
+    const w = await start({ backend, person })
+    await add(w, 'Loan Co', -100)
+    await add(w, 'Payment', 100, { on: 'Car loan' })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await page.getByLabel(FROM).selectOption({ label: 'Fun ($0)' })
+    await remove(w, network)
+    await isAskedAgain(page, FROM, "It's one transfer")
+    expect((await w.load()).txns.every((t) => t.transferId === null)).toBe(true)
   })
 })
 

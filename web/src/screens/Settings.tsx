@@ -29,7 +29,8 @@ export function Settings({ tools }: { tools: AccountTools }) {
           <TimezoneForm />
         </section>
       )}
-      <ConnectedAis tools={tools} loadedAt={data.loadedAt} />
+      {/* Before setup is finished there is no page to look them over on. */}
+      <ConnectedAis tools={tools} loadedAt={data.loadedAt} waiting={isSetUp ? (data.suggestions?.length ?? 0) : 0} />
       <DataAndAccount tools={tools} />
     </>
   )
@@ -40,7 +41,7 @@ export const AccountOnly = ({ tools, problem }: { tools: AccountTools; problem: 
   <>
     <Title>Your account</Title>
     {problem}
-    <ConnectedAis tools={tools} loadedAt={null} />
+    <ConnectedAis tools={tools} loadedAt={null} waiting={0} />
     <DataAndAccount tools={tools} />
   </>
 )

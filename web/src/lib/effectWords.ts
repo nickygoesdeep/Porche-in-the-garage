@@ -1,8 +1,10 @@
 import type { Effects } from '../../../core/src/changes.js'
-import { formatDay } from '../../../core/src/dates.js'
+import { formatDueDay } from '../../../core/src/dates.js'
+import { MOST_NAME } from '../../../core/src/limits.js'
 import { formatCents } from '../../../core/src/money.js'
 import type { Ledger } from '../../../core/src/types.js'
 import type { Words } from './jobWords.js'
+import { plainText } from './plainText.js'
 
 /** `jobId` is the job it is about. `cover` is set when it is overspent, so that covering it can be offered. */
 export interface EffectLine extends Words {
@@ -12,12 +14,15 @@ export interface EffectLine extends Words {
 
 /** What a change does elsewhere: before it is made (`will`), or after (`did`). */
 export function effectWords(l: Ledger, e: Effects, today: string, tense: 'will' | 'did'): EffectLine[] {
-  const nameOf = (id: string) => l.jobs.find((j) => j.id === id)?.name ?? 'A job'
-  const day = (date: string) => formatDay(date, today)
+  const nameOf = (id: string) => plainText(l.jobs.find((j) => j.id === id)?.name ?? 'A job', MOST_NAME)
+  const day = (date: string) => formatDueDay(date, today)
   const isDone = tense === 'did'
   return [
     ...e.overspent.map(({ jobId, by }): EffectLine => ({
       jobId, cover: true, tone: 'warning', text: `${nameOf(jobId)} ${isDone ? 'is' : 'will be'} overspent by ${formatCents(by)}.`,
+    })),
+    ...e.archived.map(({ jobId, holds }): EffectLine => ({
+      jobId, cover: false, tone: 'warning', text: `${nameOf(jobId)} is archived, and ${isDone ? 'now holds' : 'will hold'} ${formatCents(holds)}.`,
     })),
     ...e.bills.map(({ jobId, from, to }): EffectLine => {
       const name = nameOf(jobId)

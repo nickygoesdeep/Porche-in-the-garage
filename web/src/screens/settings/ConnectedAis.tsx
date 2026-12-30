@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AccountTools } from '../../lib/accountTools.js'
 import { agentName } from '../../lib/plainText.js'
+import { count } from '../../lib/signed.js'
 import { closeSignIn, useAgents, type OpenSignIn } from '../../lib/useAgents.js'
 import type { Words as Said } from '../../lib/jobWords.js'
 import { usePanel } from '../../lib/usePanel.js'
@@ -10,8 +11,16 @@ import { Words } from '../../ui/Words.js'
 import { AgentRow } from './AgentRow.js'
 import { HowToConnect } from './HowToConnect.js'
 
-/** Which AIs can read this person's money, and what each may do. `loadedAt` is null when the money couldn't be loaded. */
-export function ConnectedAis({ tools, loadedAt }: { tools: AccountTools; loadedAt: number | null }) {
+interface Props {
+  tools: AccountTools
+  /** Null when the money couldn't be loaded. */
+  loadedAt: number | null
+  /** How many suggestions there are to decide on. */
+  waiting: number
+}
+
+/** Which AIs can read this person's money, and what each may do. */
+export function ConnectedAis({ tools, loadedAt, waiting }: Props) {
   const { db, isOffline } = tools
   const { state, reload } = useAgents(db, loadedAt)
   const panel = usePanel()
@@ -76,9 +85,14 @@ export function ConnectedAis({ tools, loadedAt }: { tools: AccountTools; loadedA
         </>
       )}
       <div role="status">{said && <Words said={said} />}</div>
-      {/* Both are about jobs and accounts by name, or for later. */}
+      {/* The links lead to jobs and accounts by name, and connecting one can wait until the money loads. */}
       {loadedAt !== null && (
         <>
+          {waiting > 0 && (
+            <a {...linkTo('/suggestions')} className="button text start-line">
+              Look over {count(waiting, 'suggestion')}
+            </a>
+          )}
           <a {...linkTo('/settings/ai-log')} className="button text start-line">
             See what AIs have changed
           </a>

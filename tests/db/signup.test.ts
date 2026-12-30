@@ -66,7 +66,7 @@ describe('the list and the switch', () => {
     const callers: [string, Caller | null][] = [
       ['signed out', null],
       ['a person', me],
-      ['an AI that may edit', await db.connect(me, 'edit')],
+      ['an AI that may suggest', await db.connect(me, 'suggest')],
     ]
     for (const [name, caller] of callers) {
       for (const text of [

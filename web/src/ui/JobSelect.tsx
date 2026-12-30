@@ -4,6 +4,7 @@ import { JOB_GROUPS, jobsInOrder } from '../../../core/src/listOrder.js'
 import { formatCents } from '../../../core/src/money.js'
 import type { Job } from '../../../core/src/types.js'
 import { useApp } from '../lib/app.js'
+import { jobStillThere } from '../lib/txnFields.js'
 import { SelectField } from './fields.js'
 
 interface Props {
@@ -16,13 +17,16 @@ interface Props {
   mustChoose?: boolean
   /** A job to list before the others, because it is the likely one. It isn't chosen for them. */
   first?: Job | undefined
+  /** New jobs that an AI suggested and nobody has approved yet, by id. */
+  waiting?: ReadonlyMap<string, string> | undefined
 }
 
 /** Any job, with what it holds, or "No job yet". Nothing is chosen for them. */
-export function JobSelect({ label, value, onChange, error, mustChoose, first }: Props) {
+export function JobSelect({ label, value: chosen, onChange, error, mustChoose, first, waiting }: Props) {
   const { ledger } = useApp().data
   const jobs = jobsInOrder(ledger.jobs).filter((j) => !j.archived)
-  const other = value !== '' && value !== NO_JOB && !jobs.some((j) => j.id === value)
+  const value = jobStillThere(ledger, chosen, waiting)
+  const archived = ledger.jobs.find((j) => j.id === value && j.archived)
   return (
     <SelectField label={label} value={value} onChange={onChange} error={error}>
       {value === '' && <option value="">Choose a job</option>}
@@ -46,7 +50,16 @@ export function JobSelect({ label, value, onChange, error, mustChoose, first }: 
           </optgroup>
         )
       })}
-      {other && <option value={value}>{ledger.jobs.find((j) => j.id === value)?.name ?? 'A removed job'} (archived)</option>}
+      {waiting && waiting.size > 0 && (
+        <optgroup label="Not approved yet">
+          {[...waiting].map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {archived && <option value={value}>{archived.name} (archived)</option>}
     </SelectField>
   )
 }

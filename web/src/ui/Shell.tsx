@@ -18,7 +18,7 @@ const tabOf = (route: Route): Route => {
   if (route.startsWith('/jobs/')) return '/jobs'
   if (route.startsWith('/activity/')) return '/activity'
   if (route.startsWith('/settings/')) return '/settings'
-  return route === '/give' ? '/' : route
+  return route === '/give' || route === '/suggestions' ? '/' : route
 }
 
 /** Four tabs along the bottom of a phone, or a rail down the side from 900 wide. */

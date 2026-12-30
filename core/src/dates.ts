@@ -59,3 +59,10 @@ export function formatDay(date: string, today: string): string {
   const far = date > addDays(today, NEEDS_YEAR_DAYS) || date < addDays(today, -NEEDS_YEAR_DAYS)
   return `${monthName(date).slice(0, 3)} ${day}${far ? `, ${year}` : ''}`
 }
+
+/** A due date the person is asked to decide on: "Jun 1", or "Jun 1, 2027" when that is another year or already past. */
+export function formatDueDay(date: string, today: string): string {
+  const { year, day } = parts(date)
+  const goesWithoutSaying = date >= today && year === parts(today).year
+  return `${monthName(date).slice(0, 3)} ${day}${goesWithoutSaying ? '' : `, ${year}`}`
+}

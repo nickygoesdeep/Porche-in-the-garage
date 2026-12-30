@@ -51,15 +51,24 @@ export const Privacy = () => (
         <li>From Google, when you sign in: your email address, the name and picture on your Google account, and Google's own number for it. We never see your Google password.</li>
         <li>
           What you enter: your accounts and their balances, transactions, jobs and how you move money between them, promises, check-ins, rules,
-          suggestions you turn down, your timezone and your check-in day. This includes anything private you write in a name or a description.
+          the app's own suggestions you turn down, your timezone and your check-in day. This includes anything private you write in a name or a description.
         </li>
         <li>
           From a bank file you choose: the rows you bring in, with when you did and for which account. For each account we also remember how the columns of its
           bank files are laid out, so that you choose them only once. The file itself is read on your device and isn't sent to us.
         </li>
         <li>
-          If you connect an AI: its name, what it may do, when you connected and disconnected it, and each change it made with what was there before. This stays
-          after you disconnect it, so that you can still see and undo what it did, until you delete your account.
+          If you connect an AI: its name, what it may do, and when you connected and disconnected it. This stays after you disconnect it, and so do the two
+          things below, until you delete your account.
+        </li>
+        <li>
+          What an AI suggests, whether or not you approve it. If you decline a suggestion, or the AI takes it back, the changes in it are deleted from the live
+          database. The AI's name, what kind of suggestion it was, its heading and reason, when it came and what became of it stay, with codes that tell whether
+          the same one is sent again.
+        </li>
+        <li>
+          A log of what you approved: each row it changed, as it was before and after, with the AI's name, when, and whether you undid it. This lets you see it
+          and undo it. The log and the suggestions stay even if you delete the purchase or the job it was about.
         </li>
         <li>Made by the app: a random number for your calendar reminder, so that a calendar can tell yours from anyone else's. It says nothing about you.</li>
       </ul>
@@ -80,8 +89,8 @@ export const Privacy = () => (
     </Part>
     <Part title="On your device">
       <p>
-        So that you can look at your money offline, a copy of it is kept in your browser, along with your sign-in. The copy is not encrypted: someone who can
-        use your unlocked device could read it. Signing out deletes it, so sign out on a device you share. We use this storage only to make the app work, not to
+        So that you can look at your money offline, a copy of it, and of AI suggestions waiting for you if they fit, is kept in your browser, along with your
+        sign-in. The copy is not encrypted: someone who can use your unlocked device could read it. Signing out deletes it, so sign out on a device you share. We use this storage only to make the app work, not to
         follow you, and there are no analytics or advertising trackers.
       </p>
       <p>
@@ -91,9 +100,10 @@ export const Privacy = () => (
     </Part>
     <Part title="If you connect an AI">
       <p>
-        Nothing is shared with an AI unless you connect one and say yes. Then it can see {WHAT_AN_AI_SEES}. {WHO_YOU_ARE} It can make
-        changes only if you allowed that. What it reads goes to the company that runs it, and from then on that company's own terms and privacy policy apply. We
-        can't take back what it has already read. You can change what it may do, or disconnect it, in Settings, and that counts from its next request.
+        Nothing is shared with an AI unless you connect one and say yes. Then it can see {WHAT_AN_AI_SEES}. {WHO_YOU_ARE} It can suggest changes only if you
+        allowed that, and nothing changes until you approve it here. What it reads goes to the company that runs it, and from then on that company's own
+        terms and privacy policy apply. We can't take back what it has already read. Declining or deleting something here, or deleting your account, doesn't
+        delete any copy that company has. You can change what it may do, or disconnect it, in Settings, and that counts from its next request.
       </p>
     </Part>
     <Part title="Who else can see it">
@@ -103,10 +113,13 @@ export const Privacy = () => (
       </p>
     </Part>
     <Part title="Your copy, and deleting">
-      <p>In Settings you can download everything the app stores about your money, whenever you're online.</p>
       <p>
-        You can also delete your account there. That removes your sign-in and every row of yours from the app's own tables in the live database. Backups are separate:
-        Supabase says it keeps daily backups for 7 days on the plan we use, so your data can remain in those until they expire.{' '}
+        In Settings you can download everything the app stores about your money, whenever you're online. That file also holds the AIs you connected, what they
+        suggested and the log of what you approved. A declined suggestion is in it without its changes.
+      </p>
+      <p>
+        You can also delete your account there. That removes your sign-in and every row of yours from the app's own tables in the live database, what AIs
+        suggested and the log with them. Backups are separate: Supabase says it keeps daily backups for 7 days on the plan we use, so your data can remain in those until they expire.{' '}
         <Gap>backup period to be confirmed by the owner</Gap>
       </p>
       <p>
@@ -139,7 +152,7 @@ export const Terms = () => (
       <ul className="points">
         <li>A place to write down what you have, and to give every dollar a job.</li>
         <li>It has no connection to your bank and can't move real money. Moving money between jobs only changes your plan.</li>
-        <li>Its figures come from what you type in, bring in, or let an AI enter. Check them against your bank before you rely on them.</li>
+        <li>Its figures come from what you type in, bring in, or approve from an AI. Check them against your bank before you rely on them.</li>
       </ul>
     </Part>
     <Part title="Not financial advice">
@@ -157,8 +170,9 @@ export const Terms = () => (
     </Part>
     <Part title="AIs you connect">
       <p>
-        An AI you connect is made by another company, under its own terms. It can misunderstand you. If you let one make changes, look at what it did: each
-        change is listed in Settings, and can be undone there unless something has changed since.
+        An AI you connect is made by another company, under its own terms. It can misunderstand you. If you let one suggest changes, look at each one before
+        you approve it. What changed is listed in Settings, and can be undone there. If you have changed something since, you are asked first what to keep, and
+        some of it may have to stay.
       </p>
     </Part>
     <Part title="No promises about being perfect">

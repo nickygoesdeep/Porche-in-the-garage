@@ -104,7 +104,7 @@ export function jobAvailable(l: Ledger, jobId: string): Cents {
 }
 
 /** `jobAvailable` of every job, in one pass, since each looks through years of rows. */
-function allAvailable(l: Ledger): Map<string, Cents> {
+export function allAvailable(l: Ledger): Map<string, Cents> {
   const held = new Map(l.jobs.map((j) => [j.id, 0]))
   const add = (jobId: string | null, amount: Cents) => {
     const now = jobId === null ? undefined : held.get(jobId)

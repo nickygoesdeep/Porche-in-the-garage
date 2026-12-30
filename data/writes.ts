@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { changeJob, toJobRow, type JobPatch } from '../core/src/changeJob.js'
 import type { Checkin } from '../core/src/checkin.js'
 import type { CsvMap, DraftTxn } from '../core/src/csv.js'
 import type { Promise_ } from '../core/src/promises.js'
-import { editBill } from '../core/src/editBill.js'
 import { billStatus, dueDateAfter } from '../core/src/shortfall.js'
 import type { Assignment, Cents, Job, Split, Txn } from '../core/src/types.js'
 import { loadLedger, toAssignment, toCheckin, toJob } from './loadLedger.js'
@@ -11,6 +11,7 @@ const MESSAGES = {
   not_allowed: "This connection isn't allowed to do that.",
   not_found: "That couldn't be found. It may have been deleted.",
   not_enough_money: "There isn't enough money for that.",
+  leaves_short: 'That would leave your jobs with more than you have, so nothing was done.',
   splits_do_not_match: "The parts don't add up to the transaction.",
   too_many_splits: 'A transaction can have at most 100 parts.',
   job_not_allowed: "That transaction can't be taken from that job.",
@@ -30,6 +31,8 @@ const MESSAGES = {
   already_undone: 'That was already undone.',
   duplicate: 'That already exists.',
   already_answered: "You've already answered that one, here or on another device. Nothing was added.",
+  too_many: 'There are too many suggestions waiting, or too many came in one day.',
+  already_decided: 'That was already decided, here or on another device.',
   invalid: "Some of those details aren't valid.",
   cancelled: 'Nothing was saved. Check the figures, then save it again.',
   partly_saved: "Only part of that was saved. What's left is still here.",
@@ -44,6 +47,7 @@ const REST: Partial<Record<WriteErrorCode, string>> = {
   not_found: "Something in the rest couldn't be found. It may have been deleted.",
   figures_changed: 'Then the figures changed. Check them, then try again.',
   changed_since: "Something in the rest has changed. What's left is still here, so check it before trying again.",
+  leaves_short: "The rest would leave your jobs with more than you have, so it wasn't done.",
   unconfirmed: "We couldn't confirm the rest. What you see now is up to date, so check it before trying again.",
   cancelled: "What's left is still here.",
   failed: "What's left is still here.",
@@ -200,17 +204,6 @@ export interface GivenJobs {
 export async function giveJobs(db: SupabaseClient, rows: GivenJobs[]): Promise<void> {
   await call(db, 'give_jobs', {
     p_rows: rows.map((r) => ({ id: r.txn.id, splits: toSplitRows(r.splits), debt_portion: r.debtPortion ?? null })),
-    p_seen: rows.map((r) => toSeen(r.txn)),
-  })
-}
-
-/**
- * Gives rows their jobs for the person to look over, so none of them is confirmed after it: all of them, or none if
- * any is no longer as it was seen. At most 100.
- */
-export async function proposeJobs(db: SupabaseClient, rows: Omit<GivenJobs, 'debtPortion'>[]): Promise<void> {
-  await call(db, 'propose_jobs', {
-    p_rows: rows.map((r) => ({ id: r.txn.id, splits: toSplitRows(r.splits) })),
     p_seen: rows.map((r) => toSeen(r.txn)),
   })
 }
@@ -390,37 +383,19 @@ export async function finishCheckin(db: SupabaseClient, c: FinishCheckin): Promi
   return toCheckin(row)
 }
 
-/** Undoes everything one AI call wrote, or throws and changes nothing. */
-export async function undoAgentAction(db: SupabaseClient, callId: string): Promise<void> {
-  await call(db, 'undo_agent_action', { p_call_id: callId })
-}
-
-export type JobPatch = Partial<Pick<Job, 'name' | 'target' | 'dueDate' | 'repeat' | 'archived'>>
+export type { JobPatch }
 
 /** What a bill's schedule was worked out from. */
 const BILL_FIELDS = ['target', 'dueDate', 'repeat', 'paidThrough', 'paymentsAfter'] as const
-/** All that can ever change about a job. */
-const JOB_FIELDS = [...BILL_FIELDS, 'name', 'archived'] as const
-
-const toJobRow = ({ dueDate, paidThrough, paymentsAfter, ...rest }: Partial<Job>) => ({
-  ...rest,
-  ...(dueDate !== undefined && { due_date: dueDate }),
-  ...(paidThrough !== undefined && { paid_through: paidThrough }),
-  ...(paymentsAfter !== undefined && { payments_after: paymentsAfter }),
-})
 
 /**
- * Changes a job. `from` is the job that the change was worked out from: if any of `fields` is different by the
+ * Changes a job. `from` is the bill that the change was worked out from: if its amount or schedule is different by the
  * time this arrives, it is refused with `figures_changed`.
  */
-async function writeJob(
-  db: SupabaseClient, id: string, patch: Partial<Job>, from?: Job, fields: readonly (keyof Job)[] = BILL_FIELDS,
-): Promise<Job> {
-  const seen = from && toJobRow(Object.fromEntries(fields.map((field) => [field, from[field]])))
+async function writeJob(db: SupabaseClient, id: string, patch: Partial<Job>, from?: Job): Promise<Job> {
+  const seen = from && toJobRow(Object.fromEntries(BILL_FIELDS.map((field) => [field, from[field]])))
   return toJob(await call(db, 'update_job', { p_id: id, p_patch: toJobRow(patch), ...(seen && { p_seen: seen }) }))
 }
-
-const isSameJob = (a: Job, b: Job, fields: readonly (keyof Job)[]): boolean => fields.every((field) => a[field] === b[field])
 
 async function findJob(db: SupabaseClient, jobId: string) {
   const ledger = await loadLedger(db)
@@ -430,29 +405,24 @@ async function findJob(db: SupabaseClient, jobId: string) {
 }
 
 /**
- * Changes a job. For a bill, `dueDate` is its next due date; `editBill` says what else has to change with it.
+ * Changes a job, as `changeJob` in core has it.
  * `nextDue` is the next due date on screen: a new schedule decided from one that is no longer true is refused
- * with `figures_changed`. So is any change to a bill that another one overtakes, and with `seen`, the job as it was when
- * this was decided, any change at all.
+ * with `figures_changed`. So is any change to a bill that another one overtakes.
  */
 export async function updateJob(
   db: SupabaseClient,
   jobId: string,
   patch: JobPatch,
-  { today, nextDue, seen }: { today: string; nextDue?: string | null; seen?: Job },
+  { today, nextDue }: { today: string; nextDue?: string | null },
 ): Promise<Job> {
   const { job, ledger } = await findJob(db, jobId)
-  if (seen && !isSameJob(seen, job, JOB_FIELDS)) throw new WriteError('figures_changed')
-  if (job.kind !== 'bill') return writeJob(db, jobId, patch, seen, JOB_FIELDS)
-  const { target, dueDate, repeat, ...rest } = patch
-  const bill = editBill(job, ledger, { target, dueDate, repeat }, today)
-  if (nextDue !== undefined && bill.dueDate !== undefined && billStatus(job, ledger).nextDue !== nextDue) {
+  const changes = changeJob(job, ledger, patch, today)
+  if (job.kind !== 'bill') return writeJob(db, jobId, changes)
+  if (nextDue !== undefined && changes.dueDate !== undefined && billStatus(job, ledger).nextDue !== nextDue) {
     throw new WriteError('figures_changed')
   }
-  const changes = { ...rest, ...bill }
   if (Object.keys(changes).length === 0) return job
-  if (seen) return writeJob(db, jobId, changes, seen, JOB_FIELDS)
-  return writeJob(db, jobId, changes, Object.keys(bill).length > 0 ? job : undefined)
+  return writeJob(db, jobId, changes, BILL_FIELDS.some((field) => field in changes) ? job : undefined)
 }
 
 /** Archives a job, only while it holds `available`, the amount on screen. Otherwise refused with `figures_changed`. */

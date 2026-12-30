@@ -8,7 +8,7 @@ import { formatCents } from '../../../core/src/money.js'
 import { carriedOn, debtJobOf, planTransfer, transferSplits, type TransferPlan } from '../../../core/src/transfers.js'
 import type { Cents, Ledger, Split, Txn } from '../../../core/src/types.js'
 import type { NewTransfer, TransferPatch } from '../../../data/writes.js'
-import { CHOOSE_JOB, dateProblem } from './txnFields.js'
+import { CHOOSE_JOB, dateProblem, jobStillThere } from './txnFields.js'
 import { moneyText, readMoney } from './typedMoney.js'
 
 export interface TransferFields {
@@ -63,7 +63,7 @@ export interface Outline {
 /** What the form has to ask, worked out from what is filled in so far. `seen` is the transfer being changed. */
 export function outlineOf(l: Ledger, f: TransferFields, seen?: Halves): Outline {
   const amount = readMoney(f.amount)
-  const choice = f.choice ?? debtJobOf(l, f.to) ?? ''
+  const choice = jobStillThere(l, f.choice ?? debtJobOf(l, f.to) ?? '')
   const [out, back] = sidesOf(l, f, seen)
   const asksIfInStart = { from: isFirstDay(l, f.from, out.date), to: isFirstDay(l, f.to, back.date) }
   const cents = 'cents' in amount ? amount.cents : 0

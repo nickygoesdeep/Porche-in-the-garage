@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react'
 
 const ROUTES = [
-  '/', '/give', '/check-in', '/jobs', '/activity', '/activity/check', '/activity/import', '/activity/imports', '/activity/rules', '/accounts',
+  '/', '/give', '/check-in', '/suggestions', '/jobs', '/activity', '/activity/check', '/activity/import', '/activity/imports', '/activity/rules', '/accounts',
   '/settings', '/settings/ai-log', '/settings/delete-account',
 ] as const
 /** A screen's address. Each job has its own under Jobs, and each transaction under Activity. */
