@@ -12,7 +12,7 @@ import { usd, World, type Where } from './world.js'
 const TOKYO = 'Asia/Tokyo'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const card = (page: Page) => page.getByRole('region', { name: 'Your timezone' })
-const notice = (page: Page) => page.getByText('Your days here follow')
+const notice = (page: Page) => notices(page).getByText('Your days here follow')
 const USE = "Use this device's timezone"
 
 async function open(page: Page, path: string) {
@@ -55,6 +55,48 @@ test.describe('a device where the days differ from the ones they follow', () => 
     await expect(card(page)).toContainText('Your days follow Tokyo time')
     await expect(button(page, USE)).toBeVisible()
     expect((await loadProfile(w.db))!.timezone).toBe(TOKYO)
+  })
+
+  test('is not asked about on the next screen when this device refuses to note the answer', async ({ page, backend, person, clock }) => {
+    await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await page.addInitScript(() => {
+      const keep = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'kept-timezone') throw new DOMException('no room', 'QuotaExceededError')
+        keep.call(this, key, value)
+      }
+    })
+    await signIn(page)
+    await button(page, 'Keep Tokyo').click()
+    await expect(notice(page)).toHaveCount(0)
+    const go = async (name: string) => {
+      await page.getByRole('navigation').getByRole('link', { name }).click()
+      await expect(page.getByRole('navigation').getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
+    }
+    await go('Jobs')
+    await expect(notice(page)).toHaveCount(0)
+    await go('Home')
+    await expect(notice(page)).toHaveCount(0)
+  })
+
+  test('is not asked about after choosing in Settings, when this device refuses to note that', async ({ page, backend, person, clock }) => {
+    await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await page.addInitScript(() => {
+      const keep = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'kept-timezone') throw new DOMException('no room', 'QuotaExceededError')
+        keep.call(this, key, value)
+      }
+    })
+    await open(page, '/settings')
+    await page.getByLabel('Timezone', { exact: true }).selectOption({ label: 'Honolulu' })
+    await button(page, 'Save timezone').click()
+    await expect(card(page).getByRole('status')).toHaveText('Your days now follow Honolulu time.')
+    await page.getByRole('link', { name: 'Back to Home' }).or(page.getByRole('link', { name: 'Home' })).first().click()
+    await expect(heading(page, 'All your money has a job')).toBeVisible()
+    await expect(notice(page)).toHaveCount(0)
   })
 
   test('is forgotten at sign-out', async ({ page, backend, person, clock }) => {
@@ -100,7 +142,7 @@ test.describe('a device where the days differ from the ones they follow', () => 
     await clock.to('2027-01-03T23:00:00Z')
     await signIn(page)
     await button(page, USE).click()
-    await expect(page.getByText('Your days now follow Chicago time.')).toBeVisible()
+    await expect(notices(page).getByText('Your days now follow Chicago time.')).toBeVisible()
     await expect(notice(page)).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
     expect(await loadProfile(w.db)).toMatchObject({ timezone: 'America/Chicago', checkinDay: 0 })

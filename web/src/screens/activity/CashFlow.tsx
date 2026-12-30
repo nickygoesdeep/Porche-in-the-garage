@@ -53,13 +53,18 @@ export function CashFlow({ isWide }: { isWide: boolean }) {
       {(isWide || open) && (
         <>
           {pairs.length > 0 && (
-            <p>
-              {possible} between your accounts {pairs.length === 1 ? 'is' : 'are'} counted here as money in and out until you say what{' '}
-              {pairs.length === 1 ? 'it is' : 'they are'}.
+            <div className="possible">
+              <p className="words note">
+                <Icon name="note" />
+                <span>
+                  {possible} between your accounts {pairs.length === 1 ? 'is' : 'are'} counted here as money in and out until you say what{' '}
+                  {pairs.length === 1 ? 'it is' : 'they are'}.
+                </span>
+              </p>
               <a {...linkTo('/activity/check')} className="button text">
                 {pairs.length === 1 ? 'Check it' : 'Check them'}
               </a>
-            </p>
+            </div>
           )}
           <ul>
             {shown.map((flow) => (

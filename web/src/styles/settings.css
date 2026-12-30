@@ -17,6 +17,9 @@
 .settings .card > p + form {
   margin-top: 4px;
 }
+.settings .card > h2 + p:not([class]) {
+  margin-top: 0;
+}
 .settings .card > p + :is(.actions, .near) {
   margin-top: 2px;
 }
@@ -167,16 +170,6 @@
 .change .facts div {
   padding: 6px 0;
 }
-.notice.words {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  gap: 10px;
-  color: var(--ink);
-  font-weight: 400;
-}
-.notice.words.warning > .icon {
-  color: var(--warning);
-}
 .consent .facts div:last-child {
   padding-bottom: 0;
 }
@@ -264,6 +257,9 @@
   color: var(--warning);
   font-weight: 600;
 }
+.settings .legal-links {
+  padding-inline: 4px;
+}
 /* The front page, and the app's name above it and above connecting an AI */
 .brand-top {
   display: flex;
@@ -335,7 +331,7 @@
     padding-inline: max(24px, calc((100% - 75rem) / 2));
   }
   .landing {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-columns: minmax(0, 29fr) minmax(0, 43fr);
     gap: 48px;
     align-content: center;
     align-items: center;

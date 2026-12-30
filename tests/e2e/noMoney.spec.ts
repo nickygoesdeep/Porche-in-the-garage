@@ -47,6 +47,7 @@ test('a screen that breaks says so and offers to reload', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('alert')).toContainText('Something went wrong showing this page. Reload to see where things stand.')
   await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
+  await expect(page.locator('main .card').getByRole('button')).toHaveCount(1)
 })
 
 test('continuing with an account still in the form asks first', async ({ page }) => {

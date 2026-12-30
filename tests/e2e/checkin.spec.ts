@@ -8,7 +8,7 @@ import { loadMark, saveCheckinPlace, type Place } from '../../data/checkins.js'
 import { addTxns, finishCheckin, giveJobs, saveTransfer, updateJob, type FinishCheckin } from '../../data/writes.js'
 import { DAY0, test, type Clock } from './clock.js'
 import { faults, faultsAtEveryWidth, filled, panelWidths, setTextSize } from './faults.js'
-import { expect, heading, signIn, type Network } from './fixtures.js'
+import { expect, heading, notices, signIn, spoken, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -61,6 +61,39 @@ async function toReview(page: Page) {
 const promises = (w: World) => loadPromises(w.db)
 const kept = (w: World) => loadCheckins(w.db).then((all) => all.find((c) => c.dueDate === '2027-01-10'))
 
+test('what is being promised is read out by one part that stays when another idea is chosen', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await w.account('Car loan', 'loan', usd(-9000))
+  await w.job('Trip', 'goal', { target: usd(500) })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await reaches(page, TITLES.promise)
+  const said = page.locator('form > .unseen[aria-live]')
+  await expect(said).toHaveCount(1)
+  await expect(said).toHaveText('')
+  const part = await said.elementHandle()
+  const says = async (words: string) => {
+    await expect(said).toContainText(words)
+    await expect(page.locator('.promising')).toContainText(words)
+    await expect(page.locator('main [aria-live], main [role=status]').filter({ hasText: words })).toHaveCount(1)
+    expect(await part!.evaluate((e) => e.isConnected)).toBe(true)
+  }
+  await page.getByRole('radio', { name: 'Something else' }).or(page.getByRole('radio', { name: 'Choose a promise' })).check()
+  await page.getByLabel('What kind of promise?').selectOption({ label: 'Put money in a job' })
+  await page.getByLabel('Which job?').selectOption({ label: 'Trip' })
+  await page.getByLabel('Put in').fill('20')
+  await says("You're promising: $20 to Trip")
+  await page.getByLabel('What kind of promise?').selectOption({ label: 'Pay off some debt' })
+  await page.getByLabel('Which debt?').selectOption({ index: 1 })
+  await page.getByLabel('Take off the debt').fill('50')
+  await says('never moves money')
+  await says("You're promising: ")
+  await page.getByRole('radio', { name: 'No promise this week' }).check()
+  await expect(said).toHaveText('')
+})
+
 test('a promise is made, left half way, picked up at the same step, and looked at a week later', async ({ page, backend, person, clock }) => {
   const w = await world({ backend, person })
   await clock.to('2027-01-10T18:00:00Z', w)
@@ -84,7 +117,7 @@ test('a promise is made, left half way, picked up at the same step, and looked a
   await page.getByRole('radio', { name: 'Choose a promise' }).check()
   await page.getByLabel('Which job?').selectOption({ label: 'Dining' })
   await page.getByLabel('Spend no more than').fill('80')
-  await expect(page.getByText("You're promising: Dining under $80")).toBeVisible()
+  await expect(page.locator('.promising')).toContainText("You're promising: Dining under $80")
   await button(page, 'Finish check-in').click()
   await reaches(page, TITLES.done)
   await expect(page.getByText('It was finished on another device.')).toHaveCount(0)
@@ -228,12 +261,13 @@ test.describe('keeping the place', () => {
     await toReview(page)
     await expect.poll(async () => (await kept(w))?.step).toBe('review_promise')
     network.fail('POST', KEEP, 'refused', 2)
-    const said = page.getByText("We couldn't keep your place in the check-in.")
+    const said = notices(page).getByText("We couldn't keep your place in the check-in.")
     await next(page)
     await expect(said).toHaveCount(1)
     await button(page, 'Back').click()
     await page.waitForLoadState('networkidle')
     await expect(said).toHaveCount(1)
+    await expect(spoken(page).getByText("We couldn't keep your place in the check-in.")).toHaveCount(1)
     await next(page)
     await expect(said).toHaveCount(0)
     expect((await kept(w))?.step).toBe('make_promise')
@@ -281,7 +315,7 @@ test.describe('keeping the place', () => {
       await loaded(page, { step: 'review_promise' })
       network.fail('POST', KEEP)
       await button(page, 'I did keep it').click()
-      await expect(page.getByText("We couldn't keep your place in the check-in.")).toBeVisible()
+      await expect(notices(page).getByText("We couldn't keep your place in the check-in.")).toBeVisible()
       await expect(page.getByText('Kept, as you said')).toBeVisible()
       await elsewhere(w, { step: 'make_promise', ...(answer && { answer }) })
       await page.getByRole('link', { name: 'Close the check-in' }).click()
@@ -303,7 +337,7 @@ test.describe('keeping the place', () => {
     await loaded(page, { step: 'review_promise' })
     network.fail('POST', KEEP)
     await next(page)
-    await expect(page.getByText("We couldn't keep your place in the check-in.")).toBeVisible()
+    await expect(notices(page).getByText("We couldn't keep your place in the check-in.")).toBeVisible()
     await page.getByRole('link', { name: 'Close the check-in' }).click()
     await page.waitForLoadState('networkidle')
     expect((await kept(w))?.step).toBe('review_promise')
@@ -342,7 +376,7 @@ test.describe('keeping the place', () => {
     await expect(promiseEnd(page)).toContainText('Kept, as you said')
     await expect(page.getByText(CHANGED)).toHaveCount(0)
     release('sent')
-    await expect(page.getByText(CHANGED)).toBeVisible()
+    await expect(notices(page).getByText(CHANGED)).toBeVisible()
     await expect(promiseEnd(page)).toContainText('$15 over')
   })
 
@@ -352,7 +386,7 @@ test.describe('keeping the place', () => {
     await loaded(page, { step: 'review_promise' })
     network.fail('POST', KEEP)
     await button(page, 'I did keep it').click()
-    await expect(page.getByText("We couldn't keep your place in the check-in.")).toBeVisible()
+    await expect(notices(page).getByText("We couldn't keep your place in the check-in.")).toBeVisible()
     await next(page)
     await expect.poll(() => kept(w)).toMatchObject({ step: 'make_promise', said: 'kept' })
   })
@@ -367,12 +401,12 @@ test.describe('keeping the place', () => {
       if (other) await elsewhere(w, { step: 'review_promise', answer: { said: 'missed', saw: null } })
       await network.setOffline(false)
       if (other) {
-        await expect(page.getByText(CHANGED)).toBeVisible()
+        await expect(notices(page).getByText(CHANGED)).toBeVisible()
         await expect(promiseEnd(page)).toContainText('$15 over')
       } else await expect.poll(async () => (await kept(w))?.said).toBe('kept')
       await loaded(page, { said: other ? 'missed' : 'kept' })
       expect((await kept(w))?.said).toBe(other ? 'missed' : 'kept')
-      await expect(page.getByText(CHANGED)).toHaveCount(other ? 1 : 0)
+      await expect(notices(page).getByText(CHANGED)).toHaveCount(other ? 1 : 0)
     })
   }
 
@@ -593,13 +627,13 @@ test('a debt promise says up front what to pay and why, and that is what is reco
   await page.getByLabel('What kind of promise?').selectOption({ label: 'Pay off some debt' })
   await page.getByLabel('Which debt?').selectOption({ label: 'Visa' })
   await page.getByLabel('Take off the debt').fill('150')
-  await expect(page.getByText('$150 off the old balance means paying $350 to Visa, because $200 is new purchases.')).toBeVisible()
+  await expect(page.locator('.promising').getByText('$150 off the old balance means paying $350 to Visa, because $200 is new purchases.')).toBeVisible()
 
   // Something more is charged elsewhere. What is on screen is refused, then put right, and only then saved.
   await spend(w, 10, 'Visa')
   await button(page, 'Finish check-in').click()
   await expect(page.getByRole('alert')).toContainText('The figures have changed')
-  await expect(page.getByText('means paying $360 to Visa, because $210 is new purchases.')).toBeVisible()
+  await expect(page.locator('.promising').getByText('means paying $360 to Visa, because $210 is new purchases.')).toBeVisible()
   expect(await promises(w)).toEqual([])
   await button(page, 'Finish check-in').click()
   await reaches(page, TITLES.done)
@@ -650,7 +684,7 @@ test.describe('when finishing goes wrong', () => {
     await button(page, 'Finish check-in').click()
     await reaches(page, TITLES.done)
     await expect(page.getByText('It was finished on another device.')).toBeVisible()
-    await expect(page.getByText("Your last change wasn't saved. That check-in is already finished.")).toBeVisible()
+    await expect(notices(page)).toContainText("Your last change wasn't saved. That check-in is already finished.")
     await expect(page.getByRole('region', { name: "This week's promise" })).toContainText('Dining under $80')
     expect(await promises(w)).toMatchObject([{ amount: usd(80) }])
   })

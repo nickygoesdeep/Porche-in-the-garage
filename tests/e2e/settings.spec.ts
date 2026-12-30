@@ -1439,7 +1439,7 @@ test.describe('deleting the account', () => {
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
     await expect(page.getByRole('alert')).toContainText("couldn't confirm")
     await page.getByRole('link', { name: 'Settings', exact: true }).click()
-    await expect(page.getByText("We couldn't confirm that your account was deleted.")).toBeVisible()
+    await expect(notices(page).getByText("We couldn't confirm that your account was deleted.")).toBeVisible()
     await page.getByRole('link', { name: 'Find out' }).click()
     await type(page)
     await press(page)
@@ -1589,7 +1589,7 @@ test.describe('when the money cannot be loaded', () => {
         await failing({ page, backend, person, network })
         await page.reload()
       }
-      await expect(page.getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible(SLOW)
+      await expect(notices(page).getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible(SLOW)
       const access = async () => (await loadAgents(backend.db.client(person))).map((a) => a.access)
       await button(page, 'Change what Helper may do').click()
       await page.getByRole('radio', { name: /^Can look(?! and)/ }).check()
@@ -1605,7 +1605,7 @@ test.describe('when the money cannot be loaded', () => {
       await expect(ais(page).getByText('Helper is disconnected.')).toBeVisible()
       expect(await access()).toEqual([])
       // The doubt itself is untouched.
-      await expect(page.getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible()
+      await expect(notices(page).getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible()
     })
   }
 

@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react'
 import { signedInUserId } from './savedCopy.js'
 
 /**
@@ -9,18 +10,18 @@ const KEY = 'kept-timezone'
 const record = (what: string, error: unknown) => console.warn(what, error instanceof Error ? error.name : 'unknown')
 
 /** Does nothing once this person has signed out, which can be while the change they chose was being saved. */
-export function keepTimezone(userId: string, device: string): void {
+function noteTimezone(userId: string, device: string): void {
   if (signedInUserId() !== userId) return
   try {
     localStorage.setItem(KEY, JSON.stringify({ userId, device }))
   } catch (error) {
-    // They are asked again next time.
+    // They are asked again the next time the app is opened.
     record('could not note an answer about the timezone', error)
   }
 }
 
 /** The device timezone this person was last asked about, or null. Anyone else's answer is deleted. */
-export function readKeptTimezone(userId: string): string | null {
+function readKeptTimezone(userId: string): string | null {
   try {
     const text = localStorage.getItem(KEY)
     if (text === null) return null
@@ -39,4 +40,17 @@ export function clearKeptTimezone(): void {
   } catch (error) {
     record('could not delete an answer about the timezone', error)
   }
+}
+
+/** The device timezone they were last asked about, and how to answer. Kept above the screens too, for when the device won't keep it. */
+export function useKeptTimezone(userId: string): [string | null, (device: string) => void] {
+  const [kept, setKept] = useState(() => readKeptTimezone(userId))
+  const keep = useCallback(
+    (device: string) => {
+      noteTimezone(userId, device)
+      setKept(device)
+    },
+    [userId],
+  )
+  return [kept, keep]
 }

@@ -7,7 +7,7 @@ import { connectAgent, type Access } from '../../data/agents.js'
 import { addJob, type NewJob } from '../../data/jobs.js'
 import { loadLedger } from '../../data/loadLedger.js'
 import { saveProfile } from '../../data/profile.js'
-import { addTxns, assignMoney, finishCheckin } from '../../data/writes.js'
+import { addTxns, assignMoney, finishCheckin, type FinishCheckin } from '../../data/writes.js'
 import type { Caller } from '../db/harness.js'
 import type { FakeBackend, FakeClient } from './fakeBackend.js'
 import { CLIENT_URL, expect } from './fixtures.js'
@@ -62,10 +62,10 @@ export class World {
   async find(name: string): Promise<Job> {
     return (await this.load()).jobs.find((j) => j.id === this.jobs[name])!
   }
-  /** Finishes setup, so that signing in opens Home. */
-  async ready() {
+  /** Finishes setup, so that signing in opens Home, with this promise if any. */
+  async ready(next: FinishCheckin['next'] = null) {
     await saveProfile(this.db, this.#userId, { timezone: 'America/Chicago', checkinDay: 0 })
-    await finishCheckin(this.db, { dueDate: this.today, finishedOn: this.today, settled: null, next: null, key: crypto.randomUUID() })
+    await finishCheckin(this.db, { dueDate: this.today, finishedOn: this.today, settled: null, next, key: crypto.randomUUID() })
   }
 }
 
@@ -83,7 +83,7 @@ export async function connected({ backend, person }: Where, name: string, access
 }
 
 /** The address of every screen someone who is set up can open. Two open one job, a bill and one that isn't, and one opens a purchase. */
-export const screensOf = (w: World, txnId: string): string[] => [
+export const screensOf = (w: Pick<World, 'jobs'>, txnId: string): string[] => [
   '/', '/give', '/jobs', `/jobs/${w.jobs.Groceries!}`, `/jobs/${w.jobs['Rent or mortgage']!}`, '/accounts',
   '/activity', `/activity/${txnId}`, '/activity/check', '/activity/import', '/activity/imports', '/activity/rules',
   '/suggestions', '/settings/ai-log', '/settings', '/settings/delete-account', '/check-in', '/privacy', '/terms',

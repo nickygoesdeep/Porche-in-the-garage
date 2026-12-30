@@ -282,6 +282,11 @@ section {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* On a line of its own, as after a save, it stands like any other sentence with a mark. */
+p.words {
+  gap: 8px;
+  font-weight: 500;
+}
 .words > span {
   min-width: 0;
 }

@@ -22,7 +22,7 @@ const Page = ({ title, children }: { title: string; children: ReactNode }) => (
       {APP_NAME}
     </a>
     <Title>{title}</Title>
-    <p className="notice words note">
+    <p className="notice note">
       <Icon name="note" />
       <span>Draft, not yet reviewed. It may change, and the parts in brackets are still to be filled in.</span>
     </p>

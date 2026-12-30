@@ -1,12 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { lazy, Suspense, useEffect, useState, type ComponentProps } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import type { AccountTools } from './lib/accountTools.js'
 import { startOfActivity } from './lib/activityView.js'
 import { AppContext, type App as AppValue } from './lib/app.js'
 import { afterTry, type Tried } from './lib/deleteAccount.js'
 import { NoticeContext } from './lib/notices.js'
 import { supabase } from './lib/supabase.js'
-import { useDeviceTimezone } from './lib/timezones.js'
+import { useKeptTimezone } from './lib/keptTimezone.js'
+import { isSameClock, useDeviceTimezone } from './lib/timezones.js'
 import type { SetupDraft } from './lib/setupPlace.js'
 import { useKeptHere } from './lib/useKeptHere.js'
 import { useUnanswered } from './lib/useUnanswered.js'
@@ -37,13 +38,13 @@ import { Setup } from './screens/Setup.js'
 import { TxnPage } from './screens/TxnPage.js'
 import { BackLink } from './ui/BackLink.js'
 import { PartMissing } from './ui/PartMissing.js'
-import { DataNotice } from './ui/DataNotice.js'
-import { Icon } from './ui/Icon.js'
+import { DataNotice, staleWords } from './ui/DataNotice.js'
+import { Notice } from './ui/Notice.js'
 import { Notices } from './ui/Notices.js'
 import { Problem } from './ui/Problem.js'
-import { SaveNotice } from './ui/SaveNotice.js'
+import { SaveNotice, UNKNOWN_WORDS } from './ui/SaveNotice.js'
 import { Shell } from './ui/Shell.js'
-import { TimezoneNotice } from './ui/TimezoneNotice.js'
+import { TimezoneNotice, TimezoneWords } from './ui/TimezoneNotice.js'
 import { Title } from './ui/Title.js'
 
 export const App = () => (supabase ? <WithDatabase db={supabase} /> : <Landing db={null} error={null} />)
@@ -120,21 +121,39 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   const txnId = txnIdIn(route)
   // Kept here, so that coming back to the list finds it as it was left.
   const [activity, setActivity] = useState(startOfActivity)
-
-  if (state.kind === 'loading') return <Loading />
+  const [keptTimezone, keepTimezone] = useKeptTimezone(userId)
+  const isElsewhere = useMemo(() => !isSameClock(deviceTimezone, timezone, new Date()), [deviceTimezone, timezone])
 
   const isDeleting = route === '/settings/delete-account'
+  const isUnsure = deletion.tried?.isUnsure && !isDeleting
+  /** The screen, after the one part that reads out what the notices say. It stays from screen to screen, so only what is new in it is read. */
+  const withSpoken = (screen: ReactNode, more?: ReactNode) => (
+    <>
+      <div role="status" aria-atomic="false" className="unseen">
+        {state.kind === 'ready' && state.stale && <p key={state.stale}>{staleWords(state.stale, state.data.loadedAt)}</p>}
+        {writer.unconfirmed && <p>{UNKNOWN_WORDS}</p>}
+        {writer.news.map(({ id, text }) => (
+          <p key={id}>{text}</p>
+        ))}
+        {isUnsure && <p>{UNSURE_WORDS}</p>}
+        {more}
+      </div>
+      {screen}
+    </>
+  )
+  if (state.kind === 'loading') return withSpoken(<Loading />)
+
   const saveNotices = (
     <>
       <SaveNotice writer={writer} />
-      {deletion.tried?.isUnsure && !isDeleting && <DeletionUnsure />}
+      {isUnsure && <DeletionUnsure />}
     </>
   )
   const tools: AccountTools = { db, today, timezone, isOffline: !isOnline, writer, refresh }
   if (state.kind === 'failed') {
     // Nothing on these depends on the money, so there is none to load again after a save.
     const alone: AccountTools = { ...tools, refresh: async () => undefined }
-    return (
+    return withSpoken(
       <NoticeContext value={saveNotices}>
         <main className="page narrow">
           {isDeleting ? (
@@ -152,19 +171,21 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
             </>
           )}
         </main>
-      </NoticeContext>
+      </NoticeContext>,
     )
   }
 
   const { data, stale } = state
   const readOnly = stale !== null || writer.saving
-  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, unanswered, unansweredUndos, refresh, isSetUp }
+  const app: AppValue = { db, userId, data, timezone, keepTimezone, today, stale, readOnly, writer, place, unanswered, unansweredUndos, refresh, isSetUp }
+  // Never in the middle of setting up or a check-in. Settings has the same offer in its own place.
+  const canAsk = isSetUp && route !== '/check-in' && route !== '/settings'
+  const isAsked = canAsk && isElsewhere && keptTimezone !== deviceTimezone
   const notices = (
     <>
       <DataNotice stale={stale} loadedAt={data.loadedAt} onRetry={() => void refresh()} />
       {saveNotices}
-      {/* Only here, so that it never comes up in the middle of setting up or a check-in. Settings has the same offer in its own place. */}
-      {isSetUp && route !== '/check-in' && route !== '/settings' && <TimezoneNotice />}
+      {canAsk && <TimezoneNotice isAsked={isAsked} />}
     </>
   )
   const settings = (
@@ -174,7 +195,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
       {isDeleting && <DeleteAccount tools={tools} {...deletion} />}
     </>
   )
-  return (
+  return withSpoken(
     <AppContext value={app}>
       <NoticeContext value={notices}>
         {!isSetUp && route.startsWith('/settings') ? (
@@ -210,7 +231,12 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
           </Shell>
         )}
       </NoticeContext>
-    </AppContext>
+    </AppContext>,
+    isAsked && (
+      <AppContext value={app}>
+        <TimezoneWords device={deviceTimezone} />
+      </AppContext>
+    ),
   )
 }
 
@@ -223,13 +249,18 @@ const LoadFailed = ({ isOnline, onRetry, quiet }: { isOnline: boolean; onRetry: 
   </section>
 )
 
+const UNSURE_WORDS = "We couldn't confirm that your account was deleted. What you see here may be what is left of it."
+
 /** Follows someone who leaves the page where they tried. */
 const DeletionUnsure = () => (
-  <div className="notice">
-    <Icon name="warning" />
-    <p>We couldn't confirm that your account was deleted. What you see here may be what is left of it.</p>
-    <a {...linkTo('/settings/delete-account')} className="button text">
-      Find out
-    </a>
-  </div>
+  <Notice
+    icon="warning"
+    actions={
+      <a {...linkTo('/settings/delete-account')} className="button text">
+        Find out
+      </a>
+    }
+  >
+    <p>{UNSURE_WORDS}</p>
+  </Notice>
 )

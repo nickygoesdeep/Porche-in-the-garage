@@ -7,7 +7,7 @@ import { addTxns, undoImport, updateTxn } from '../../data/writes.js'
 import { setRowCap } from '../db/harness.js'
 import { bankFile, chooseFile, longFile, openImport } from './bankFiles.js'
 import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
-import { expect, heading, signIn, test } from './fixtures.js'
+import { expect, heading, notices, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -315,7 +315,7 @@ test.describe('when the connection fails', () => {
     await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
     await expect(page.getByText("That import isn't here any more")).toBeVisible()
     await network.setOffline(true)
-    await expect(page.getByText("You're offline.")).toBeVisible()
+    await expect(notices(page)).toContainText("You're offline.")
     await expect(page.getByText("That import isn't here any more")).toBeVisible()
     await expect(page.getByText('Your import was saved')).toHaveCount(0)
   })
@@ -352,6 +352,7 @@ test.describe('when the connection fails', () => {
     await expect(heading(page, "This screen couldn't be opened")).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('There may be no connection, or')
     await expect(page.getByRole('alert')).toContainText('may have been updated since you opened it')
+    await expect(page.locator('main .card').getByRole('button')).toHaveCount(1)
     await context.unroute(/ImportFile.*\.js/)
     await button(page, 'Try again').click()
     await expect(heading(page, 'Import a bank file')).toBeVisible()

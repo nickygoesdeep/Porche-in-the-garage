@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { saveProfile } from '../../data/profile.js'
 import { finishCheckin } from '../../data/writes.js'
 import { DAY0, test } from './clock.js'
-import { addAccount, expect, heading, notices, signIn } from './fixtures.js'
+import { addAccount, expect, heading, notices, signIn, spoken } from './fixtures.js'
 import { usd, World } from './world.js'
 
 /** Changes screen without loading the page, which can't be done offline. */
@@ -15,7 +15,7 @@ const go = (page: Page, path: string) =>
 const places = (page: Page) =>
   page.evaluate(() => {
     const box = (e: Element) => e.getBoundingClientRect()
-    const all = [...document.querySelectorAll('.notices[role=status]')]
+    const all = [...document.querySelectorAll('.notices')]
     const notice = box(all[0]!)
     const rest = [...document.querySelectorAll('main .card, main .money-map')].map(box).filter((r) => r.width > 0)
     return { count: all.length, isUnderTitle: notice.top >= box(document.querySelector('h1')!).bottom, isAboveTheRest: rest.every((r) => r.top >= notice.bottom) }
@@ -162,4 +162,98 @@ test('where the money cannot be loaded, news of a save in doubt still stands und
   const notice = (await notices(page).boundingBox())!
   const problem = (await page.getByRole('alert').boundingBox())!
   expect(problem.y).toBeGreaterThanOrEqual(notice.y + notice.height)
+  // What someone can still do there.
+  for (const [path, title] of [['/settings', 'Your account'], ['/settings/delete-account', 'Delete your account']] as const) {
+    await go(page, path)
+    await expect(heading(page, title)).toBeVisible()
+    await expect(notices(page), path).toContainText("We couldn't confirm that was saved.")
+    expect(await places(page), path).toEqual(RIGHT)
+  }
+})
+
+test('what became of a save is read out by one part that lasts, and by nothing else', async ({ page, backend, person, clock, network }) => {
+  const w = new World({ backend, person })
+  w.today = DAY0
+  await w.account('Everyday', 'checking', usd(1000))
+  await w.job('Dining', 'spending', {}, usd(400))
+  await w.ready()
+  await clock.to('2027-01-04T18:00:00Z')
+  // A save from before the app was closed, there as they come back from Google, that can't be found out about at first.
+  network.fail('POST', '/settle_write')
+  await page.addInitScript(([id, key]) => {
+    if (Object.keys(localStorage).some((k) => k.startsWith('sb-'))) localStorage.setItem(`unsettled:${key}`, id!)
+  }, [person.sub, crypto.randomUUID()])
+  await signIn(page)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  const UNKNOWN = "We couldn't confirm that was saved. Most changes have to wait until we know."
+  const NEWS = "Your last change wasn't saved. You can make it again."
+  await expect(spoken(page)).toHaveText(UNKNOWN)
+  // Only what is new in it is read, not all of it again.
+  await expect(spoken(page)).toHaveAttribute('aria-atomic', 'false')
+  const [region, inside] = [await spoken(page).elementHandle(), await spoken(page).locator('p').elementHandle()]
+  const lasts = async (what: typeof region) => expect(await what!.evaluate((e) => e.isConnected)).toBe(true)
+  for (const path of ['/jobs', '/settings', '/check-in', '/']) {
+    await go(page, path)
+    await expect(page.getByRole('heading', { level: 1 }), path).toBeVisible()
+    await expect(notices(page), path).toContainText(UNKNOWN)
+    await expect(spoken(page), path).toHaveCount(1)
+    await lasts(region)
+    // The words are still the ones that were read out, so they aren't read again.
+    await lasts(inside)
+    await expect(page.locator('[role=status], [aria-live], [role=alert]').filter({ hasText: UNKNOWN }), path).toHaveCount(1)
+  }
+  await notices(page).getByRole('button', { name: 'Check again' }).click()
+  await expect(notices(page)).toContainText(NEWS)
+  await expect(spoken(page)).toHaveText(NEWS)
+  await go(page, '/jobs')
+  await expect(heading(page, 'Jobs')).toBeFocused()
+  await expect(spoken(page)).toHaveText(NEWS)
+  await lasts(region)
+  await network.setOffline(true)
+  await expect(spoken(page)).toContainText("You're offline.")
+  await network.setOffline(false)
+  await expect(spoken(page)).toHaveText(NEWS)
+  await notices(page).getByRole('button', { name: /^Dismiss/ }).click()
+  await expect(spoken(page)).toHaveText('')
+  await lasts(region)
+})
+
+/** Where the icon stands beside the first line of words, and whether it is red. */
+const icons = (page: Page) =>
+  notices(page).locator('.notice').evaluateAll((all) => {
+    const probe = document.createElement('i')
+    probe.style.color = 'var(--warning)'
+    document.body.append(probe)
+    const red = getComputedStyle(probe).color
+    probe.remove()
+    return all.map((notice) => {
+      const icon = notice.querySelector('.icon')!
+      const words = document.createRange()
+      words.selectNodeContents(notice.querySelector('p')!)
+      const [box, line] = [icon.getBoundingClientRect(), words.getClientRects()[0]!]
+      const isLevel = Math.abs((box.top + box.bottom) / 2 - (line.top + line.bottom) / 2) <= 1.5
+      return { isLevel, isRed: getComputedStyle(icon).color === red, isInk: getComputedStyle(notice.querySelector('p')!).color !== red }
+    })
+  })
+
+test("a notice's icon is level with its first line, and red only when something is wrong", async ({ page, backend, person, clock, network }) => {
+  const w = new World({ backend, person })
+  w.today = DAY0
+  await w.account('Everyday', 'checking', usd(1000))
+  await w.ready()
+  await saveProfile(w.db, person.sub, { timezone: 'Asia/Tokyo', checkinDay: 0 })
+  await clock.to('2027-01-04T18:00:00Z')
+  network.fail('POST', '/settle_write')
+  await page.addInitScript(([id, key]) => {
+    if (Object.keys(localStorage).some((k) => k.startsWith('sb-'))) localStorage.setItem(`unsettled:${key}`, id!)
+  }, [person.sub, crypto.randomUUID()])
+  await signIn(page)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  await expect(notices(page)).toContainText("We couldn't confirm that was saved.")
+  await expect(notices(page)).toContainText('Your days here follow Tokyo time')
+  const [RED, INK] = [{ isLevel: true, isRed: true, isInk: true }, { isLevel: true, isRed: false, isInk: true }]
+  expect(await icons(page)).toEqual([RED, INK])
+  await network.setOffline(true)
+  await expect(notices(page)).toContainText("You're offline.")
+  expect(await icons(page)).toEqual([INK, RED, INK])
 })

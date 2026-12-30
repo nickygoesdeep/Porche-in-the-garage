@@ -53,7 +53,7 @@ export function Landing({ db, error, deleted = null, isUnsure = false }: { db: S
       <main className="page landing">
         <div>
           {deleted && (
-            <p role="alert" className="notice words good">
+            <p role="alert" className="notice">
               <Icon name="check" />
               <span>
                 Your account is deleted, with everything in it.
@@ -62,7 +62,7 @@ export function Landing({ db, error, deleted = null, isUnsure = false }: { db: S
             </p>
           )}
           {isUnsure && !deleted && (
-            <p role="alert" className="notice words warning">
+            <p role="alert" className="notice warning">
               <Icon name="warning" />
               <span>We couldn't confirm that your account was deleted. If you sign in again and your money is still here, it wasn't.</span>
             </p>

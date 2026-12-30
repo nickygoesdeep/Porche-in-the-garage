@@ -268,30 +268,58 @@ h3:focus {
 .warning .icon {
   margin-top: 2px;
 }
+/* The words under a title stand close to it. Phones have a rule of their own, for the bar the title is in. */
+@media (min-width: 56.25em) {
+  .title + .lead,
+  .title + .notices:empty + .lead,
+  .title + .notices:empty + :empty + .lead {
+    margin-top: -12px;
+  }
+}
+/* So does a sentence under a heading. */
+:is(.card, .inset) > h2 + p:not([class]) {
+  margin-top: -6px;
+}
 .notices:not(:empty) {
   display: grid;
   gap: 10px;
 }
 .notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: start;
   padding: 14px var(--pad);
   border: 1px solid var(--edge);
   border-radius: 10px;
   background: var(--card);
+  color: var(--ink);
   font-size: 0.875rem;
+  font-weight: 400;
 }
-.notice > p,
-.notice-words {
-  flex: 1 1 12.5rem;
+.notice > .icon {
+  margin-top: 0;
+}
+.notice.warning > .icon {
+  color: var(--warning);
+}
+.notice.note > .icon {
+  color: var(--muted);
 }
 .notice-words {
   display: grid;
   gap: 4px;
 }
-/* An empty notice still has to exist to be read out, but takes no room. */
+/* Its first letters stand under those of the words above. */
+.notice-actions {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 -10px -13px;
+  font-size: 1rem;
+}
+/* With nothing to say it still has to exist, so that what comes into it is read out, but takes no room. */
+.notices:empty,
 [role='status']:empty {
   position: absolute;
 }

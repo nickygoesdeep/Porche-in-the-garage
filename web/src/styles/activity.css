@@ -273,7 +273,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
-.cash-flow p > .button.text {
+.possible > .button.text {
   display: flex;
   width: fit-content;
   margin: 0 0 0 -12px;

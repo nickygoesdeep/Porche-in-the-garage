@@ -77,6 +77,19 @@ export function PromiseStep({ nav, last, before, settled, draft, onDraft, onFini
     return true
   }
 
+  const promising = next && (
+    <>
+      {next.kind === 'pay_debt' && (
+        <p>
+          {payWords(next, ledger)} You make the payment yourself, at your bank: {APP_NAME} never moves money.
+        </p>
+      )}
+      <p>
+        You're promising: <strong>{promiseTitle(next, ledger)}</strong>
+      </p>
+    </>
+  )
+
   // What the chosen promise asks for, wherever it stands.
   const fields = (
     <>
@@ -111,18 +124,7 @@ export function PromiseStep({ nav, last, before, settled, draft, onDraft, onFini
       ) : (
         <TextField label="What will you do?" value={draft.text} onChange={(text) => change({ text })} error={errors.text} hint="Such as: Call about the insurance" />
       )}
-      <div aria-live="polite">
-        {next?.kind === 'pay_debt' && (
-          <p>
-            {payWords(next, ledger)} You make the payment yourself, at your bank: {APP_NAME} never moves money.
-          </p>
-        )}
-        {next && (
-          <p>
-            You're promising: <strong>{promiseTitle(next, ledger)}</strong>
-          </p>
-        )}
-      </div>
+      {promising && <div className="promising">{promising}</div>}
     </>
   )
 
@@ -138,6 +140,10 @@ export function PromiseStep({ nav, last, before, settled, draft, onDraft, onFini
         </div>
       )}
       <Form save={nav.save} submit={FINISH} end onSubmit={submit} actions={<BackButton nav={nav} />}>
+        {/* The words below move with the choice, so these stay in one place to be read out. */}
+        <div aria-live="polite" className="unseen">
+          {promising}
+        </div>
         <div className="card rows">
           <RadioField
             legend="What will you promise?"

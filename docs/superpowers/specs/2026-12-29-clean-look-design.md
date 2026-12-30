@@ -1,6 +1,6 @@
 # The clean look: design
 
-Status: approved by Nicky 2026-12-29, after a check by a fresh reviewer. Not built yet.
+Status: approved by Nicky 2026-12-29. Built; going live needs Nicky's go.
 
 Replaces the look in `docs/design/look.md` ("Blocks") and the screen layouts in the first design. It changes how the app looks and some of its words. What the app does, stores and calculates stays the same.
 

@@ -314,7 +314,7 @@ test.describe('while it still cannot be found out', () => {
     await button(page, 'Save balance').click()
     await expect(card.getByRole('alert')).toContainText(UNKNOWN)
     await network.setOffline(true)
-    await expect(page.getByText("You're offline")).toBeVisible()
+    await expect(notices(page).getByText("You're offline")).toBeVisible()
     await checkAgain(page).click()
     await expect(card.getByRole('alert')).toContainText(UNKNOWN)
     await network.setOffline(false)

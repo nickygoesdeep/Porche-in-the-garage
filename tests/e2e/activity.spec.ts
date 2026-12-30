@@ -8,7 +8,7 @@ import { removeJob } from '../../data/jobs.js'
 import { loadRules } from '../../data/rules.js'
 import { addTxns, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
 import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
-import { expect, heading, signIn, test } from './fixtures.js'
+import { expect, heading, notices, signIn, test } from './fixtures.js'
 import { difference } from './pixels.js'
 import { today, usd, World, type Where } from './world.js'
 
@@ -971,7 +971,7 @@ test.describe('things to check', () => {
     await button(page, 'Make it a bill').click()
     await dismiss(w.db, { kind: 'repeat', about: 'monthly gym', amount: usd(20) })
     await button(page, 'Add this bill').click()
-    await expect(page.getByText("You've already answered that one, here or on another device. Nothing was added.")).toBeVisible()
+    await expect(notices(page).getByText("You've already answered that one, here or on another device. Nothing was added.")).toBeVisible()
     await expect(page.getByText('Is this a bill?')).toHaveCount(0)
     expect((await w.load()).jobs.filter((j) => j.kind === 'bill')).toEqual([])
   })

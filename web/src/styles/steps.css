@@ -151,13 +151,10 @@
   gap: 16px;
   padding: 2px 0 16px 2rem;
 }
-.under > [aria-live] {
+.promising {
   display: grid;
   gap: 8px;
   margin-top: -4px;
-}
-.under > [aria-live]:empty {
-  position: absolute;
 }
 /* With very large text the indent would cost whole words. */
 @media (max-width: 15em) {
@@ -195,6 +192,7 @@
 /* Each line is one button, as wide as the panel. */
 .suggestions li {
   display: block;
+  min-height: 0;
   padding: 0;
 }
 .suggestions li > .warning {
@@ -297,10 +295,4 @@
   .checkin > div > .start-line {
     margin-left: -8px;
   }
-}
-
-/* The way back is not a warning, though it is laid out like one. */
-.to-check.way-back .icon,
-.to-check.way-back svg {
-  color: inherit;
 }

@@ -13,6 +13,8 @@ export interface App {
   /** Today for this person, as `YYYY-MM-DD`. */
   today: string
   timezone: string
+  /** They want the timezone they have, not this device's, so this one isn't offered again. */
+  keepTimezone: (device: string) => void
   /** Set while the data is from an earlier load, so something just saved may not be in it. */
   stale: 'offline' | 'failed' | null
   /** The data may be out of date, or a save is running or not settled yet, so nothing can be saved. */

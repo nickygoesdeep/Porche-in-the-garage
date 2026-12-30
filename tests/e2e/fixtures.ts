@@ -163,7 +163,10 @@ export async function addAccount(page: Page, kind: string, name: string, amount:
 export const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true })
 
 /** What the app says under the title of every screen. A screen can have words of its own about what was just saved. */
-export const notices = (page: Page) => page.locator('.notices[role=status]')
+export const notices = (page: Page) => page.locator('.notices')
+
+/** The same words for screen readers, in one place that stays from screen to screen. */
+export const spoken = (page: Page) => page.locator('.unseen[role=status]')
 
 /** Signs in and goes all the way through setup with one $3,000 checking account and one job holding it all. */
 export async function finishSetup(page: Page): Promise<void> {

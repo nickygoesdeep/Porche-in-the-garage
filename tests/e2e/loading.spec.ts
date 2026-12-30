@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { faults } from './faults.js'
 import { expect, finishSetup, heading, notices, signIn, test } from './fixtures.js'
 
 /** The database client tries a failed read three more times, waiting longer each time, before giving up. */
@@ -37,6 +38,24 @@ test('offline shows the last data with its time, and nothing can be changed', as
   await network.setOffline(false)
   await expect(page.getByRole('button', { name: 'Add an account' })).toBeEnabled()
   await expect(page.getByText("You're offline")).toHaveCount(0)
+})
+
+test('the action in a notice is on its own line, under the first of its words', async ({ page, network }) => {
+  await finishSetup(page)
+  // Coming back online loads once more. Coming back to the app would try that twice.
+  await network.setOffline(true)
+  network.fail('GET', '/accounts', 'refused', TRIES)
+  await network.setOffline(false)
+  await expect(notices(page)).toContainText("Your money couldn't be loaded again.", GIVES_UP)
+  const words = (await notices(page).locator('p').boundingBox())!
+  const again = notices(page).getByRole('button', { name: 'Try again' })
+  const action = (await again.boundingBox())!
+  expect(action.y).toBeGreaterThanOrEqual(words.y + words.height - 1)
+  // The button's own border and padding, 13 in all, hang to the left of its words.
+  expect(Math.abs(action.x + 13 - words.x)).toBeLessThan(2)
+  expect(await faults(page)).toEqual([])
+  await again.click()
+  await expect(notices(page)).toHaveText('')
 })
 
 test('opening the app with no connection shows the saved copy', async ({ page, network }) => {

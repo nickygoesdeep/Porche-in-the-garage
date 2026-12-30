@@ -74,12 +74,12 @@ export function AiLog() {
       <Notices />
       {state.kind === 'loading' && <p role="status">Loading...</p>}
       {state.kind === 'failed' && (
-        <>
+        <div className="card">
           <Problem>{stale === 'offline' ? "You're offline, so this can't be shown." : "This couldn't be loaded, so there may be changes that you can't see here."}</Problem>
           <button className="button outline" onClick={() => void start()}>
             Try again
           </button>
-        </>
+        </div>
       )}
       {state.kind === 'ready' && (
         <>

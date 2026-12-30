@@ -450,6 +450,7 @@ a.button {
 }
 @media (min-width: 56.25em) {
   .rows li {
+    min-height: 50px;
     padding-block: 7px;
   }
 }
@@ -476,7 +477,7 @@ p > a {
   gap: 4px;
   min-width: 44px;
   min-height: 44px;
-  margin: -12px 0 -12px -6px;
+  margin: -12px 0 -16px -6px;
   padding-right: 8px;
   color: var(--action-text);
   font-weight: 600;
@@ -486,6 +487,11 @@ p > a {
   .back {
     margin: -6px 0 -12px -2px;
   }
+}
+/* The way back to a check-in stands over the screen's own. */
+.back + .back,
+.back + .column > .back {
+  margin-top: 0;
 }
 .job-actions {
   display: flex;
