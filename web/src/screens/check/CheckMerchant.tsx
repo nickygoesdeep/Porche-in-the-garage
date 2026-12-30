@@ -12,7 +12,7 @@ import { confirmJobs, giveJob, inSteps, withJobs } from '../../lib/giveJob.js'
 import { CHOOSE_JOB, jobStillThere } from '../../lib/txnFields.js'
 import { count } from '../../lib/signed.js'
 import { nameOf } from '../../lib/txnWords.js'
-import { useSave } from '../../lib/useSave.js'
+import { useLatestSave } from '../../lib/useLatestSave.js'
 import type { Step } from '../../lib/useWriter.js'
 import { linkTo } from '../../lib/useRoute.js'
 import { WillDo } from '../../ui/EffectList.js'
@@ -35,7 +35,7 @@ export function CheckMerchant({ group, isOnlyPicked, onDone }: Props) {
   const { db, data, today, readOnly } = useApp()
   const { ledger, rules } = data
   const { rows, bankName, total, isSplit } = group
-  const save = useSave()
+  const save = useLatestSave()
   const [typed, setTyped] = useState<string | null>(null)
   const [always, setAlways] = useState(false)
   const [tried, setTried] = useState(false)

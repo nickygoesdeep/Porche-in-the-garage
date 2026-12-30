@@ -7,8 +7,8 @@ import { useApp } from '../../lib/app.js'
 import { haveJob, isPicked } from '../../lib/checkGroups.js'
 import { confirmJobs, inSteps, withJobs } from '../../lib/giveJob.js'
 import { count } from '../../lib/signed.js'
+import { useLatestSave } from '../../lib/useLatestSave.js'
 import { usePanel } from '../../lib/usePanel.js'
-import { useSave } from '../../lib/useSave.js'
 import { useToCheck } from '../../lib/useToCheck.js'
 import { DidDo, WillDo } from '../../ui/EffectList.js'
 import { SaveError } from '../../ui/Form.js'
@@ -27,7 +27,7 @@ export function ToCheck({ onAsking }: { onAsking?: (isOpen: boolean) => void }) 
   const { pairs, groups, bills, total } = useToCheck()
   const { db, data, readOnly } = useApp()
   const { ledger } = data
-  const save = useSave()
+  const save = useLatestSave()
   /** Shared by every bill, so that one form is open at a time. */
   const panel = usePanel<string>()
   // One that is answered goes, and its form with it.
@@ -78,10 +78,10 @@ export function ToCheck({ onAsking }: { onAsking?: (isOpen: boolean) => void }) 
             </ul>
           </section>
         )}
-        {groups.length > 0 && (
+        {groups.length > 0 ? (
           <section className="card">
             <h2>What was it for?</h2>
-            {picked.length > 0 && !ownRow && (
+            {picked.length > 0 && !ownRow ? (
               <div className="chosen">
                 <p>Your "always do this" rules, or an AI, already chose a job for {count(picked.length, 'transaction')}. Look {picked.length === 1 ? 'it' : 'them'} over below first.</p>
                 <OldBalanceNote given={picked} />
@@ -91,9 +91,10 @@ export function ToCheck({ onAsking }: { onAsking?: (isOpen: boolean) => void }) 
                   {picked.length === 1 ? "That one's right" : `All ${picked.length.toLocaleString('en-US')} are right`}
                 </button>
               </div>
+            ) : (
+              // Another device can have settled them first. Then confirming them together is refused, and the block has gone.
+              <SaveError save={save} />
             )}
-            {/* Confirming them together can fail with only one of them left, and the block gone. */}
-            {ownRow && <SaveError save={save} />}
             <ul className="asks">
               {groups.slice(0, shown).map((group, i) => (
                 <CheckMerchant
@@ -115,6 +116,8 @@ export function ToCheck({ onAsking }: { onAsking?: (isOpen: boolean) => void }) 
               </>
             )}
           </section>
+        ) : (
+          <SaveError save={save} />
         )}
         {bills.length > 0 && (
           <section className="card">

@@ -8,7 +8,7 @@ import { finishCheckin, type FinishCheckin } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { draftFrom, noDraft } from '../../lib/promiseDraft.js'
 import { useCheckinPlace } from '../../lib/useCheckinPlace.js'
-import { useSave } from '../../lib/useSave.js'
+import { useLatestSave } from '../../lib/useLatestSave.js'
 import { useTitleFocus } from '../../lib/useTitleFocus.js'
 import { useToCheck } from '../../lib/useToCheck.js'
 import { AssignStep } from './AssignStep.js'
@@ -38,7 +38,7 @@ export function CheckinSteps({ dueDate, matched, onMatched, onFinished }: Props)
   const open = promises.find((p) => p.result === 'open') ?? null
   const before = open && neighboursOf(open, promises, checkins).before
   const place = useCheckinPlace(dueDate, checkins.find((c) => c.dueDate === dueDate))
-  const save = useSave()
+  const save = useLatestSave()
   const [draft, setDraft] = useState(noDraft)
   // A step visited here stays, even with nothing left to do in it, so that nothing goes from under the person.
   const [visited, setVisited] = useState<StepName[]>([])

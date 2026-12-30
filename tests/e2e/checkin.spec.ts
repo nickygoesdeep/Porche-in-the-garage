@@ -1001,6 +1001,28 @@ test('a step finished elsewhere while away is passed over', async ({ page, backe
   await reaches(page, TITLES.promise)
 })
 
+test('confirming together what another device has just settled says it was refused, once, with nothing left in the step', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  const shop = (merchant: string) => ({
+    accountId: w.accounts.Everyday!, date: w.today, amount: usd(-12), description: merchant, merchant, confirmed: false, counted: true, splits: [{ jobId: w.jobs.Dining!, amount: usd(-12) }],
+  })
+  await addTxns(w.db, [shop('Corner Cafe'), shop('Lantern Books')], crypto.randomUUID())
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await reaches(page, TITLES.confirm)
+  await giveJobs(w.db, (await w.load()).txns.map((txn) => ({ txn, splits: txn.splits })))
+  await button(page, 'All 2 are right').click()
+  await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+  const refused = 'Something has changed since, so nothing was done.'
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText([refused])
+  await expect(page.getByText(refused)).toHaveCount(1)
+  await next(page)
+  await reaches(page, TITLES.promise)
+  await expect(page.getByText(refused)).toHaveCount(0)
+})
+
 test('leaving to import a file has a way back to the same step', async ({ page, backend, person, clock }) => {
   const w = await world({ backend, person })
   await clock.to('2027-01-10T18:00:00Z', w)

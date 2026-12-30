@@ -6,7 +6,7 @@ import { enterBalance } from '../../data/accounts.js'
 import { dismiss, loadDismissals } from '../../data/suggestions.js'
 import { removeJob } from '../../data/jobs.js'
 import { loadRules } from '../../data/rules.js'
-import { addTxns, deleteTxn, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
+import { addTxns, deleteTxn, giveJobs, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
 import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
 import { expect, heading, notices, signIn, test } from './fixtures.js'
 import { difference } from './pixels.js'
@@ -1126,6 +1126,134 @@ test.describe('things to check', () => {
     await button(page, 'Show more').click()
     await expect(button(page, "That's right")).toHaveCount(1)
     await expect(button(page, "That one's right")).toHaveCount(0)
+  })
+
+  test.describe('confirming them together, refused because another device got there first, is always said, and once', () => {
+    const CHANGED = 'Something has changed since, so nothing was done.'
+    /** Says on another device that the jobs these have are right. */
+    const settle = async (w: World, ...merchants: string[]) => {
+      const { txns } = await w.load()
+      await giveJobs(w.db, txns.filter((t) => merchants.includes(t.merchant)).map((txn) => ({ txn, splits: txn.splits })))
+    }
+    const open = async (page: Page) => {
+      await signIn(page)
+      await activity(page)
+      await page.getByRole('link', { name: /^Things to check/ }).click()
+      await expect(heading(page, 'Things to check')).toBeFocused()
+    }
+    const alerts = (page: Page) => page.getByRole('main').getByRole('alert')
+    const saysOnce = async (page: Page, words = CHANGED) => {
+      await expect(alerts(page)).toHaveText([words])
+      await expect(alerts(page)).toBeInViewport()
+      await expect(page.getByText(words)).toHaveCount(1)
+    }
+    const together = (page: Page) => button(page, /^(That one's|All \d+ are) right$/)
+    /** One with its job and one without, from the same merchant. */
+    const mixed = async (w: World) => {
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+      await add(w, 'Corner Cafe', -7.5, { date: addDays(today, -3) })
+    }
+
+    test('with one of them, whose merchant has another still to be given a job', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await mixed(w)
+      await open(page)
+      const { txns } = await w.load()
+      await giveJobs(w.db, txns.filter((t) => t.amount === usd(-12.5)).map((txn) => ({ txn, splits: txn.splits })))
+      await button(page, "That one's right").click()
+      await expect(together(page)).toHaveCount(0)
+      await saysOnce(page)
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+
+      // It is about the last try only, so it goes with the next one.
+      await page.getByLabel('Job', { exact: true }).selectOption({ label: 'Dining ($87.50)' })
+      await button(page, 'Save').click()
+      await expect(page.getByText('Corner Cafe: saved.')).toBeVisible()
+      await expect(alerts(page)).toHaveCount(0)
+    })
+
+    test('with every one of them, and others still to be given a job', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+      await add(w, 'Lantern Books', -20, { job: 'Dining', confirmed: false })
+      await add(w, 'Big Shop', -5)
+      await open(page)
+      await settle(w, 'Corner Cafe', 'Lantern Books')
+      await button(page, 'All 2 are right').click()
+      await expect(together(page)).toHaveCount(0)
+      await saysOnce(page)
+    })
+
+    test('with one of them, and nothing left to check', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await mixed(w)
+      await open(page)
+      const { txns } = await w.load()
+      await giveJobs(w.db, txns.map((txn) => ({ txn, splits: [{ jobId: w.jobs.Dining!, amount: txn.amount }] })))
+      await button(page, "That one's right").click()
+      await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+      await saysOnce(page)
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+    })
+
+    for (const how of ['confirmed', 'deleted']) {
+      test(`with every one of them ${how}, and nothing left to check`, async ({ page, backend, person }) => {
+        const w = await everyday({ backend, person })
+        await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+        await add(w, 'Lantern Books', -20, { job: 'Dining', confirmed: false })
+        await open(page)
+        if (how === 'confirmed') await settle(w, 'Corner Cafe', 'Lantern Books')
+        else for (const name of ['Corner Cafe', 'Lantern Books']) await deleteTxn(w.db, await find(w, name))
+        await button(page, 'All 2 are right').click()
+        await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+        await saysOnce(page, how === 'confirmed' ? CHANGED : "That couldn't be found. It may have been deleted.")
+      })
+    }
+
+    test('with every one of them, and only a transfer left to ask about', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+      await add(w, 'Lantern Books', -20, { job: 'Dining', confirmed: false })
+      await add(w, 'To savings', -50)
+      await add(w, 'From checking', 50, { on: 'Rainy day' })
+      await open(page)
+      await settle(w, 'Corner Cafe', 'Lantern Books')
+      await button(page, 'All 2 are right').click()
+      await expect(page.getByRole('heading', { name: 'What was it for?' })).toHaveCount(0)
+      await saysOnce(page)
+      await button(page, "It's one transfer").click()
+      await expect(page.getByText('Saved as one transfer.')).toBeVisible()
+      await expect(alerts(page)).toHaveCount(0)
+    })
+
+    test('with two or more left, and again when one merchant is then refused too, or was before', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      for (const name of ['Corner Cafe', 'Lantern Books', 'Big Shop']) await add(w, name, -5, { job: 'Dining', confirmed: false })
+      const change = async (name: string, description: string) => {
+        const before = await find(w, name)
+        await updateTxn(w.db, before.id, { description }, before)
+      }
+      const shop = page.getByRole('listitem').filter({ hasText: 'Big Shop' })
+      await open(page)
+      await change('Big Shop', 'Big Shop 2')
+      await button(page, 'All 3 are right').click()
+      await saysOnce(page)
+      await expect(shop.getByRole('alert')).toHaveCount(0)
+
+      await change('Big Shop', 'Big Shop 3')
+      await shop.getByRole('button', { name: "That's right" }).click()
+      await expect(shop.getByRole('alert')).toBeVisible()
+      await saysOnce(page)
+
+      await settle(w, 'Corner Cafe', 'Lantern Books')
+      await button(page, 'All 3 are right').click()
+      await expect(together(page)).toHaveCount(0)
+      await expect(shop.getByRole('alert')).toHaveCount(0)
+      await saysOnce(page)
+      await shop.getByRole('button', { name: "That's right" }).click()
+      await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+      await expect(alerts(page)).toHaveCount(0)
+    })
   })
 
   test('a job that is overspent is offered with a real minus', async ({ page, backend, person }) => {

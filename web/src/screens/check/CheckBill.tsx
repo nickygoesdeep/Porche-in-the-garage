@@ -7,8 +7,8 @@ import { acceptBill, dismiss } from '../../../../data/suggestions.js'
 import { useApp } from '../../lib/app.js'
 import { emptyJobFields, readJobFields, type JobErrors, type JobFields } from '../../lib/jobFields.js'
 import { moneyText } from '../../lib/typedMoney.js'
+import { useLatestSave } from '../../lib/useLatestSave.js'
 import type { PanelState } from '../../lib/usePanel.js'
-import { useSave } from '../../lib/useSave.js'
 import { CheckField, TextField } from '../../ui/fields.js'
 import { Form, SaveError } from '../../ui/Form.js'
 import { JobFormFields, REPEATS } from '../../ui/JobFormFields.js'
@@ -29,7 +29,7 @@ export function CheckBill({ bill, panel, name, onDone }: Props) {
   const { db, data, today, readOnly } = useApp()
   const { ledger, rules } = data
   const { merchant, amount, repeat, nextDate } = bill
-  const save = useSave()
+  const save = useLatestSave()
   const [typed, setTyped] = useState<Partial<JobFields>>({})
   const [always, setAlways] = useState(false)
   const [errors, setErrors] = useState<JobErrors>({})
