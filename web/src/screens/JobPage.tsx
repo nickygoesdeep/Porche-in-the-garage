@@ -3,17 +3,22 @@ import { formatCents } from '../../../core/src/money.js'
 import { jobStanding } from '../../../core/src/standing.js'
 import { needNow } from '../../../core/src/suggest.js'
 import type { Job } from '../../../core/src/types.js'
+import { exact } from '../lib/amounts.js'
 import { useApp } from '../lib/app.js'
+import { jobWords } from '../lib/jobWords.js'
+import { useIsWide } from '../lib/useIsWide.js'
 import { usePanel } from '../lib/usePanel.js'
 import { useSaid } from '../lib/useSaid.js'
 import { BackLink } from '../ui/BackLink.js'
 import { CoverJob } from '../ui/CoverJob.js'
+import { Figure } from '../ui/Figure.js'
 import { Icon } from '../ui/Icon.js'
-import { JobTile } from '../ui/JobTile.js'
+import { Meter } from '../ui/Meter.js'
 import { MoveMoney } from '../ui/MoveMoney.js'
 import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { Title } from '../ui/Title.js'
+import { Words } from '../ui/Words.js'
 import { ArchiveJob, BringBack } from './job/ArchiveJob.js'
 import { BillDates } from './job/BillDates.js'
 import { EditJob } from './job/EditJob.js'
@@ -45,7 +50,9 @@ function JobDetails({ job }: { job: Job }) {
   const { said, say, clear: clearSaid } = useSaid()
   // Worded when it is shown, because only then is what the job holds up to date.
   const [hasCovered, setCovered] = useState(false)
-  const { available, overspent, state } = jobStanding(job, ledger, today)
+  const isWide = useIsWide()
+  const standing = jobStanding(job, ledger, today)
+  const { available, overspent, state } = standing
   const need = overspent || job.archived ? null : needNow(job, ledger, today)
 
   const isPart = hasCovered && overspent && !stale
@@ -65,43 +72,58 @@ function JobDetails({ job }: { job: Job }) {
     return { ...props, disabled: readOnly, onClick: () => (clear(), onClick()) }
   }
 
+  // One filled button at a time: a form that is open has its own.
+  const main = panel.open === null ? 'button' : 'button outline'
+  const about = (
+    <>
+      {job.kind === 'bill' && !job.archived && <BillDates job={job} onSaving={clear} />}
+      <JobFacts job={job} />
+    </>
+  )
+
   return (
     <>
-      <Title>{job.name}</Title>
+      <div className="title-row">
+        <Title>{job.name}</Title>
+        {!job.archived && (
+          <div className="job-actions">
+            <button {...opener('edit')} className="button outline">
+              Edit
+            </button>
+            <button {...opener('archive')} className="button outline">
+              Archive
+            </button>
+          </div>
+        )}
+      </div>
       <Notices />
-      <div className="job">
-        <div className="job-side">
-          <JobTile job={job} still />
-          {need && <p>{need}.</p>}
-          <JobFacts job={job} />
-        </div>
-        <div className="job-main">
-          {/* Always present, so that a change in it is read out. */}
-          <p role="status" className={`words ${isPart ? 'warning' : 'good'}`}>
-            {news && (
-              <Fragment key={said?.id}>
-                <Icon name={isPart ? 'warning' : 'check'} />
-                <span>{news}</span>
-              </Fragment>
-            )}
-          </p>
-          {job.archived ? (
-            <BringBack job={job} onDone={done('Brought back.')} onFreed={done('The money in it is free now.')} />
-          ) : (
-            <>
-              {state === 'spent' && panel.open !== 'archive' && (
-                <section className="card">
-                  <h2>You reached this goal and used it</h2>
-                  <p>Archive it to tidy it away, or keep it to save for the same thing again.</p>
-                </section>
-              )}
+      {/* Always present, so that a change in it is read out. */}
+      <p role="status" className={`words ${isPart ? 'warning' : 'good'}`}>
+        {news && (
+          <Fragment key={said?.id}>
+            <Icon name={isPart ? 'warning' : 'check'} />
+            <span>{news}</span>
+          </Fragment>
+        )}
+      </p>
+      <div className="columns">
+        <div className="column">
+          <div className="card">
+            <Figure amount={exact(available)}>in this job</Figure>
+            <div className="job-status">
+              <Meter level={standing.level} kind={job.kind} />
+              <Words said={jobWords(job, standing, today)} />
+              {/* A bill's status says it already. */}
+              {need && job.kind !== 'bill' && <p>{need}.</p>}
+            </div>
+            {!job.archived && (
               <div className="job-actions">
                 {overspent && (
-                  <button {...opener('cover')} className="button">
+                  <button {...opener('cover')} className={main}>
                     Cover {formatCents(-available)}
                   </button>
                 )}
-                <button {...opener('in')} className="button outline">
+                <button {...opener('in')} className={overspent ? 'button outline' : main}>
                   Put money in
                 </button>
                 {available > 0 && (
@@ -109,15 +131,11 @@ function JobDetails({ job }: { job: Job }) {
                     Take money out
                   </button>
                 )}
-                <button {...opener('edit')} className="button outline">
-                  Edit
-                </button>
-                <button {...opener('archive')} className="button outline">
-                  Archive
-                </button>
               </div>
-            </>
-          )}
+            )}
+          </div>
+          {job.archived && <BringBack job={job} onDone={done('Brought back.')} onFreed={done('The money in it is free now.')} />}
+          {/* The form has the same place at every width, so that what was typed stays when the window changes. */}
           {panel.open === 'cover' && (
             <Panel title="Cover overspending">
               <CoverJob job={job} onSaved={() => (setCovered(true), close())} onCancel={close} />
@@ -143,9 +161,16 @@ function JobDetails({ job }: { job: Job }) {
               <ArchiveJob job={job} onDone={done('Archived.')} onCancel={close} />
             </Panel>
           )}
-          {job.kind === 'bill' && !job.archived && <BillDates job={job} onSaving={clear} />}
+          {!job.archived && state === 'spent' && panel.open !== 'archive' && (
+            <section className="card">
+              <h2>You reached this goal and used it</h2>
+              <p>Archive it to tidy it away, or keep it to save for the same thing again.</p>
+            </section>
+          )}
+          {!isWide && about}
           <RecentMoves job={job} />
         </div>
+        {isWide && <div className="column">{about}</div>}
       </div>
     </>
   )

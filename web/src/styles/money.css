@@ -103,14 +103,6 @@
 }
 
 /* Home */
-.job,
-.job-side,
-.job-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  align-content: start;
-}
 .row {
   display: flex;
   align-items: center;
@@ -342,17 +334,20 @@ a.button {
   flex: 0 0 100%;
 }
 .job-line .words,
-.archived-jobs .words {
+.archived-jobs .words,
+.job-status .words {
   gap: 4px;
   font-size: 0.875rem;
   font-weight: 400;
 }
 .job-line .words.warning,
-.archived-jobs .words.warning {
+.archived-jobs .words.warning,
+.job-status .words.warning {
   font-weight: 500;
 }
 .job-line .words .icon,
-.archived-jobs .words .icon {
+.archived-jobs .words .icon,
+.job-status .words .icon {
   width: 0.875rem;
   height: 0.875rem;
   margin-top: 0.175rem;
@@ -410,19 +405,45 @@ a.button {
     min-height: 50px;
     padding: 6px 0;
   }
+  .card.rows,
+  .card.facts {
+    padding-block: 8px;
+  }
 }
 .rows {
-  padding: 4px var(--pad);
+  padding: 6px var(--pad);
   gap: 0;
 }
+/* Under a heading in a panel, its lines bring their own space. */
+.card > .rows {
+  margin-top: -12px;
+  padding: 0;
+}
+.card > .rows:last-child {
+  margin-bottom: -12px;
+}
+/* With large text what is at the right goes under the words, so that no amount is cut. */
 .rows li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 52px;
-  padding: 6px 0;
+  gap: 0 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  line-height: 1.35;
   overflow-wrap: anywhere;
+}
+.rows li > :first-child {
+  flex: 1 1 6rem;
+}
+.rows .hint {
+  margin-top: 2px;
+}
+@media (min-width: 56.25em) {
+  .rows li {
+    padding-block: 7px;
+  }
 }
 .rows li + li {
   border-top: 1px solid var(--line);
@@ -430,11 +451,11 @@ a.button {
 .rows li > * {
   min-width: 0;
 }
-.rows li > .amount,
-.rows li > strong {
+.rows li > .amount {
   flex: none;
-  max-width: 60%;
-  text-align: right;
+  max-width: 100%;
+  margin-left: auto;
+  font-weight: 400;
 }
 .rows a {
   display: flex;
@@ -464,21 +485,51 @@ p > a {
 .job-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 10px;
+}
+.card > .job-actions {
+  margin-top: 4px;
 }
 .job-actions:empty {
   display: none;
 }
+
+/* A job: where it stands, under what it holds */
+.job-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.job-status .meter {
+  margin: 1px 0 3px;
+}
+.bill-dates,
+.bill-dates > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.bill-dates > div {
+  margin-top: -2px;
+}
+.bill-dates > .button.outline {
+  margin-top: 6px;
+}
+.bill-dates > .button.text {
+  margin: -4px 0 -2px -12px;
+}
 .facts {
   gap: 0;
   margin: 0;
-  padding: 4px var(--pad);
+  padding: 6px var(--pad);
 }
+/* With large text the value goes under its name, so that no amount is cut. */
 .facts div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
+  gap: 0 16px;
+  padding: 12px 0;
 }
 .facts div + div {
   border-top: 1px solid var(--line);
@@ -488,15 +539,10 @@ p > a {
 }
 .facts dd {
   min-width: 0;
-  margin: 0;
-  font-weight: 600;
+  margin: 0 0 0 auto;
   font-variant-numeric: tabular-nums;
   text-align: right;
   overflow-wrap: anywhere;
-}
-.due {
-  font-size: 1.25rem;
-  font-weight: 600;
 }
 @media (prefers-reduced-motion: no-preference) {
   .level {

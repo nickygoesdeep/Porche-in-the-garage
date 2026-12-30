@@ -169,6 +169,13 @@ h3:focus {
   .title-row .button.outline:not(:disabled) {
     color: var(--action-text);
   }
+  .title-row .job-actions {
+    gap: 0 26px;
+  }
+  /* Under the way back they are pressed past the title's own line, so that it stays close to both. */
+  .back + .title-row .button {
+    margin-block: -8px;
+  }
 }
 .lead {
   color: var(--muted);

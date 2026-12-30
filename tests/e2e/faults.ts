@@ -32,7 +32,7 @@ export const faults = (page: Page) =>
       if ([...range.getClientRects()].some((r) => r.right > inside + 1)) found.push(`past its padding: ${words.textContent}`)
       if (icon && first && (first.top > icon.bottom || icon.top > first.bottom)) found.push(`icon alone: ${words.textContent}`)
     }
-    for (const amount of document.querySelectorAll<HTMLElement>('strong, p, td, span')) {
+    for (const amount of document.querySelectorAll<HTMLElement>('strong, p, td, dd, span')) {
       if (amount.children.length > 0 || !/^[-\u2212+]?\$[\d,.]+$/.test(amount.textContent) || amount.closest('.unseen')) continue
       const range = document.createRange()
       range.selectNodeContents(amount)

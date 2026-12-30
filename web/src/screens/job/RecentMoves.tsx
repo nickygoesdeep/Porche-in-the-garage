@@ -1,6 +1,6 @@
 import { formatDay } from '../../../../core/src/dates.js'
-import { formatCents } from '../../../../core/src/money.js'
 import type { Job } from '../../../../core/src/types.js'
+import { exact } from '../../lib/amounts.js'
 import { useApp } from '../../lib/app.js'
 
 const MOST = 5
@@ -16,9 +16,9 @@ export function RecentMoves({ job }: { job: Job }) {
   if (moves.length === 0) return null
   const nameOf = (id: string | null) => (id === null ? 'No job yet' : (jobs.find((j) => j.id === id)?.name ?? 'another job'))
   return (
-    <section>
+    <section className="card">
       <h2>Money moved lately</h2>
-      <ul className="rows card">
+      <ul className="rows">
         {moves.map((a) => {
           const isIn = a.toJobId === job.id
           return (
@@ -27,7 +27,7 @@ export function RecentMoves({ job }: { job: Job }) {
                 {isIn ? 'In from' : 'Out to'} {nameOf(isIn ? a.fromJobId : a.toJobId)}
                 <span className="hint">{formatDay(a.date, today)}</span>
               </span>
-              <span className="amount">{formatCents(isIn ? a.amount : -a.amount)}</span>
+              <span className="amount">{exact(isIn ? a.amount : -a.amount)}</span>
             </li>
           )
         })}

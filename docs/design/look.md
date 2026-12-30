@@ -72,6 +72,7 @@ Amounts in lists sit at the right and never wrap. A minus there is a real minus 
 - **Radio and tick** (`.choice`): a 20px mark in a 44px row, the whole row pressed.
 - **Large figure** (`.figure`): the amount on a line of its own, then the words that finish its sentence.
 - **Job row** (`.job-line`): name and amount, bar, then status; one line where the list is at least 36rem wide. An overspent one has a second link, "Cover it", in the same row.
+- **Facts** (`.facts`): a name in `--muted` at the left and its value at the right, with a line between; with large text the value goes under its name.
 - **Status** (`.words`): `warning` is red with a triangle, `soon` grey with a clock, `note` grey with a circled exclamation mark, `good` ink with a tick, `plain` grey without an icon.
 - **Bar** (`.meter`): 6px, rounded, hidden from screen readers because the words beside it say the same. None when a job has no target.
 - **Notice** (`.notice`): a panel under the title with an icon, words, and its actions as teal words.
