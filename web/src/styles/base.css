@@ -177,12 +177,12 @@ h3:focus {
   /* A bar 56 tall at the top of a screen, and what follows starts right under it. */
   .title-row,
   .setup-top,
-  :is(.page, .decide) > .title {
+  :is(.page, .column, .decide) > .title {
     min-height: 56px;
     margin-block: -12px;
     padding: 6px 4px;
   }
-  :is(.page, .decide) > .title {
+  :is(.page, .column, .decide) > .title {
     padding-block: 15px;
   }
   .title-row > .icon-link {
@@ -205,13 +205,15 @@ h3:focus {
   /* Words and links on the page itself stand in from the edge of the panels, in line with the title. */
   :is(.page, .column, .decide) > p:not(.card, .notice),
   .column > .free-money:not(.card),
-  .page > .legal-links {
+  .page > .legal-links,
+  :is(.page, .column) > [role='status'] > .did {
     padding-inline: 4px;
   }
   :is(.page, .decide) > .start-line {
     margin-left: -8px;
   }
   .page > .lead,
+  .narrow > .lead,
   .decide > .lead,
   .column > .free-money:not(.card) {
     margin-bottom: 2px;

@@ -28,7 +28,7 @@ const open = async (page: Page) => {
 }
 /** Every main screen in turn, once it has something on it. */
 async function visit(page: Page, w: World, look: (path: string) => Promise<void>) {
-  for (const path of [...SCREENS, `/jobs/${w.jobs.Groceries!}`]) {
+  for (const path of [...SCREENS, `/jobs/${w.jobs.Groceries!}`, `/activity/${(await w.load()).txns[0]!.id}`]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await look(path)

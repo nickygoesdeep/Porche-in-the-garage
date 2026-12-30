@@ -29,7 +29,7 @@ export function RuleOffer({ txn, jobId, onDone }: { txn: Txn; jobId: string; onD
       <SaveError save={save} />
       <div className="actions">
         <button
-          className="button outline"
+          className="button"
           disabled={readOnly || save.busy}
           onClick={() => void save.run({ set: () => setRule(db, { merchant, jobId }) }).then((saved) => saved && onDone(true))}
         >

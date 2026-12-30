@@ -234,11 +234,22 @@ test.describe('the list', () => {
       await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
       await add(w, 'Greenleaf Grocery', -1234.56)
       await add(w, 'Payroll', 2150)
+      // "2 transactions, 1 possible transfer": the longest word on these screens.
+      await add(w, 'Pharmacy', -12.45)
+      await add(w, 'To savings', -75)
+      await add(w, 'From checking', 75, { on: 'Rainy day' })
       await setTextSize(page, size)
       await signIn(page)
       await activity(page)
       await openFlow(page)
       expect(await faultsAtEveryWidth(page), 'Activity').toEqual({})
+      await openRow(page, 'Corner Cafe')
+      expect(await faultsAtEveryWidth(page), 'a purchase').toEqual({})
+      await button(page, 'Delete').click()
+      expect(await faultsAtEveryWidth(page), 'the question').toEqual({})
+      await button(page, 'Keep it').click()
+      await button(page, 'Edit').click()
+      expect(await faultsAtEveryWidth(page), 'the form').toEqual({})
     })
   }
 })
@@ -373,6 +384,48 @@ test.describe('adding by hand', () => {
 })
 
 test.describe('changing', () => {
+  test('is the amount and the facts, and Edit takes their place until it is closed', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Corner Cafe')
+    const details = page.getByRole('region', { name: 'Details' })
+    await expect(details.locator('.figure')).toHaveText('paid $12.50')
+    await expect(details.locator('.facts')).toContainText('Dining $12.50')
+    await expect(details.getByRole('button')).toHaveText(['Edit', 'Delete', "It's a move between my accounts"])
+    expect(await faults(page)).toEqual([])
+
+    await button(page, 'Edit').click()
+    await expect(page.getByRole('heading', { name: 'Edit', exact: true })).toBeFocused()
+    await expect(page.locator('.facts')).toHaveCount(0)
+    for (const name of ['Delete', "It's a move between my accounts"]) await expect(button(page, name)).toBeDisabled()
+    await button(page, 'Cancel').click()
+    await expect(details.locator('.facts')).toBeVisible()
+    for (const name of ['Delete', "It's a move between my accounts"]) await expect(button(page, name)).toBeEnabled()
+    await expect(button(page, 'Edit')).toBeFocused()
+
+    // A question opens under what it is about, in the same panel.
+    await button(page, 'Delete').click()
+    await expect(details.locator('.inset').getByRole('heading', { name: 'Delete' })).toBeFocused()
+    await expect(details.locator('.facts')).toBeVisible()
+    await expect(page.locator('main .button:not(.outline, .text)')).toHaveText(['Delete it'])
+    expect(await faults(page)).toEqual([])
+  })
+
+  test('the jobs of a split can each be pressed, with none lying over another', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    const splits = [{ jobId: w.jobs.Dining!, amount: usd(-30) }, { jobId: w.jobs.Groceries!, amount: usd(-20) }]
+    await addTxns(w.db, [{ accountId: w.accounts.Everyday!, date: today, amount: usd(-50), description: 'Greenleaf', merchant: 'Greenleaf', confirmed: true, counted: true, splits }], crypto.randomUUID())
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Greenleaf')
+    await expect(page.locator('.facts li')).toHaveText(['Dining $30.00', 'Groceries $20.00'])
+    const boxes = await Promise.all((await page.locator('.facts a').all()).map((a) => a.boundingBox()))
+    expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y + 0.5)
+    expect(await faults(page)).toEqual([])
+  })
+
   test('a job, then "always do this", which can be taken back', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     await add(w, 'Corner Cafe', -12.5, { job: 'Groceries' })
@@ -383,6 +436,7 @@ test.describe('changing', () => {
     await page.getByLabel('Which job is it for?').selectOption({ label: 'Dining ($100)' })
     await button(page, 'Save').click()
     await expect(page.getByRole('heading', { name: 'Always put Corner Cafe in Dining?' })).toBeVisible()
+    await expect(page.locator('main .button:not(.outline, .text)')).toHaveText(['Always do this'])
     // Nothing is remembered until they say so.
     expect(await loadRules(w.db)).toEqual([])
     await button(page, 'Always do this').click()
@@ -432,6 +486,8 @@ test.describe('changing', () => {
     await page.getByLabel('Amount 2', { exact: true }).fill('5')
     await button(page, 'Save').click()
     await expect(page.getByText('Saved.')).toBeVisible()
+    // With nothing else to say it is a line on the page, not a panel.
+    await expect(page.getByRole('status').filter({ hasText: 'Saved.' }).locator('.card')).toHaveCount(0)
     expect(await find(w, 'Corner Cafe')).toMatchObject({ amount: usd(-20), date: addDays(today, -2) })
     expect([await w.holds('Groceries'), await w.holds('Dining')]).toEqual([usd(285), usd(95)])
   })

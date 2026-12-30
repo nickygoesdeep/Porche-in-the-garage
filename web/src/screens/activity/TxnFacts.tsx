@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { formatDay } from '../../../../core/src/dates.js'
-import { formatCents } from '../../../../core/src/money.js'
 import type { Txn } from '../../../../core/src/types.js'
+import { exact } from '../../lib/amounts.js'
 import { useApp } from '../../lib/app.js'
 import { txnWords } from '../../lib/txnWords.js'
 import { linkTo } from '../../lib/useRoute.js'
@@ -40,14 +40,14 @@ export function TxnFacts({ txn }: { txn: Txn }) {
           <ul>
             {(isTransfer ? withJobs : txn.splits).map((s) => (
               <li key={s.jobId ?? 'none'}>
-                {s.jobId ? <a {...linkTo(`/jobs/${s.jobId}`)}>{nameOf(s.jobId)}</a> : 'No job'} {formatCents(Math.abs(s.amount))}
+                {s.jobId ? <a {...linkTo(`/jobs/${s.jobId}`)}>{nameOf(s.jobId)}</a> : 'No job'} {exact(Math.abs(s.amount))}
               </li>
             ))}
           </ul>
         </Fact>
       )}
       {txn.debtPortion !== 0 && (
-        <Fact name={txn.debtPortion > 0 ? 'Off the old balance' : 'Added to the old balance'}>{formatCents(Math.abs(txn.debtPortion))}</Fact>
+        <Fact name={txn.debtPortion > 0 ? 'Off the old balance' : 'Added to the old balance'}>{exact(Math.abs(txn.debtPortion))}</Fact>
       )}
       {txn.description !== '' && txn.description !== txn.merchant && <Fact name={txn.importBatchId ? 'What the bank wrote' : 'Note'}>{txn.description}</Fact>}
       {!txn.counted && account && (

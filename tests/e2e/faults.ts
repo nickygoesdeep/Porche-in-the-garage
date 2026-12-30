@@ -2,7 +2,9 @@ import type { Page } from '@playwright/test'
 
 /** Text running past the edge of its panel, box or block, amounts and words cut in two, anything wider than the screen, and targets under 44px. */
 export const faults = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    // The order can change with the width, and a day in a list only has its real height once it was drawn, a moment after.
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
     const found: string[] = []
     // A phone zooms out to fit a page that is too wide, so its window says it fits.
     if (document.documentElement.scrollWidth > Math.min(window.innerWidth, screen.width)) {
@@ -104,8 +106,6 @@ export async function faultsAtEveryWidth(page: Page) {
   const all: Record<number, string[]> = {}
   for (const width of [320, 390, 900, 1280]) {
     await page.setViewportSize({ width, height: 844 })
-    // The order can change with the width, a moment after it.
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     const found = await faults(page)
     if (found.length > 0) all[width] = found
   }

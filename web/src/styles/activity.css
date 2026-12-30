@@ -237,8 +237,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.to-check > .icon:first-child {
+.to-check > .icon {
   color: var(--muted);
+}
+.to-check > .icon:last-child {
+  width: 1rem;
+  height: 1rem;
 }
 /* Their words are 20px apart, and in line with the title. */
 .links {
@@ -469,14 +473,30 @@ input[type='file']::file-selector-button {
   margin-left: -12px;
 }
 .facts .words {
+  display: flex;
   justify-content: flex-end;
 }
+/* 44 high, without making its line taller, also when a long name takes two. */
 .facts a {
+  display: inline-block;
+  min-width: 44px;
+  margin-block: -11px;
+  padding-block: 11px;
   color: var(--action-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+/* Far enough apart that no link lies over another. */
+.facts li + li {
+  margin-top: max(0px, 44.5px - 1.4em);
 }
 .card > .facts,
 .only > .facts {
   padding: 0;
+}
+.figure + .facts {
+  margin-top: -3px;
+  border-top: 1px solid var(--line);
 }
 
 @media (min-width: 56.25em) {

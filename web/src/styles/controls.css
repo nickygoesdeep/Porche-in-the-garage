@@ -62,6 +62,10 @@ form {
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
+/* It stays there to be read out when something comes into it, but takes no room. */
+form > [aria-live]:empty {
+  position: absolute;
+}
 .field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

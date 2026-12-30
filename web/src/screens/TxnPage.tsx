@@ -3,13 +3,13 @@ import { bankNameOf, ruleFor } from '../../../core/src/review.js'
 import type { Ledger, Txn } from '../../../core/src/types.js'
 import type { ChangeView, Done } from '../lib/activityView.js'
 import { useApp } from '../lib/app.js'
-import { signed } from '../lib/signed.js'
 import { nameOf, otherHalf } from '../lib/txnWords.js'
 import { usePanel } from '../lib/usePanel.js'
 import { goOn } from '../lib/useRoute.js'
 import { BackLink } from '../ui/BackLink.js'
 import { DidDo } from '../ui/EffectList.js'
 import { Notices } from '../ui/Notices.js'
+import { Paid } from '../ui/Paid.js'
 import { Panel } from '../ui/Panel.js'
 import { RuleOffer } from '../ui/RuleOffer.js'
 import { Title } from '../ui/Title.js'
@@ -29,7 +29,7 @@ export function TxnPage({ txnId, onView }: { txnId: string; onView: ChangeView }
     goOn(`/activity/${txnId}`, '/activity')
   }
   return (
-    <>
+    <div className="column narrow">
       <BackLink to="/activity">Activity</BackLink>
       {txn ? (
         <TxnDetails key={txn.id} txn={txn} onDeleted={onDeleted} />
@@ -40,7 +40,7 @@ export function TxnPage({ txnId, onView }: { txnId: string; onView: ChangeView }
           <Notices />
         </>
       )}
-    </>
+    </div>
   )
 }
 
@@ -76,7 +76,8 @@ function TxnDetails({ txn, onDeleted }: { txn: Txn; onDeleted: (before: Ledger) 
       setAnswered(false)
       onClick()
     }
-    return { ...props, className: 'button outline', disabled: readOnly, onClick: open }
+    // While it is being edited nothing else can be asked, so that nothing typed is lost.
+    return { ...props, className: 'button outline', disabled: readOnly || panel.open === 'edit', onClick: open }
   }
   const answer = (made: boolean) => {
     setAnswered(true)
@@ -87,41 +88,50 @@ function TxnDetails({ txn, onDeleted }: { txn: Txn; onDeleted: (before: Ledger) 
     setDone({ text, before })
     close()
   }
+  const openers = (
+    <div className="job-actions">
+      {!txn.adjustment && panel.open !== 'edit' && <button {...opener('edit')}>Edit</button>}
+      <button {...opener('delete')}>Delete</button>
+      {canMove && <button {...opener('move')}>It's a move between my accounts</button>}
+      {pair && <button {...opener('separate')}>It's not a transfer</button>}
+    </div>
+  )
   return (
     <>
       <Title>{nameOf(txn)}</Title>
       <Notices />
       <DidDo done={done} />
       {offer && <RuleOffer txn={txn} jobId={offer} onDone={answer} />}
-      <section className="card" aria-label="Details">
-        <p className="amount large">{signed(txn.amount)}</p>
-        <TxnFacts txn={txn} />
-      </section>
-      <div className="job-actions">
-        {!txn.adjustment && <button {...opener('edit')}>Edit</button>}
-        {canMove && <button {...opener('move')}>It's a move between my accounts</button>}
-        {pair && <button {...opener('separate')}>It's not a transfer</button>}
-        <button {...opener('delete')}>Delete</button>
-      </div>
-      {panel.open === 'edit' && (
-        <Panel title="Edit">
-          {pair ? <TransferForm seen={pair} onSaved={saved('Saved.')} onCancel={close} /> : <TxnForm txn={txn} onSaved={saved('Saved.')} onCancel={close} />}
-        </Panel>
-      )}
-      {panel.open === 'move' && (
-        <Panel title="A move between your accounts">
-          <MakeTransfer txn={txn} onSaved={saved('Saved as one transfer.')} onCancel={close} />
-        </Panel>
-      )}
-      {panel.open === 'separate' && pair && (
-        <Panel title="Not a transfer">
-          <SeparateTransfer pair={pair} onSaved={saved('They are two separate transactions now.')} onCancel={close} />
-        </Panel>
-      )}
-      {panel.open === 'delete' && (
-        <Panel title="Delete">
-          <DeleteTxn txn={txn} pair={pair} onDeleted={onDeleted} onCancel={close} />
-        </Panel>
+      {panel.open === 'edit' ? (
+        <>
+          <Panel title="Edit">
+            {pair ? <TransferForm seen={pair} onSaved={saved('Saved.')} onCancel={close} /> : <TxnForm txn={txn} onSaved={saved('Saved.')} onCancel={close} />}
+          </Panel>
+          {openers}
+        </>
+      ) : (
+        <section className="card" aria-label="Details">
+          <p className="figure">
+            <Paid cents={txn.amount} strong />
+          </p>
+          <TxnFacts txn={txn} />
+          {openers}
+          {panel.open === 'move' && (
+            <Panel inset title="A move between your accounts">
+              <MakeTransfer txn={txn} onSaved={saved('Saved as one transfer.')} onCancel={close} />
+            </Panel>
+          )}
+          {panel.open === 'separate' && pair && (
+            <Panel inset title="Not a transfer">
+              <SeparateTransfer pair={pair} onSaved={saved('They are two separate transactions now.')} onCancel={close} />
+            </Panel>
+          )}
+          {panel.open === 'delete' && (
+            <Panel inset title="Delete">
+              <DeleteTxn txn={txn} pair={pair} onDeleted={onDeleted} onCancel={close} />
+            </Panel>
+          )}
+        </section>
       )}
       <ToCheckLink />
     </>
