@@ -33,7 +33,7 @@ for (const paying of ['paying it all now', 'over time']) {
     await addAccount(page, 'Credit card', 'Visa', '500', paying)
     await page.getByRole('button', { name: next }).click()
     await page.getByRole('button', { name: next }).click()
-    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+    await expect(heading(page, 'Give your money jobs')).toBeVisible()
     await page.getByRole('button', { name: /^(Continue|Sort this out later)$/ }).click()
     await page.getByRole('button', { name: 'Finish setup' }).click()
     await expect(page.getByRole('link', { name: 'Accounts' })).toBeVisible()

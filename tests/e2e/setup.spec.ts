@@ -6,7 +6,7 @@ import { addAccount, expect, finishSetup, giveAll, heading, signIn, test } from 
 
 const next = 'Continue'
 
-test('from nothing to every dollar has a job', async ({ page, backend, person }) => {
+test('from nothing to all your money has a job', async ({ page, backend, person }) => {
   await signIn(page)
   await expect(heading(page, 'Add your accounts')).toBeVisible()
   await addAccount(page, 'Checking', 'Everyday', '3000')
@@ -21,7 +21,7 @@ test('from nothing to every dollar has a job', async ({ page, backend, person })
   await page.getByRole('checkbox', { name: 'Groceries' }).check()
   await page.getByRole('button', { name: next }).click()
 
-  await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+  await expect(heading(page, 'Give your money jobs')).toBeVisible()
   await expect(page.getByText('$1,000 has no job yet')).toBeVisible()
   // Nothing was assigned without asking.
   expect((await loadLedger(backend.db.client(person))).assignments).toEqual([])
@@ -104,9 +104,9 @@ test('leaving setup midway and coming back keeps what was saved', async ({ page,
   await page.getByRole('button', { name: next }).click()
   await page.getByRole('checkbox', { name: 'Groceries' }).check()
   await page.getByRole('button', { name: next }).click()
-  await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+  await expect(heading(page, 'Give your money jobs')).toBeVisible()
   await page.reload()
-  await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+  await expect(heading(page, 'Give your money jobs')).toBeVisible()
   await page.getByRole('button', { name: 'Back' }).click()
   await expect(page.getByRole('heading', { name: 'Groceries' })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Groceries' })).toHaveCount(0)

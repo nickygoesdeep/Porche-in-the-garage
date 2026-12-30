@@ -9,7 +9,7 @@ export const faults = (page: Page) =>
       const wide = [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > screen.width)
       found.push(`the page is wider than the screen: ${wide.at(-1)?.outerHTML.slice(0, 200)}`)
     }
-    for (const box of document.querySelectorAll<HTMLElement>('.job-line, .waiting-link, .bills li, .latest li, .figure, .card, .inset, .box, .notice, .block, .free-money, .txn')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.job-line, .suggestion, .waiting-link, .bills li, .latest li, .figure, .card, .inset, .box, .notice, .block, .free-money, .txn')) {
       const outer = box.getBoundingClientRect()
       if (outer.width === 0) continue
       for (const text of box.querySelectorAll<HTMLElement>('span, strong, p, h2, dd, a, button')) {

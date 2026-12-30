@@ -10,7 +10,7 @@ export function GiveJobsStep({ onNext, onBack }: StepProps) {
   const { noJobYet } = summary(useApp().data.ledger)
   return (
     <>
-      <Title>Give every dollar a job</Title>
+      <Title>Give your money jobs</Title>
       <Notices />
       <GiveMoney noJobs={<p>You don't have any jobs yet. Go back to pick one, or leave this for later.</p>} />
       <div className="actions">

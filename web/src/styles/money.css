@@ -85,7 +85,7 @@ a.button {
 .too-much > p {
   margin-top: -4px;
 }
-.too-much > section {
+.too-much > .card {
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
@@ -421,6 +421,13 @@ a.button {
   padding: 0;
 }
 .card > .rows:last-child {
+  margin-bottom: -12px;
+}
+/* The part that has no space of its own takes it from the panel around it. */
+.too-much > .card > .rows:last-child {
+  margin-bottom: 0;
+}
+.too-much > .card:last-child:has(> .rows:last-child) {
   margin-bottom: -12px;
 }
 /* With large text what is at the right goes under the words, so that no amount is cut. */

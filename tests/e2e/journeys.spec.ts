@@ -11,7 +11,7 @@ const starter = (page: Page, name: string) => page.getByRole('checkbox', { name,
 const amountOf = (page: Page, name: string) => page.getByRole('group', { name, exact: true }).getByRole('textbox').first()
 const keptHere = (page: Page) => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('kept:')))
 
-const STEPS = ['Add your accounts', 'Pick some jobs', 'Give every dollar a job', 'Pick your check-in day'] as const
+const STEPS = ['Add your accounts', 'Pick some jobs', 'Give your money jobs', 'Pick your check-in day'] as const
 
 /** At the jobs step with Groceries picked for $480 and a job of their own half typed. */
 async function pickJobs(page: Page) {

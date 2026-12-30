@@ -12,14 +12,17 @@ export function Give() {
   const { noJobYet } = summary(useApp().data.ledger)
   return (
     <>
-      <Title>Give every dollar a job</Title>
+      <Title>Give your money jobs</Title>
       <Notices />
-      <GiveMoney jobsLink noJobs={<NoJobs />} />
-      <div className="actions">
-        <a {...linkTo('/')} className={noJobYet === 0 ? 'button' : 'button outline'}>
-          {noJobYet > 0 ? `Leave ${formatCents(noJobYet)} for later` : 'Back to Home'}
-        </a>
-      </div>
+      <GiveMoney
+        jobsLink
+        noJobs={<NoJobs />}
+        leave={
+          <a {...linkTo('/')} className={noJobYet === 0 ? 'button' : 'button outline'}>
+            {noJobYet > 0 ? `Leave ${formatCents(noJobYet)} for later` : 'Back to Home'}
+          </a>
+        }
+      />
     </>
   )
 }

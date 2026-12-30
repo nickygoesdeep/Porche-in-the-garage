@@ -33,7 +33,7 @@ test('nothing spills and every target is big enough, with long names and uneven 
   }
   expect(await faults(page)).toEqual([])
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+  await expect(heading(page, 'Give your money jobs')).toBeVisible()
   await page.getByRole('button', { name: 'Place them all for me' }).click()
   // The list for screen readers names every job, drawn or not.
   await expect(page.getByRole('list', { name: 'Where your money is' }).getByRole('listitem')).toHaveCount(7)

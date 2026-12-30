@@ -182,7 +182,7 @@ const KINDS: Kind[] = [
       await page.getByRole('checkbox', { name: 'Groceries' }).check()
     },
     save: (page) => button(page, 'Continue').click(),
-    done: (page) => expect(heading(page, 'Give every dollar a job')).toBeVisible(),
+    done: (page) => expect(heading(page, 'Give your money jobs')).toBeVisible(),
     count: async (where) => (await ledgerOf(where)).jobs.length,
   },
   {
@@ -512,6 +512,6 @@ test('continuing with a job still in the form asks first', async ({ page, backen
   await page.getByLabel('Name', { exact: true }).fill('Other')
   await button(page, 'Continue').click()
   await button(page, 'Continue without it').click()
-  await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+  await expect(heading(page, 'Give your money jobs')).toBeVisible()
   expect((await ledgerOf({ backend, person })).jobs).toHaveLength(1)
 })

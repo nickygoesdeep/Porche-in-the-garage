@@ -19,7 +19,7 @@ export function AssignStep({ nav }: { nav: Nav }) {
   const leave = noJobYet > 0 ? `Leave ${formatCents(noJobYet)} for later` : noJobYet < 0 ? 'Sort this out later' : undefined
   return (
     <>
-      <Title>Give every dollar a job</Title>
+      <Title>Give your money jobs</Title>
       <Notices />
       {bills.length > 0 && (
         <section aria-labelledby="short-bills">

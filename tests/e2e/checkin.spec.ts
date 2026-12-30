@@ -13,7 +13,7 @@ import { usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const TITLES = {
-  catchUp: 'Catch up with your bank', confirm: 'Things to check', cover: 'Cover overspending', assign: 'Give every dollar a job',
+  catchUp: 'Catch up with your bank', confirm: 'Things to check', cover: 'Cover overspending', assign: 'Give your money jobs',
   review: 'How did your promise go?', promise: "This week's promise", done: 'Your check-in is done',
 }
 
