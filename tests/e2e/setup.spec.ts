@@ -71,7 +71,7 @@ test('a card paid over time leaves its balance out of free money', async ({ page
   await page.getByRole('radio', { name: 'some of each' }).check()
   await page.getByLabel('How much are you paying now?').fill('500')
   await page.getByRole('button', { name: 'Add account' }).click()
-  await expect(page.getByText('$1,500 of it over time')).toBeVisible()
+  await expect(page.getByText('$1,500.00 of it over time')).toBeVisible()
   await page.getByRole('button', { name: next }).click()
 
   await page.getByRole('checkbox', { name: 'Visa debt' }).check()
@@ -123,7 +123,7 @@ test('a mistyped starting balance can be put right during setup', async ({ page,
   const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Everyday' }) })
   await card.getByLabel(/^How much/).fill('3000')
   await card.getByRole('button', { name: 'Save' }).click()
-  await expect(card.getByText('$3,000', { exact: true })).toBeVisible()
+  await expect(card.getByText('$3,000.00', { exact: true })).toBeVisible()
   const { accounts, txns } = await loadLedger(backend.db.client(person))
   expect(accounts).toMatchObject([{ startBalance: 300_000 }])
   expect(txns).toEqual([])

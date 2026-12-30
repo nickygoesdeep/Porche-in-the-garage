@@ -591,3 +591,145 @@ p > a {
   font-size: 1rem;
   font-weight: 400;
 }
+
+/* Accounts: one panel for each group, with a line for each */
+.account-rows {
+  margin-block: -12px;
+}
+.account-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+.account-line {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  min-height: 56px;
+  padding: 8px 0;
+}
+.account-line > :first-child {
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.account-line :is(h3, .amount) {
+  font-weight: 400;
+}
+/* An archived one: its button, and what went wrong, go under a name that needs the room. */
+.account-line > h3:first-child {
+  flex: 1 1 6.5rem;
+}
+.account-line > [role='alert'] {
+  flex-basis: 100%;
+}
+.account-line > .button {
+  margin: 0 -12px 0 auto;
+}
+/* 44 to press, with the arrow itself at the edge of the panel's words and 12px from the amount. */
+.account-open {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0 calc((1rem - 44px) / 2) 0 calc((1rem - 44px) / 2 + 12px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.account-open .icon {
+  width: 1rem;
+  height: 1rem;
+}
+/* The whole line opens it, with a little room at its ends for the ring around it. */
+.account-open::after {
+  content: '';
+  position: absolute;
+  inset: 0 -6px;
+}
+.account-open:focus-visible {
+  outline: none;
+}
+/* Close to the line, so that it never crosses the heading above. */
+.account-open:focus-visible::after {
+  outline: 2px solid var(--action-text);
+}
+.account-rows [role='status']:not(:empty) {
+  padding-bottom: 10px;
+}
+.account-rows .changes {
+  margin-bottom: 14px;
+  padding: 14px;
+  border-top: 0;
+}
+@media (min-width: 56.25em) {
+  .account-line {
+    min-height: 50px;
+    padding-block: 6px;
+  }
+}
+
+/* Net worth, now and over time */
+.net-worth > .figure {
+  margin-top: -6px;
+}
+/* Room for a whole house owed, with the largest text on the narrowest phone. */
+.net-worth .figure .amount {
+  font-size: min(2.125rem, 10.5vw);
+  white-space: nowrap;
+}
+.net-worth .figure span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.net-worth-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+/* With large text an amount goes under its date, as among facts, so the table has its roles written out. */
+.over-time,
+.over-time tbody,
+.over-time caption {
+  display: block;
+  width: 100%;
+}
+.over-time {
+  margin-block: -5px -12px;
+  font-variant-numeric: tabular-nums;
+}
+.over-time caption {
+  padding-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: left;
+}
+.over-time tr {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  padding: 12px 0;
+}
+.over-time tr + tr {
+  border-top: 1px solid var(--line);
+}
+.over-time th,
+.over-time td {
+  padding: 0;
+  font-weight: 400;
+}
+.over-time th {
+  color: var(--muted);
+  text-align: left;
+}
+.over-time td {
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+}

@@ -806,6 +806,7 @@ test('a corrected card balance is said as money owed', async ({ page, backend, p
   await button(page, 'Save balance').click()
   await expect(page.getByRole('status').filter({ hasText: 'You owe $1,900 on Visa now.' })).toBeVisible()
   await expect(page.getByText('-$1,900')).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: '\u2212$1,900' })).toHaveCount(0)
 })
 
 test('an app left open on a finished check-in offers the next one once it is due', async ({ page, backend, person, clock }) => {

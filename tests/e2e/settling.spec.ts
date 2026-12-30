@@ -98,10 +98,10 @@ test.describe('the cases that recorded wrong money', () => {
     await recordElsewhere({ backend, person }, -5_000)
     await button(page, 'Save balance').click()
     await expect(card.getByRole('alert')).toContainText(NOT_SAVED)
-    await expect(card.getByText('$2,950', { exact: true })).toBeVisible()
+    await expect(card.getByText('$2,950.00', { exact: true })).toBeVisible()
     await expect(card.getByLabel('What is the balance now?')).toHaveValue('3120')
     await button(page, 'Save balance').click()
-    await expect(card.getByText('$3,120', { exact: true })).toBeVisible()
+    await expect(card.getByText('$3,120.00', { exact: true })).toBeVisible()
     const l = await ledgerOf({ backend, person })
     expect(accountBalance(l, l.accounts[0]!.id)).toBe(312_000)
     expect(l.txns.map((t) => t.amount).toSorted((a, b) => a - b)).toEqual([-5_000, 17_000])
@@ -230,7 +230,7 @@ const KINDS: Kind[] = [
     },
     save: (page) => button(page, 'Save balance').click(),
     done: async (page) => {
-      await expect(cardOf(page, 'Everyday').getByText('$3,120', { exact: true })).toBeVisible()
+      await expect(cardOf(page, 'Everyday').getByText('$3,120.00', { exact: true })).toBeVisible()
       await expect(page.getByLabel('What is the balance now?')).toHaveValue('')
     },
     count: async (where) => (await ledgerOf(where)).txns.length,
@@ -318,7 +318,7 @@ test.describe('while it still cannot be found out', () => {
     await checkAgain(page).click()
     await expect(card.getByRole('alert')).toContainText(UNKNOWN)
     await network.setOffline(false)
-    await expect(card.getByText('$3,120', { exact: true })).toBeVisible()
+    await expect(card.getByText('$3,120.00', { exact: true })).toBeVisible()
     await expect(card.getByLabel('What is the balance now?')).toHaveValue('')
     expect((await ledgerOf({ backend, person })).txns).toHaveLength(1)
   })
@@ -377,7 +377,7 @@ test.describe('a save that fails after its form has closed', () => {
     await openEveryday(page)
     await card.getByLabel('What is the balance now?').fill('3120')
     await button(page, 'Save balance').click()
-    await expect(card.getByText('$3,120', { exact: true })).toBeVisible()
+    await expect(card.getByText('$3,120.00', { exact: true })).toBeVisible()
     await expect(notices(page)).toContainText("Your last change wasn't saved")
     await button(page, /^Dismiss: /).click()
     await expect(notices(page)).toHaveText('')

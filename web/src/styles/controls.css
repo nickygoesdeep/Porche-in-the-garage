@@ -159,6 +159,10 @@ legend {
 .percent-input {
   --sign: 0.747em;
 }
+/* With no button to make room for, the sign and its field stay on one line. */
+:is(.money-input, .percent-input):not(:has(.button)) {
+  flex-wrap: nowrap;
+}
 .money-input::before,
 .percent-input::after {
   z-index: 1;

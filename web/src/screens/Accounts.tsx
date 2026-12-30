@@ -3,11 +3,12 @@ import { netWorthHistory } from '../../../core/src/balances.js'
 import { formatDay } from '../../../core/src/dates.js'
 import { accountBalance, SPENDABLE_KINDS, summary, TRACKED_KINDS } from '../../../core/src/ledger.js'
 import { accountsInOrder } from '../../../core/src/listOrder.js'
-import { formatCents } from '../../../core/src/money.js'
 import type { Account } from '../../../core/src/types.js'
 import { updateAccount } from '../../../data/accounts.js'
-import { useApp } from '../lib/app.js'
 import { savedBalance } from '../lib/accountFields.js'
+import { exact } from '../lib/amounts.js'
+import { useApp } from '../lib/app.js'
+import { useIsWide } from '../lib/useIsWide.js'
 import { usePanel } from '../lib/usePanel.js'
 import { useSaid } from '../lib/useSaid.js'
 import { useSave } from '../lib/useSave.js'
@@ -15,7 +16,9 @@ import { AccountForm } from '../ui/AccountForm.js'
 import { AccountSummary } from '../ui/AccountSummary.js'
 import { BalanceForm } from '../ui/BalanceForm.js'
 import { TextField } from '../ui/fields.js'
+import { Figure } from '../ui/Figure.js'
 import { Form, SaveError } from '../ui/Form.js'
+import { Icon } from '../ui/Icon.js'
 import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { Said } from '../ui/Said.js'
@@ -29,6 +32,7 @@ const GROUPS = [
 export function Accounts() {
   const { data, readOnly } = useApp()
   const { ledger } = data
+  const isWide = useIsWide()
   const panel = usePanel<'add'>()
   const { said, say, clear } = useSaid()
   const accounts = accountsInOrder(ledger.accounts)
@@ -50,64 +54,69 @@ export function Accounts() {
           <AccountForm onDone={(name) => (say(`${name} is added.`), panel.show(null))} onCancel={() => panel.show(null)} />
         </Panel>
       )}
-      <div className="accounts">
-        <div>
+      {!isWide && <NetWorth />}
+      {/* The accounts keep their place here, so that nothing typed is lost when the width changes. */}
+      <div className="columns">
+        <div className="column">
           {GROUPS.map(({ name, kinds }) => {
             const open = accounts.filter((a) => !a.archived && kinds.includes(a.kind))
             if (open.length === 0) return null
             return (
-              <section key={name}>
+              <section key={name} className="card">
                 <h2>{name}</h2>
-                <ul className="cards">
+                <ul className="account-rows">
                   {open.map((a) => (
-                    <AccountCard key={a.id} account={a} onArchived={() => say(`${a.name} is archived.`)} />
+                    <AccountRow key={a.id} account={a} onArchived={() => say(`${a.name} is archived.`)} />
                   ))}
                 </ul>
               </section>
             )
           })}
           {archived.length > 0 && (
-            <section>
+            <section className="card">
               <h2>Archived</h2>
-              <ul className="cards">
+              <ul className="account-rows">
                 {archived.map((a) => (
-                  <li key={a.id} className="card">
-                    <h3>{a.name}</h3>
-                    <ArchiveButton account={a} onSaved={() => say(`${a.name} is back.`)} />
+                  <li key={a.id}>
+                    <div className="account-line">
+                      <h3>{a.name}</h3>
+                      <ArchiveButton account={a} onSaved={() => say(`${a.name} is back.`)} />
+                    </div>
                   </li>
                 ))}
               </ul>
             </section>
           )}
         </div>
-        <NetWorth />
+        <div className="column">{isWide ? <NetWorth withHistory /> : <History />}</div>
       </div>
     </>
   )
 }
 
-function AccountCard({ account, onArchived }: { account: Account; onArchived: () => void }) {
+/** One account. The whole line opens it in place, though only the arrow is a button to a screen reader. */
+function AccountRow({ account, onArchived }: { account: Account; onArchived: () => void }) {
   const { data, readOnly } = useApp()
   const { said, say, clear } = useSaid()
   const [changing, setChanging] = useState(false)
   const isEmpty = accountBalance(data.ledger, account.id) === 0
   return (
-    <li className="card">
-      <AccountSummary account={account} />
-      <div className="row-actions">
+    <li>
+      <div className="account-line">
+        <AccountSummary account={account} />
         <button
-          className="button text"
+          className="account-open"
           aria-label={`${changing ? 'Close' : 'Change'} ${account.name}`}
           aria-expanded={changing}
           disabled={readOnly && !changing}
           onClick={() => (clear(), setChanging(!changing))}
         >
-          {changing ? 'Close' : 'Change'}
+          <Icon name={changing ? 'up' : 'down'} />
         </button>
       </div>
       <Said said={said} />
       {changing && (
-        <div className="changes">
+        <div className="changes inset">
           <BalanceForm account={account} onSaved={(balance) => say(savedBalance(account, balance))} />
           <RenameForm account={account} onSaved={(name) => say(`It's called ${name} now.`)} />
           {isEmpty ? <ArchiveButton account={account} onSaved={onArchived} /> : <p className="hint">An account can be archived once its balance is zero.</p>}
@@ -157,29 +166,57 @@ function ArchiveButton({ account, onSaved }: { account: Account; onSaved: () => 
 
 const RECENT_MONTHS = 12
 
-function NetWorth() {
+/** What it was at the end of each month lately, newest first. It starts with today alone. */
+function useHistory() {
   const { data, today } = useApp()
-  const history = netWorthHistory(data.ledger, today).slice(-RECENT_MONTHS).reverse()
+  return netWorthHistory(data.ledger, today).slice(-RECENT_MONTHS).reverse()
+}
+
+function NetWorth({ withHistory = false }: { withHistory?: boolean }) {
+  const { ledger } = useApp().data
+  const hasHistory = useHistory().length > 1
   return (
     <section className="card net-worth" aria-labelledby="net-worth">
       <h2 id="net-worth">Net worth</h2>
-      <p className="amount large">{formatCents(summary(data.ledger).netWorth)}</p>
-      <p className="hint">Everything you have, less everything you owe.</p>
-      {history.length > 1 ? (
-        <table>
-          <caption>Over time. An account counts from the day you added it.</caption>
-          <tbody>
-            {history.map(({ date, netWorth }) => (
-              <tr key={date}>
-                <th scope="row">{date === today ? 'Today' : formatDay(date, today)}</th>
-                <td>{formatCents(netWorth)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p className="hint">Its history starts today and grows from here.</p>
+      <Figure amount={exact(summary(ledger).netWorth)}>Everything you have, less everything you owe.</Figure>
+      {!hasHistory && <p className="hint">Its history starts today and grows from here.</p>}
+      {hasHistory && withHistory && (
+        <div className="net-worth-history">
+          <HistoryTable />
+        </div>
       )}
     </section>
+  )
+}
+
+/** On a phone the history is a panel of its own, after the accounts. */
+function History() {
+  if (useHistory().length <= 1) return null
+  return (
+    <section className="card">
+      <HistoryTable />
+    </section>
+  )
+}
+
+/** Its roles are written out, because css that folds a table takes them away. */
+function HistoryTable() {
+  const { today } = useApp()
+  const history = useHistory()
+  return (
+    <>
+      <h2>Net worth over time</h2>
+      <table role="table" className="over-time">
+        <caption>An account counts from the day you added it.</caption>
+        <tbody role="rowgroup">
+          {history.map(({ date, netWorth }) => (
+            <tr key={date} role="row">
+              <th role="rowheader" scope="row">{date === today ? 'Today' : formatDay(date, today)}</th>
+              <td role="cell">{exact(netWorth)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   )
 }

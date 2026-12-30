@@ -257,11 +257,6 @@ h3:focus {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.amount.large {
-  font-size: min(2.125rem, 12vw);
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
 .warning {
   display: flex;
   align-items: flex-start;

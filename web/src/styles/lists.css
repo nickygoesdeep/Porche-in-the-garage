@@ -68,6 +68,14 @@ section {
   margin-left: auto;
   text-align: right;
 }
+.account-summary .amount {
+  font-size: min(1rem, 9vw);
+  font-weight: 500;
+}
+/* A minus stays with its amount. "in credit" may go on the next line. */
+.account-summary .amount > span {
+  white-space: nowrap;
+}
 .row-actions {
   display: flex;
   gap: 8px;
