@@ -26,7 +26,7 @@ export const faults = (page: Page) =>
     for (const words of document.querySelectorAll<HTMLElement>('.block:not(.cut) > *, .block.cut > strong')) {
       if (words.clientWidth > 0 && words.scrollWidth > words.clientWidth + 1) found.push(`spills: ${words.parentElement!.textContent}`)
     }
-    for (const words of document.querySelectorAll<HTMLElement>('.bills .words')) {
+    for (const words of document.querySelectorAll<HTMLElement>('.bills .words, .job-line .words, .job-status .words')) {
       const icon = words.querySelector('.icon')?.getBoundingClientRect()
       const range = document.createRange()
       range.selectNodeContents(words.querySelector(':scope > span')!)

@@ -51,6 +51,7 @@ Hanken Grotesk in three weights only, 400, 500 and 600, served by the app, falli
 | Large figure, one a screen | `min(2.125rem, 12vw)`, 600 |
 | Front page headline | 2.125rem phone, 2.75rem desktop, 600 |
 | Screen title | 1.25rem phone, 1.5rem desktop, 600 |
+| App name, front page lead | 1.125rem, 600 and 400 |
 | Panel heading, body | 1rem, 600 and 400 |
 | Second lines, notes, labels, map words | .875rem |
 | Phone tab words | `min(.75rem, 4.4vw)`, the only text this small |
@@ -58,6 +59,7 @@ Hanken Grotesk in three weights only, 400, 500 and 600, served by the app, falli
 Which function writes an amount:
 - `exact` (`web/src/lib/amounts.ts`): amounts in lists, and large figures. Always two decimals, so columns line up: `$1,650.00`, `−$16.90`.
 - `paid` (the same file): a purchase's own amount. Spending has no sign and money in has a plus: `$84.12`, `+$2,150.00`.
+- `held` (the same file): what a job holds, beside its name in a choice: `$100`, `−$38`.
 - `formatCents` (`core/src/money.ts`): sentences, map blocks, and the free-money figure, which is part of a sentence: `$1,650`.
 
 Amounts in lists sit at the right and never wrap. A minus there is a real minus sign, next to the dollar sign.
@@ -71,7 +73,7 @@ Amounts in lists sit at the right and never wrap. A minus there is a real minus 
 - **Fields** (`.field` around `.box`): label above, box 46px high, 8px corners, `--field` outline, `$` inside at the left. A press anywhere inside the outline reaches the field. An error has a red outline, an icon and words underneath.
 - **Radio and tick** (`.choice`): a 20px mark in a 44px row, the whole row pressed. A thin line between the answers to one question, except the days of the week, which stand in two columns.
 - **Large figure** (`.figure`): the amount on a line of its own, then the words that finish its sentence.
-- **Job row** (`.job-line`): name and amount, bar, then status; one line where the list is at least 36rem wide. An overspent one has a second link, "Cover it", in the same row.
+- **Job row** (`.job-line`): name and amount, bar, then status; one line where the list is at least 36rem wide. An overspent one has a second link, "Cover it", in the same row, unless it is archived.
 - **Facts** (`.facts`): a name in `--muted` at the left and its value at the right, with a line between; with large text the value goes under its name.
 - **Status** (`.words`): `warning` is red with a triangle, `soon` grey with a clock, `note` grey with a circled exclamation mark, `good` ink with a tick, `plain` grey without an icon.
 - **Bar** (`.meter`): 6px, rounded, hidden from screen readers because the words beside it say the same. None when a job has no target.

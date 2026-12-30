@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { currentDue } from '../../core/src/checkin.js'
+import { saveCheckinPlace } from '../../data/checkins.js'
+import { loadCheckins } from '../../data/profile.js'
 import { faults } from './faults.js'
 import { addAccount, expect, heading, signIn, test } from './fixtures.js'
 import { usd, World } from './world.js'
@@ -19,6 +22,17 @@ test('the checks see a small target and a spill outside the main part too', asyn
   const found = await faults(page)
   expect(found.some((f) => f.startsWith('small target: <a'))).toBe(true)
   expect(found).toContain('spills: Words')
+})
+
+test('the checks see an icon left alone above its words, wherever a job says where it stands', async ({ page }) => {
+  const list = (part: string, direction: string) =>
+    `<div class="card"><p class="${part}"><span class="words" style="display: flex; gap: 4px; flex-direction: ${direction}"><svg class="icon" width="14" height="14"></svg><span>Ready</span></span></p></div>`
+  for (const part of ['bills', 'job-line', 'job-status']) {
+    await page.setContent(PHONE + list(part, 'row'))
+    expect(await faults(page), part).toEqual([])
+    await page.setContent(PHONE + list(part, 'column'))
+    expect(await faults(page), part).toEqual(['icon alone: Ready'])
+  }
 })
 
 test('the checks see text lying on other text, and not lines that stand close', async ({ page }) => {
@@ -117,6 +131,40 @@ test('every title starts where the pictures have it, and so do the words that st
   await page.goto('/check-in')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   expect((await wordsAt(page, 'h1')).left).toBe(18)
+})
+
+test('on a desktop the words under a title, the rows of suggestions and two ways back stand as drawn', async ({ page, backend, person }, { project }) => {
+  test.skip(project.name !== 'desktop', 'the phone has its own pictures')
+  const w = new World({ backend, person })
+  await w.account('Everyday', 'checking', usd(1000))
+  await w.job('Dining', 'spending', { target: usd(200) })
+  await w.job('Fun', 'spending', { target: usd(100) })
+  await w.ready()
+  await signIn(page)
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  const at = async (selector: string) => (await page.locator(selector).first().boundingBox())!
+
+  for (const path of ['/activity/rules', '/suggestions', '/settings/ai-log']) {
+    await page.goto(path)
+    await expect(page.locator('.lead').first()).toBeVisible()
+    const [title, lead] = [await at('.title'), await at('.lead')]
+    expect(lead.y - title.y - title.height, path).toBeCloseTo(4, 0)
+  }
+
+  await page.goto('/give')
+  await expect(page.locator('.suggestion')).toHaveCount(2)
+  // The line between two of them is 1.
+  expect(await page.locator('.suggestions li').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height))).toEqual([50, 51])
+
+  // Left part way through a check-in, there is a way back to it over the screen's own.
+  await saveCheckinPlace(w.db, { dueDate: currentDue(0, await loadCheckins(w.db), w.today).dueDate, step: 'catch_up' })
+  await page.goto('/activity/rules')
+  await expect(page.locator('.back')).toHaveText(['Back to your check-in', 'Activity'])
+  const [first, second] = await page.locator('.back').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON()))
+  // Each has all of its 44 to press, with no space lost between them or above the title.
+  expect([first.height, second.height]).toEqual([44, 44])
+  expect(second.top).toBeCloseTo(first.bottom, 0)
+  expect((await at('.title')).y).toBeCloseTo(second.bottom, 0)
 })
 
 test('the built site holds nothing of the test backend', () => {
