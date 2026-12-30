@@ -1,0 +1,79 @@
+/* What AIs suggest: kept narrow, so that a figure stays near what it is called. */
+.decide,
+.from,
+.only,
+.edit-parts,
+.edit-parts > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.decide {
+  gap: 16px;
+  max-width: 42.5rem;
+}
+.decide > section + section {
+  margin-top: 16px;
+}
+.from > *,
+.says,
+.decide h4,
+.decide p,
+.decide dd {
+  overflow-wrap: anywhere;
+}
+.only {
+  gap: 12px;
+}
+.log {
+  gap: 16px;
+}
+/* What an undo did stands inside its card. */
+.card [role='status'] > .card {
+  padding: 0;
+}
+.choice .hint > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.panel .change:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.edit-parts > li {
+  gap: 10px;
+  padding: 12px 0;
+}
+.edit-parts > li:first-child {
+  padding-top: 0;
+}
+.edit-parts > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.decide .change {
+  gap: 8px;
+}
+.decide .actions {
+  margin-top: 4px;
+}
+/* It stays there to be read out when something comes into it. */
+.decide .card > [aria-live]:empty {
+  margin-top: -12px;
+}
+/* All three choices fit beside each other on a phone. */
+@media (max-width: 480px) {
+  .decide .card .actions .button {
+    padding-inline: 16px;
+  }
+  .decide .card .actions .button.text {
+    padding-inline: 10px;
+  }
+}
+
+/* Six job tiles in a row only once each has room for a long word. */
+@media (min-width: 80em) {
+  .tiles.six {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+

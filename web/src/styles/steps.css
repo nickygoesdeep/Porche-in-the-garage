@@ -1,0 +1,160 @@
+/* Setup */
+.setup {
+  margin: 0 auto;
+  max-width: 47.5rem;
+}
+.setup-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.progress-top {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+}
+.progress {
+  display: flex;
+  flex: 1;
+  gap: 5px;
+}
+.progress span {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--todo);
+}
+.progress .done {
+  background: var(--progress);
+}
+.starters {
+  margin-top: 4px;
+}
+.starters .card {
+  padding: 6px 16px;
+}
+.starters .picked {
+  padding-bottom: 12px;
+}
+.starters .choice {
+  font-weight: 700;
+}
+.standing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.standing:not(.warning) .icon {
+  color: var(--good);
+}
+.cards .card:has(> .suggestion) {
+  padding: 0;
+}
+.card:has(> .suggestion) > .warning {
+  padding: 0 16px 12px;
+}
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.suggestion > span {
+  /* With large text the words go under the amount, so that none is cut in two. */
+  flex: 1 1 7rem;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.chip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 5.25rem;
+  min-height: 52px;
+  padding: 6px 10px;
+  border: 3px dashed var(--action-text);
+  border-radius: 12px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The check-in: the whole screen, with no tabs */
+.checkin {
+  margin: 0 auto;
+  max-width: 76rem;
+}
+.checkin .setup-top .icon-link {
+  margin-right: -12px;
+}
+.checkin form,
+.checkin .promise-end,
+.checkin .smaller,
+.checkin .next-ready,
+.checkin .panel {
+  max-width: 42.5rem;
+}
+.promise-end h2 {
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.promise-end .words {
+  font-size: 1.125rem;
+}
+.compare {
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-bottom: -8px;
+}
+/* An open card must not stretch the one beside it. */
+.checkin .two-wide {
+  align-items: start;
+}
+.card .days {
+  padding: 0;
+}
+.step-actions {
+  margin-top: 8px;
+}
+.reminder,
+.done-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.done-cards {
+  gap: 14px;
+  max-width: 42.5rem;
+}
+.next-check-in {
+  color: inherit;
+  text-decoration: none;
+}
+@media (max-width: 56.1875em) {
+  .checkin .step-actions,
+  .checkin > form > .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .checkin .step-actions .button,
+  .checkin > form > .actions .button {
+    justify-self: stretch;
+  }
+}
+
+/* The way back is not a warning, though it is laid out like one. */
+.to-check.way-back .icon,
+.to-check.way-back svg {
+  color: inherit;
+}
+

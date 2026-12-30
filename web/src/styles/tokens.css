@@ -1,0 +1,48 @@
+/* Exact values are in docs/design/look.md. */
+:root {
+  color-scheme: light dark;
+  --ground: #edf0f8;
+  --card: #ffffff;
+  --ink: #191b3a;
+  --muted: #525673;
+  --line: #d3d8e8;
+  --action: #3347d6;
+  --action-text: #3347d6;
+  --selected: #e4e8fb;
+  --todo: #c5cce4;
+  /* What is done, beside what is still to do and on a card. */
+  --progress: #3347d6;
+  --warning: #b83a1e;
+  --good: #0c6650;
+  --bill: #ffcb47;
+  --spending: #9adbc5;
+  --goal: #3347d6;
+  --block-ink: #191b3a;
+  --bill-fill: #ffcb47;
+  --bill-fill-short: #ffe7a8;
+  --spending-fill: #9adbc5;
+  --goal-fill: #c9cff5;
+  /* The warning colour, strong enough to read over any tile fill. */
+  --warning-on-fill: #962a12;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #101229;
+    --card: #1d2044;
+    --ink: #f1f2fb;
+    --muted: #b0b5d2;
+    --line: #2e3358;
+    --action-text: #a9b5ff;
+    --selected: #2c3270;
+    --todo: #3a3f6b;
+    --progress: #a9b5ff;
+    --warning: #ff9f8a;
+    --good: #86dcc2;
+    --bill-fill: #6a5214;
+    --bill-fill-short: #57430f;
+    --spending-fill: #1e5c4d;
+    --goal-fill: #3a4388;
+    --warning-on-fill: #ffbcac;
+  }
+}
+

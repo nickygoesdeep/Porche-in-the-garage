@@ -1,0 +1,60 @@
+/* Cards and lists */
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-content: start;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--card);
+}
+.cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.cards:empty {
+  display: none;
+}
+section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.account-summary,
+.job-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.job-row {
+  align-items: center;
+}
+/* With large text the balance goes under the name, so that no word is cut in two. */
+.account-summary {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.account-summary > :first-child {
+  flex: 1 1 6.5rem;
+}
+.account-summary > :last-child {
+  margin-left: auto;
+  text-align: right;
+}
+.row-actions {
+  display: flex;
+  gap: 8px;
+  margin: -8px 0 -8px -12px;
+}
+.changes {
+  display: grid;
+  gap: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.changes > .button {
+  justify-self: start;
+  margin-left: -12px;
+}
+

@@ -1,0 +1,51 @@
+/* The money map */
+.money-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.blocks {
+  position: relative;
+}
+.block {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--block-ink);
+  font-weight: 600;
+}
+.block strong {
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.block.cut span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block.bill {
+  background: var(--bill);
+}
+.block.spending {
+  background: var(--spending);
+}
+.block.goal,
+.block.debt {
+  background: var(--goal);
+  color: #ffffff;
+}
+.block.free {
+  border: 3px dashed var(--action-text);
+  background: var(--card);
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .block {
+    transition: left 0.2s, top 0.2s, width 0.2s, height 0.2s;
+  }
+}
+

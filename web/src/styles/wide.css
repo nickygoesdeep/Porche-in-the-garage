@@ -1,0 +1,87 @@
+@media (min-width: 56.25em) {
+  .page {
+    gap: 20px;
+    padding: 40px 38px;
+  }
+  .title {
+    font-size: 2.5rem;
+  }
+  .shell {
+    display: grid;
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  .shell .page {
+    padding-bottom: 40px;
+  }
+  nav {
+    position: sticky;
+    inset: 0 auto auto;
+    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    height: 100vh;
+    padding: 28px 16px;
+    border-top: 0;
+    border-right: 1px solid var(--line);
+  }
+  nav .brand {
+    display: block;
+    padding: 0 14px 16px;
+  }
+  .tab {
+    display: flex;
+    justify-content: start;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 0.9375rem;
+  }
+  nav .rail-only {
+    display: flex;
+  }
+  .phone-only {
+    display: none;
+  }
+  .two-wide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .accounts {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+  .home {
+    grid-template-columns: minmax(0, 612fr) minmax(0, 367fr);
+    gap: 24px;
+  }
+  .activity {
+    grid-template-columns: 20rem minmax(0, 1fr);
+    gap: 24px;
+  }
+  .flow-months {
+    display: grid;
+    gap: 14px;
+  }
+  .filters,
+  .filters:not(.wide-only) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 14px;
+  }
+  .job {
+    grid-template-columns: 20rem minmax(0, 1fr);
+    gap: 24px;
+  }
+  .tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .tiles.six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .landing {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    min-height: 100vh;
+  }
+}
+

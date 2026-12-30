@@ -1,0 +1,36 @@
+/* Tabs along the bottom of a phone */
+.shell .page {
+  padding-bottom: calc(54px + 3.5rem + env(safe-area-inset-bottom));
+}
+nav {
+  position: fixed;
+  z-index: 1;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+nav .brand,
+nav .rail-only {
+  display: none;
+}
+.tab {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 56px;
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.tab[aria-current] {
+  background: var(--selected);
+  color: var(--action-text);
+}
+

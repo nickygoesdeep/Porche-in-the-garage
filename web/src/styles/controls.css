@@ -1,0 +1,153 @@
+/* Buttons and links */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  min-height: 54px;
+  padding: 10px 24px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: var(--action);
+  color: #ffffff;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+.button.outline {
+  min-height: 48px;
+  border-color: var(--action-text);
+  background: none;
+  color: var(--action-text);
+}
+.button.text {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: none;
+  color: var(--action-text);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.icon-link {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  color: var(--ink);
+}
+
+/* Forms */
+form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  align-content: start;
+}
+.field > label:not(.choice),
+legend {
+  font-weight: 700;
+}
+legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.field input:not([type='radio'], [type='checkbox']),
+.field select {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--muted);
+  border-radius: 14px;
+  background: var(--card);
+}
+.field select {
+  appearance: none;
+  padding-right: 44px;
+  /* A small arrow, drawn so that it follows the text colour. */
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(-45deg, transparent 50%, var(--ink) 50%);
+  background-position: right 21px center, right 15px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+.field input[aria-invalid],
+.field select[aria-invalid] {
+  border-color: var(--warning);
+  border-width: 2px;
+}
+.money-input,
+.percent-input {
+  position: relative;
+}
+.money-input::before {
+  content: '$';
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--muted);
+  font-weight: 700;
+}
+.field .money-input input:not([type='radio']) {
+  padding-left: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.percent-input::after {
+  content: '%';
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--muted);
+  font-weight: 700;
+}
+.field .percent-input input:not([type='radio']) {
+  padding-right: 36px;
+  font-variant-numeric: tabular-nums;
+}
+.problem {
+  color: var(--warning);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.125rem), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.choice input {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 1px 0 0;
+  accent-color: var(--action);
+}
+.picked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+

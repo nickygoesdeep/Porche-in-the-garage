@@ -1,0 +1,108 @@
+/* Settings, connecting an AI, and the pages about privacy and terms */
+.start-line {
+  justify-self: start;
+  margin: -8px 0 -8px -12px;
+}
+.agents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.agents:empty {
+  display: none;
+}
+.agents > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 0;
+}
+.agents > li + li {
+  border-top: 1px solid var(--line);
+}
+.agents .row-actions,
+.agents .start-line {
+  margin-bottom: 0;
+}
+.address {
+  font-weight: 600;
+}
+.address,
+.lead,
+.panel h2,
+.warning > span,
+.consent .card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.change .facts {
+  padding: 0;
+}
+.change .facts div {
+  padding: 6px 0;
+}
+.changes > .button.outline {
+  margin-left: 0;
+}
+.notice.words {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+/* An address can be any length, so it goes under its label. */
+.consent .facts div {
+  display: block;
+}
+.consent .facts dd {
+  text-align: left;
+}
+.was {
+  color: var(--muted);
+  font-weight: 500;
+}
+.was .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: 0 4px;
+  vertical-align: -2px;
+}
+.points {
+  display: grid;
+  gap: 8px;
+  max-width: 65ch;
+  padding-left: 20px;
+  list-style: disc;
+}
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.legal-links a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--action-text);
+  font-weight: 700;
+}
+.consent,
+.legal {
+  margin: 0 auto;
+  max-width: 47.5rem;
+}
+.legal section > p {
+  max-width: 65ch;
+}
+.legal mark {
+  padding: 0 4px;
+  border: 1px dashed currentcolor;
+  border-radius: 4px;
+  background: none;
+  color: var(--warning);
+  font-weight: 700;
+}

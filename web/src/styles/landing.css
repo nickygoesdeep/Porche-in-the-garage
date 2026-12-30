@@ -1,0 +1,14 @@
+.landing {
+  margin: 0 auto;
+  gap: 32px;
+}
+.landing > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: center;
+}
+.landing figcaption {
+  margin-top: 10px;
+}
+

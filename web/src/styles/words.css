@@ -1,0 +1,26 @@
+/* A status in words, always with an icon unless it is plain */
+.words {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.words > span {
+  min-width: 0;
+}
+.words .icon {
+  margin-top: 1px;
+}
+.words.good {
+  color: var(--good);
+}
+.words.warning {
+  color: var(--warning);
+}
+.words.plain {
+  color: var(--muted);
+  font-weight: 600;
+}
+

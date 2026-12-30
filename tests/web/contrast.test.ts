@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { appCss } from './css.js'
 
-const css = readFileSync(new URL('../../web/src/theme.css', import.meta.url), 'utf8')
+const css = appCss()
 const [light, dark] = css.split('prefers-color-scheme: dark').map(
   (part) => Object.fromEntries([...part.matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map(([, name, hex]) => [name!, hex!])),
 )
