@@ -408,7 +408,7 @@ describe('functions', () => {
     expect(helpers.filter((f) => f.anon || f.config !== (f.proname === 'log_ai_write' ? FIXED_FORMATS : 'search_path=""'))).toEqual([])
     // Row policies call the lookup as the caller, so that one must stay callable. The rest need not.
     expect(helpers.filter((f) => !f.signed_in).map((f) => f.proname)).toEqual(
-      ['before_user_created', 'can_suggest', 'hide_numbers', 'log_ai_write', 'tidy_changes', 'tidy_signup_address'],
+      ['before_user_created', 'can_suggest', 'cut_numbers', 'hide_numbers', 'log_ai_write', 'tidy_changes', 'tidy_signup_address'],
     )
   })
 

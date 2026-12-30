@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { useRef } from 'react'
 import { workOut, type Change, type Worked } from '../../../core/src/aiSuggestions.js'
 import type { Ledger } from '../../../core/src/types.js'
 import { approveSuggestion, declineSuggestion, loadSuggestions, type AiSuggestion, type SuggestionState } from '../../../data/aiSuggestions.js'
@@ -10,6 +9,7 @@ import { useApp } from './app.js'
 import { newJobsOf, type Look } from './suggestionGroups.js'
 import { isAllShown, onScreen, suggestionWords } from './suggestionWords.js'
 import { useSave } from './useSave.js'
+import type { Unanswered } from './useUnanswered.js'
 
 /**
  * `changed`: the figures are no longer the ones on screen, so nothing was sent. `already`: it was approved,
@@ -59,7 +59,7 @@ async function stateOf(db: SupabaseClient, id: string): Promise<SuggestionState 
  * Sends one decision. Unless it went through, the suggestion itself says what happened. Only a request that got no answer
  * can have been what approved it, and not even that when an earlier one, perhaps with other amounts, got none either.
  */
-async function decide(db: SupabaseClient, id: string, wanted: SuggestionState[], unanswered: Set<string>, send: () => Promise<void>): Promise<void> {
+async function decide(db: SupabaseClient, id: string, wanted: SuggestionState[], unanswered: Unanswered, send: () => Promise<void>): Promise<void> {
   try {
     await send()
   } catch (error) {
@@ -84,9 +84,8 @@ async function decide(db: SupabaseClient, id: string, wanted: SuggestionState[],
 
 /** Approves and declines suggestions. Each is worked out again from figures loaded just before it is sent. */
 export function useApprove(): Approving {
-  const { db, data, today } = useApp()
+  const { db, data, today, unanswered } = useApp()
   const save = useSave()
-  const unanswered = useRef(new Set<string>())
   const hasOpenPromise = data.promises.some((p) => p.result === 'open')
 
   async function approveOne({ s, changes, worked: shown, on }: Look): Promise<void> {
@@ -99,7 +98,7 @@ export function useApprove(): Approving {
     } catch (error) {
       console.warn('could not check a suggestion', error instanceof LoadError || error instanceof WriteError ? error.code : 'unexpected')
       // Nothing was sent this time. An earlier press that got no answer could still arrive.
-      if (unanswered.current.has(s.id)) throw new Stopped('unanswered', new WriteError('unconfirmed'))
+      if (unanswered.has(s.id)) throw new Stopped('unanswered', new WriteError('unconfirmed'))
       throw new Stopped('failed', new WriteError('cancelled'))
     }
     // One that can be approved waits for no other, so there are no waiting jobs to name.
@@ -107,7 +106,7 @@ export function useApprove(): Approving {
     const own = newJobsOf(s.id, changes)
     if (!isAllShown(changes, suggestionWords(changes, shown, on, today, own))) throw new Stopped('failed', new WriteError('invalid'))
     const isSame = now.problems.length === 0 && onScreen(changes, now, l, today, own) === onScreen(changes, shown, on, today, own)
-    await decide(db, s.id, ['approved'], unanswered.current, async () => {
+    await decide(db, s.id, ['approved'], unanswered, async () => {
       if (!isSame) throw new WriteError('figures_changed')
       await approveSuggestion(db, { id: s.id, fingerprint: s.fingerprint!, mark, writes: now.writes })
     })
@@ -137,6 +136,6 @@ export function useApprove(): Approving {
     approveAll,
     lookAgain: (id) => stateOf(db, id),
     // One that its AI took back meanwhile is gone too, and nothing in it happened.
-    declineAll: (all) => runAll(all, (s) => decide(db, s.id, ['declined', 'withdrawn'], unanswered.current, () => declineSuggestion(db, s.id))),
+    declineAll: (all) => runAll(all, (s) => decide(db, s.id, ['declined', 'withdrawn'], unanswered, () => declineSuggestion(db, s.id))),
   }
 }

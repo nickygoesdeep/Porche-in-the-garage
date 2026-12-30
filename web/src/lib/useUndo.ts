@@ -189,6 +189,17 @@ export function stopWords({ wrong, done, hasNoAnswer }: Undoing): string | null 
   }
 }
 
+/**
+ * How it stands by what the log shows now, for a group: one that got no answer can have arrived since. `approved` are
+ * those not undone.
+ */
+export function asShown(at: Undoing, approved: string[], calls: AgentCall[]): Undoing {
+  const left = at.left.filter((id) => approved.includes(id))
+  if (at.isRunning || left.length === at.left.length) return at
+  const hasKept = at.hasKept || calls.some((c) => c.kept !== 'none' && at.left.includes(c.id) && !left.includes(c.id))
+  return { ...at, left, done: at.of - left.length, hasKept, wrong: left[0] === at.left[0] ? at.wrong : null }
+}
+
 /** How much of a group is undone. Null while it runs, and before any of it is. */
 export function farWords({ isRunning, done, of, hasKept }: Undoing): string | null {
   if (isRunning || done === 0) return null

@@ -358,6 +358,40 @@ for (const when of ['before', 'after'] as const) {
   })
 }
 
+for (const how of ['another screen', 'a reload'] as const) {
+  test(`nor does it after ${how} in between`, async ({ page, backend, person, network }) => {
+    test.setTimeout(60_000)
+    const w = await world({ backend, person })
+    const id = await (await helper({ backend, person })).suggest('purchases', [buy(w, 12)])
+    await open(page)
+    network.fail('POST', '/approve_suggestion', 'late')
+    await button(page, /^Approve/).click()
+    await expect(page.getByRole('alert')).toHaveText(NO_ANSWER)
+    if (how === 'a reload') await page.reload()
+    else {
+      await page.getByRole('link', { name: 'Home' }).first().click()
+      await page.getByRole('link', { name: /left \d+ suggestion/ }).click()
+    }
+    await expect(button(page, /^Approve/)).toBeEnabled()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    network.fail('POST', '/ledger_mark', 'refused')
+    await button(page, /^Approve/).click()
+    await expect(page.getByRole('alert')).toHaveText(NO_ANSWER, { timeout: 30_000 })
+    await network.deliverLate()
+    await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('alert')).toHaveText(ALREADY)
+    expect((await w.load()).txns.map((t) => t.amount)).toEqual([-usd(12)])
+
+    // Only until they sign out.
+    const kept = () => page.evaluate(() => JSON.stringify({ ...sessionStorage }))
+    expect(await kept()).toContain(id)
+    await page.goto('/settings')
+    await button(page, 'Sign out').click()
+    await expect(button(page, 'Continue with Google')).toBeVisible()
+    expect(await kept()).not.toContain(id)
+  })
+}
+
 test('"Approve all" does not say it either', async ({ page, backend, person, network }) => {
   test.setTimeout(60_000)
   const w = await world({ backend, person })

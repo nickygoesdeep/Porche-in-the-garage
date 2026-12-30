@@ -53,9 +53,24 @@ $$;
 -- Tidying what was sent
 ------------------------------------------------------------------------------------------------------
 
--- Cuts every number of nine digits or more, such as a card's, to its last four, however it is spaced. Whole dates,
--- times and amounts stay as they are. What still gets through is a number split by anything else, such as commas, slashes or
--- letters, because lists and dates would be cut too, and one that is written as several dates, times or amounts.
+-- Cuts every number of at least this many digits to its last four, however it is spaced. What matches `p_whole` stays as
+-- it is, and is no part of a number.
+create function private.cut_numbers(p_words text, p_whole text, p_least int) returns text
+language sql immutable set search_path = '' as $$
+  -- Each piece between two of those, and the one that follows it.
+  select string_agg(
+    regexp_replace(x.piece, replace('\d(?:GAP\d){' || p_least - 5 || ',}GAP(\d)GAP(\d)GAP(\d)GAP(\d)', 'GAP', '[] .*·_:()[{}<>-]*'), '…\1\2\3\4', 'g')
+      || coalesce(x.whole[1], ''), '' order by x.n)
+  from rows from (
+    regexp_split_to_table(p_words, p_whole), regexp_matches(p_words, p_whole, 'g')
+  ) with ordinality x(piece, whole, n)
+$$;
+
+-- Cuts every number of nine digits or more, such as a card's, to its last four. Whole dates and amounts stay as they are.
+-- So do times, but not when they and the digits beside them come to 13 or more, as many as a card has: those may be a
+-- card's in parts that look like times. What still gets through is a number split by anything else, such as commas, slashes
+-- or letters, because lists and dates would be cut too, one that is written as several dates or amounts, and one of fewer
+-- than 13 digits with a part that looks like a time.
 create function private.hide_numbers(p text) returns text
 language sql immutable set search_path = '' as $$
   with plain as (
@@ -67,15 +82,10 @@ language sql immutable set search_path = '' as $$
         -- What can't be seen: control, zero-width, direction and private-use characters.
         '[\u0001-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uE000-\uF8FF\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\U000E0000-\U000E0FFF\U000F0000-\U0010FFFF]',
         '', 'g') as words,
-      '(?<![\d.-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4}|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$?\d{1,9}\.\d{2}|\$\d{1,9})(?![\d-]|\.\d)|(?<![\d./-])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/-]|\.\d)|(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])' as stays
+      '(?<![\d.-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4}|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$?\d{1,9}\.\d{2}|\$\d{1,9})(?![\d-]|\.\d)|(?<![\d./-])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/-]|\.\d)' as dates,
+      '(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])' as times
   )
-  -- Each piece between two of those, and the one that follows it.
-  select string_agg(
-    regexp_replace(x.piece, replace('\d(?:GAP\d){4,}GAP(\d)GAP(\d)GAP(\d)GAP(\d)', 'GAP', '[] .*·_:()[{}<>-]*'), '…\1\2\3\4', 'g')
-      || coalesce(x.whole[1], ''), '' order by x.n)
-  from plain, rows from (
-    regexp_split_to_table(plain.words, plain.stays), regexp_matches(plain.words, plain.stays, 'g')
-  ) with ordinality x(piece, whole, n)
+  select private.cut_numbers(private.cut_numbers(plain.words, plain.dates || '|' || plain.times, 9), plain.dates, 13) from plain
 $$;
 
 -- The changes with only the fields we know, each of the right type, or `invalid`. What was sent is never in the error,
@@ -290,5 +300,5 @@ revoke all on function public.suggest(text, text, text, jsonb, text), public.wit
 grant execute on function public.suggest(text, text, text, jsonb, text), public.withdraw_suggestion(uuid), public.decline_suggestion(uuid)
   to authenticated;
 -- Only the functions above call these, with the owner's rights, so no caller needs them.
-revoke all on function private.can_suggest(), private.hide_numbers(text), private.tidy_changes(jsonb)
+revoke all on function private.can_suggest(), private.cut_numbers(text, text, int), private.hide_numbers(text), private.tidy_changes(jsonb)
   from public, anon, authenticated, service_role;

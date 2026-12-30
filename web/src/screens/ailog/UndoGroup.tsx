@@ -1,7 +1,7 @@
 import { useApp } from '../../lib/app.js'
 import type { Block } from '../../lib/logBlocks.js'
 import { agentName, plainText } from '../../lib/plainText.js'
-import { farWords, stopWords } from '../../lib/useUndo.js'
+import { asShown, farWords, stopWords } from '../../lib/useUndo.js'
 import { DidDo } from '../../ui/EffectList.js'
 import { Problem } from '../../ui/Problem.js'
 import { CallCard } from './CallCard.js'
@@ -19,7 +19,7 @@ const notShown = (n: number) => `${n === 1 ? "1 of these isn't" : `${n.toLocaleS
 export function UndoGroup({ block: { id, group, calls }, pressing }: Props) {
   const { readOnly } = useApp()
   const { approved, changedNothing, hasKept, title } = group!
-  const at = pressing.undo.now?.at === id ? pressing.undo.now : null
+  const at = pressing.undo.now?.at === id ? asShown(pressing.undo.now, approved, calls) : null
   const n = approved.length
   const onPage = new Set(calls.map((c) => c.id))
   const absent = approved.filter((a) => !onPage.has(a))

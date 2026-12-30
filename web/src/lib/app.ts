@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createContext, useContext } from 'react'
 import type { AppData } from './savedCopy.js'
 import type { PlaceKeeper } from './usePlaceKeeper.js'
+import type { Unanswered } from './useUnanswered.js'
 import type { Writer } from './useWriter.js'
 
 /** What every signed-in screen works with. */
@@ -18,6 +19,7 @@ export interface App {
   readOnly: boolean
   writer: Writer
   place: PlaceKeeper
+  unanswered: Unanswered
   /** Loads everything again. Never throws. */
   refresh: () => Promise<void>
   /** Someone has finished setup once they have finished a check-in. */

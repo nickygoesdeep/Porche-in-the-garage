@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useApp } from '../lib/app.js'
 import { useFocusNext } from '../lib/focus.js'
 import { toBlocks } from '../lib/logBlocks.js'
@@ -17,11 +17,20 @@ export function AiLog() {
   const { state, start, showMore, recheck, reload } = useAgentLog(db)
   const undo = useUndo(recheck)
   const isBusy = undo.now?.isRunning ?? false
-  useComingBack(reload, isBusy || Boolean(undo.now?.asks) || (state.kind === 'ready' && state.more === 'loading'))
   const focusNext = useFocusNext(writer.saving || isBusy)
   const list = useRef<HTMLUListElement>(null)
   const held = undo.now?.at ?? null
   const blocks = useMemo(() => (state.kind === 'ready' ? toBlocks(state.calls, held) : []), [state, held])
+  const asks = Boolean(undo.now?.asks)
+  const isOnPage = blocks.some((b) => b.id === held || b.calls.some((c) => c.id === held))
+  useComingBack(reload, isBusy || (asks && isOnPage) || (state.kind === 'ready' && state.more === 'loading'))
+  // The log can have started afresh without it. Nobody can answer it then.
+  const isGone = asks && !isOnPage && state.kind !== 'loading'
+  useEffect(() => {
+    if (!isGone) return
+    undo.cancel()
+    focusNext()
+  }, [isGone])
 
   const find = (what: string) => () => list.current?.querySelector<HTMLElement>(what)
 

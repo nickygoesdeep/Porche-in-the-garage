@@ -691,6 +691,61 @@ test.describe('undoing from the log', () => {
     expect((await w.find('Rent')).name).toBe('Rent')
   })
 
+  test('a question ends, and holds nothing up, once its card is no longer on the page', async ({ page, backend, person }) => {
+    test.setTimeout(90_000)
+    const w = await world({ backend, person })
+    const { who } = await connected({ backend, person }, 'Claude')
+    await approved(backend.db, { me: person }, [change(w.jobs.Rent!, { name: 'Rent and water' })], who)
+    await updateJob(w.db, w.jobs.Rent!, { name: 'Home' }, { today: w.today })
+    for (let i = 1; i <= 21; i++) await spend(backend, who, w, `Shop ${i}`)
+    await open(page, LOG)
+    const cards = page.locator('li.card')
+    await expect(cards).toHaveCount(20)
+    await button(page, 'Show earlier changes').click()
+    await expect(cards).toHaveCount(22)
+    // What became of it can't be read, so the log starts afresh, without the last two.
+    let left = TRIES
+    await page.route((url) => url.searchParams.get('select') === 'id,call_id,undone_at,kept', (route) => (left-- > 0 ? route.abort('connectionfailed') : route.fallback()))
+    await cards.last().getByRole('button', { name: /^Undo/ }).click()
+    await expect(cards).toHaveCount(20, { timeout: 40_000 })
+    expect(left).toBeLessThanOrEqual(0)
+    await expect(heading(page, 'What AIs have changed')).toBeFocused()
+
+    await spend(backend, who, w, 'Shop 22')
+    await comeBack(page)
+    await expect(card(page, 'at Shop 22')).toBeVisible()
+    // That goes back as far as the page did, and the one it asked about is on it again.
+    await expect(card(page, 'Rent and water')).toBeVisible()
+    await expect(page.getByRole('radio')).toHaveCount(0)
+    await expect(card(page, 'Rent and water').getByRole('button', { name: /^Undo/ })).toBeEnabled()
+    expect(await undone({ backend, person })).toEqual([])
+  })
+
+  for (const isFirst of [true, false]) {
+    test(`a group whose ${isFirst ? 'first' : 'second'} gets no answer says so only until it turns out to be undone`, async ({ page, backend, person, network }) => {
+      const where = { backend, person }
+      const w = await world(where)
+      await plan(where, w, [move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7), move(w.jobs.Dining!, 11)])
+      await open(page, LOG)
+      await button(page, 'Undo all 3').waitFor()
+      const release = network.hold('/undo_agent_action')
+      if (isFirst) network.fail('POST', '/undo_agent_action', 'late')
+      await button(page, 'Undo all 3').click()
+      await release.reached
+      // Only once the first is on its way is this about the second.
+      if (!isFirst) network.fail('POST', '/undo_agent_action', 'late')
+      release('sent')
+      await expect(page.getByRole('alert')).toContainText("it isn't undone so far")
+      const far = page.getByRole('status').filter({ hasText: 'of 3 undone.' })
+      await expect(far).toHaveCount(isFirst ? 0 : 1)
+      expect((await network.deliverLate()).map((a) => a.status)).toEqual([200])
+      await comeBack(page)
+      await expect(said(page, isFirst ? '1 of 3 undone.' : '2 of 3 undone.')).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(page.getByText(/^Undone [A-Z]/)).toHaveCount(isFirst ? 1 : 2)
+    })
+  }
+
   test('when it reaches one with changes it stops and asks, and says how far it got', async ({ page, backend, person }) => {
     const where = { backend, person }
     const w = await world(where)
