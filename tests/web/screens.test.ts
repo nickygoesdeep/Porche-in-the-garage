@@ -6,6 +6,8 @@ import { emptyJobFields, readJobFields } from '../../web/src/lib/jobFields.js'
 import { freeMoneyTitle, moneyBlocks } from '../../web/src/lib/moneyBlocks.js'
 import { starterJobs } from '../../web/src/lib/starterJobs.js'
 import { ACCESS_OPTIONS, NEVER } from '../../web/src/lib/accessWords.js'
+import type { AccountTools } from '../../web/src/lib/accountTools.js'
+import { DeleteAccount } from '../../web/src/screens/DeleteAccount.js'
 import { Landing } from '../../web/src/screens/Landing.js'
 import { Privacy, Terms } from '../../web/src/screens/Legal.js'
 import { account, assign, job, jobTxn, usd } from '../core/build.js'
@@ -26,8 +28,34 @@ it('the privacy policy names what is kept without being typed in, and what outli
   expect(page).toMatch(/This stays after you disconnect it.+until you delete your account/)
 })
 
+it('the privacy policy says what becomes of what an AI suggests', () => {
+  const page = renderToStaticMarkup(createElement(Privacy))
+  expect(page).toMatch(/What an AI suggests, whether or not you approve it/)
+  expect(page).toMatch(/If you decline a suggestion, or the AI takes it back, the changes in it are deleted.+its heading and reason.+stay/)
+  expect(page).toMatch(/A log of what you approved: each row it changed, as it was before and after/)
+  // Neither table is tied to the rows it is about.
+  expect(page).toMatch(/even if you delete the purchase or the job it was about/)
+  expect(page).toMatch(/holds the AIs you connected, what they suggested and the log of what you approved/)
+  expect(page).toMatch(/every row of yours.+what AIs suggested and the log with them/)
+  expect(page).toMatch(/Declining or deleting something here, or deleting your account, doesn&#x27;t delete any copy that company has/)
+})
+
+it('the terms say that figures from an AI are ones the person approved, and what undoing asks', () => {
+  const page = renderToStaticMarkup(createElement(Terms))
+  expect(page).toContain('what you type in, bring in, or approve from an AI')
+  expect(page).toContain('If you have changed something since, you are asked first what to keep')
+})
+
+it('deleting the account names what AIs suggested among what goes', () => {
+  const tools = { db: {}, isOffline: false, writer: {}, today: '2026-12-26' } as unknown as AccountTools
+  const nothing = () => undefined
+  const page = renderToStaticMarkup(createElement(DeleteAccount, { tools, tried: null, onTry: nothing, onNotDeleted: nothing, onDeleted: nothing }))
+  expect(page).toContain('what AIs suggested and the log of what you approved')
+})
+
 it('the privacy policy names everything kept in the browser, and until when', () => {
   const page = renderToStaticMarkup(createElement(Privacy))
+  expect(page).toMatch(/a copy of it, and of AI suggestions waiting for you if they fit, is kept in your browser/)
   expect(page).toMatch(/what you typed in setup but haven&#x27;t saved, and which balances you said match your bank.+until you close the tab or sign out/)
   expect(page).toMatch(/Your answer about this device&#x27;s timezone.+until you sign out/)
 })

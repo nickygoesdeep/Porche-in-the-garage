@@ -13,7 +13,7 @@ const TOOLS: Tool[] = [...READ_TOOLS, listSuggestions, ...WRITE_TOOLS, withdrawS
 export const INSTRUCTIONS = `This app gives every dollar the person already has a job. ${EQUATION} ${UNTRUSTED} Amounts you send are whole US cents: 1250 is $12.50. Nothing here moves real money. Nothing you send changes anything until the person approves it in the app: say that it is waiting for them, never that it is done. Don't give personalised investment advice.`
 
 const READ_ONLY = 'This connection is read-only. You can change that in Settings.'
-const DISCONNECTED = "This app isn't connected any more, so nothing can be seen or changed. The person can connect it again. This does not mean they have no money or accounts."
+const DISCONNECTED = "This app isn't connected any more, so nothing can be seen or suggested. The person can connect it again. This does not mean they have no money or accounts."
 const KEY_USED = 'This key was used before, with other details or for something since undone or deleted, so nothing was suggested. Use a new key only if the person wants this suggested now.'
 const BROKEN = 'Something went wrong on our side. Read how things are now before you try again.'
 

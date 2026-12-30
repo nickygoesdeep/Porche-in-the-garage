@@ -85,7 +85,7 @@ export function ConnectedAis({ tools, loadedAt, waiting }: Props) {
         </>
       )}
       <div role="status">{said && <Words said={said} />}</div>
-      {/* Both are about jobs and accounts by name, or for later. */}
+      {/* The links lead to jobs and accounts by name, and connecting one can wait until the money loads. */}
       {loadedAt !== null && (
         <>
           {waiting > 0 && (

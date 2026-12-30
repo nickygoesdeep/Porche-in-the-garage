@@ -23,7 +23,7 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | Step | |
 | --- | --- |
 | 1. Sign-up closed while you set up | Past: step 3 is proven |
-| 2. Database changes | `0001` to `0011` done |
+| 2. Database changes | `0001` to `0011` done. `0012` to `0015` are written and not applied: they wait for the owner's yes |
 | 3. Sign-up check | Done and proven |
 | 4. Only Google | Done: Google is the only way in |
 | 5. Who may join | The owner's address is on the list |
@@ -34,10 +34,10 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | 10. Return addresses | Done, checked from outside |
 | 11. Google | Done, in Google's testing mode |
 | 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Deleting an empty account works. Not tried: deleting one with money in it, and a real Google account that isn't on the list |
-| 13. AIs | The OAuth server is on, and the developer's safety test passed. Claude connects and reads the right figures. ChatGPT not tried yet |
+| 13. AIs | The OAuth server is on. The developer's safety test passed on `0011`, when an AI could still change things itself, and has to be run again once `0015` is in. Claude connects and reads the right figures. ChatGPT not tried yet |
 | 14. Before other people | Not done |
 
-What to do next: the connection test in step 13. Before other people join, the rest of step 12.
+What to do next: `0012` to `0015` (step 2), then the safety test and a suggestion from Claude (step 13). Before other people join, the rest of step 12.
 
 Change this part when a step is done.
 
@@ -48,16 +48,32 @@ Only for a new project, which comes with email sign-up switched on. In Supabase,
 
 ## 2. Apply the database changes
 
-These are the files `0001` to `0011` in `supabase/migrations/`, in order. `0010` makes the sign-up list, closed and empty. `0011` is what a connected
+These are the files `0001` to `0015` in `supabase/migrations/`, in order. `0010` makes the sign-up list, closed and empty. `0011` is what a connected
 AI's tools need, and how the app changes a job and keeps your place in a check-in. It must be in before the first deployment (step 9), or changing a
-job, marking a bill paid and keeping your place will fail.
+job, marking a bill paid and keeping your place will fail. `0012` to `0015` make a connected AI leave suggestions in place of changing anything:
+
+| File | What it does |
+| --- | --- |
+| `0012` `ai_suggestions` | Where suggestions are kept, and how an AI sends one or takes it back, and the person declines it |
+| `0013` `approve` | The person approves one: all of it is saved, or nothing |
+| `0014` `undo` | Undoing one, which asks first about anything the person has changed since |
+| `0015` `ai_only_suggests` | The database refuses every other change by an AI. An AI that could make changes may now suggest them |
 
 - **Who:** whoever looks after the code, never on their own. So far that has been Claude, through its Supabase connector.
-- **When:** after the change has been reviewed, and you have said yes to that one change on the live project. "Apply `0011` to the live project" is enough.
+- **When:** after the change has been reviewed, and you have said yes to that one change on the live project. "Apply `0012` to `0015` to the live project" is enough.
 - **How:** each file whole, as one migration, unchanged. Then check that what the database stored is the same as the file, and that Supabase's security
   advisor has nothing new to say. Not with `supabase db push`: the live project numbered the earlier ones itself, so that command would not know them
   and would try to run them again.
-- **How you can tell:** in Supabase, look for **Database > Migrations**. The newest is `ai_tools`.
+- **How you can tell:** in Supabase, look for **Database > Migrations**. The newest is `ai_only_suggests`.
+
+**`0012` to `0015` on the live project** belong together, and with the version of the app that knows them:
+
+1. The pull request is reviewed and its checks have passed, but it is not merged yet. The new app needs the new tables, so the database goes first.
+2. With the owner's yes, apply `0012`, `0013`, `0014` and `0015`, in that order, one after the other. If one fails, stop there: don't apply the next, and
+   don't merge.
+3. Merge straight after, also with the owner's yes. That deploys the app. In the minutes between, a connected AI's changes are refused, and connecting one
+   shows an error.
+4. Run Supabase's security advisor, then the safety test in step 13. Then change the table at the top of this page.
 
 ## 3. Switch on the sign-up check, and prove it
 
@@ -254,7 +270,7 @@ Use the spare account, not your own: this is the first time an AI gets in.
 1. **Let the spare account in.** Put its address on the sign-up list again (step 5). In the Google Auth Platform, under **Audience**, see that it is still
    among the test users. In a private browser window, open the site, sign in with it, and add an account and a transaction with invented amounts.
 2. **Add the connector**, in that same private window. The address is `https://app.example.com/api/mcp`, with your own site in front.
-   Settings on the site shows it too. It still says there that this isn't switched on, which changes in step 14.
+   Settings on the site shows it too, under Connected AIs.
    - **Claude** ([its guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)): sign in at claude.ai, open the
      connectors page (look for **Connectors** in the settings), then **Add** and **Add custom connector**. Paste the address and continue. For how to sign in,
      choose **OAuth** with **Automatic registration (DCR)**. It needs no client ID or secret. Press **Add**, then **Connect** if it is offered. In a team or
@@ -269,8 +285,12 @@ Use the spare account, not your own: this is the first time an AI gets in.
    and allow it.
 4. **Try it.** In a new conversation, turn the connector on (Claude: the plus by the message box, then **Connectors**. ChatGPT: type `@` and choose it) and
    ask: "Use the tool called Check the connection, and tell me the client id it gives". Then ask what the account's balance is, and compare it with the site.
-5. **Write down** what `docs/decisions/001-ai-sign-in.md` asks for, whether it worked or not.
-6. **Tidy up**, once both are tried and the developer's part below is done: remove the connector in Claude and in ChatGPT, disconnect it in the site's
+5. **Try a suggestion.** In the site's Settings, change the connection to "Can look and suggest". Then ask the AI, in one message, to suggest an invented
+   purchase, a new job, and money for that job, all as one piece of work. It should say that they are waiting for you, and nothing on the site should have
+   changed. Open `https://app.example.com/suggestions`, or the card on Home. Change one part, approve them all, and see that the figures are those the page
+   showed. Then open "What AIs have changed" in Settings, undo the whole group, and see that the figures are back as they were.
+6. **Write down** what `docs/decisions/001-ai-sign-in.md` asks for, whether it worked or not.
+7. **Tidy up**, once both are tried and the developer's part below is done: remove the connector in Claude and in ChatGPT, disconnect it in the site's
    Settings, delete the spare account there, and take its address off the list.
 
 If it doesn't work, look at the project's **Logs** in Vercel soon after, since they may not be kept for long:
@@ -281,13 +301,30 @@ If it doesn't work, look at the project's **Logs** in Vercel soon after, since t
 - **"Server error"** (`500`). A setting is missing or can't be used, and the log says which.
 
 **For a developer.** The rest of what `docs/decisions/001-ai-sign-in.md` asks for needs the AI's own token, which neither Claude nor ChatGPT shows. `scripts/ai-safety/run.mjs`
-does it: how to start it is at its top. Run it again after changing the access rules or the sign-in settings. Each run leaves an app called "Garage safety test" among
-the registered apps in Supabase, to be removed there.
+does it. Run it again after changing the access rules or the sign-in settings: `0015` is such a change.
+
+```sh
+node scripts/ai-safety/run.mjs https://app.example.com https://YOUR-PROJECT-REF.supabase.co YOUR-PUBLISHABLE-KEY REPORT-FILE
+```
+
+`REPORT-FILE` is where the result goes: keep it outside this repository. The script waits at `http://localhost:4185`. Open that in a browser on the same
+computer, signed in to the site with the spare account, which must hold only invented money. The page says what to do at each step, and goes on by itself:
+
+1. **Let it in**, with "Can look and suggest".
+2. **Give it something to work with.** If the account is empty, finish setting up with a checking account and an invented balance. The test then leaves
+   up to four suggestions: a bill, a purchase, a move and, unless a promise is open, a promise. Open the card on Home, which goes to `/suggestions`, and press
+   **Approve all** under "Safety test". Don't decline any of them, or the test stops. Later it leaves more suggestions of its own. Leave those alone.
+3. **Set it to "Can look"** in Settings, once the page says so. The same things are tried again, and suggesting must now be refused too.
+4. **Disconnect it** in Settings, once the page says so.
+
+One run covers both levels. One of its checks, that it can't see another AI's suggestions, proves nothing unless another AI has left one on that account, so
+do this after point 5 above if you can. The report must show no check that failed: `"ok": false`, with the reason beside it. Then delete the spare
+account, which takes the test's rows with it, and remove the app called "Garage safety test" from the registered apps in Supabase. Each run leaves one there.
 
 ## 14. Before other people use it
 
 - Have the privacy policy and terms (`web/src/screens/Legal.tsx`) reviewed, and fill in every part in brackets: legal name, contact
   address, governing law, limits of responsibility, legal requests, minimum age, Vercel region, how long sign-in logs are kept, date, and how people hear of changes.
 - Confirm how long backups are kept (**Database > Backups**). The policy says 7 days, which is what Supabase says for the Pro plan.
-- Connecting an AI is not live. Settings says so, in `web/src/screens/settings/HowToConnect.tsx`: change it when it is.
+- Settings tells people how to connect an AI (`web/src/screens/settings/HowToConnect.tsx`). Before others follow it, the safety test must have passed on `0015`.
 - Google lets in only the listed test users until the app's publishing status is **In production**. Change that under **Audience**.

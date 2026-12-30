@@ -83,7 +83,10 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
       <section className="card" aria-labelledby="what-goes">
         <h2 id="what-goes">What happens</h2>
         <ul className="points">
-          <li>Everything here is deleted: accounts, balances, transactions, jobs, check-ins, promises, rules and the log of what AIs changed. So is your sign-in.</li>
+          <li>
+            Everything here is deleted: accounts, balances, transactions, jobs, check-ins, promises, rules, what AIs suggested and the log of what you approved. So is
+            your sign-in.
+          </li>
           <li>This device is signed out, and what the app kept on it is deleted.</li>
           <li>
             Your other devices find nothing here the next time they connect, and are signed out when their sign-in next needs renewing, usually within an hour.

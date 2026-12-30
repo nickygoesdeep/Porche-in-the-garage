@@ -1,6 +1,6 @@
 # Money coach
 
-A budgeting app where every dollar gets a job, with a weekly check-in, that your own AI assistant can connect to. Early build: not live yet.
+A budgeting app where every dollar gets a job, with a weekly check-in, that your own AI assistant can connect to. It can look, and suggest changes, and nothing changes until you approve it. Early build: only people on a short list can sign up.
 
 ## Run it
 

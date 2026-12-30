@@ -99,8 +99,8 @@ function Disconnect({ tools, readOnly, agent, name, onStart, onDone, onCancel }:
     const isClosed = await closeSignIn(db.auth, agent.clientId)
     await onDone(
       isClosed
-        ? { tone: 'good', text: `${name} is disconnected. It can't see or change anything here.` }
-        : { tone: 'warning', text: `${name} can't see or change anything here any more, but its sign-in couldn't be ended. Press "Finish disconnecting" to try that again.` },
+        ? { tone: 'good', text: `${name} is disconnected. It can't see or suggest anything here.` }
+        : { tone: 'warning', text: `${name} can't see or suggest anything here any more, but its sign-in couldn't be ended. Press "Finish disconnecting" to try that again.` },
     )
   }
   return (

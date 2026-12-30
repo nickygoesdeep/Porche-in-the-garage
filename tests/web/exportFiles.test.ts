@@ -51,6 +51,8 @@ describe('the whole file', () => {
     expect(file.about.made).toBe('2026-12-26T12:00:00.000Z')
     expect(Object.keys(file.about.contents)).toEqual(Object.keys(EXPORTED))
     expect(file.about.contents.transactions).toMatchObject({ rows: 2, what: expect.any(String) })
+    expect(file.about.contents.ai_suggestions.what).toContain('without its changes if it was declined or taken back')
+    expect(file.about.contents.agent_actions.what).toContain('Changes that came from connected AIs')
     expect(file.about.notes.join(' ')).toMatch(/cents/)
   })
 })

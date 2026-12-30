@@ -4,7 +4,7 @@ export const ACCESS_NAMES: Record<Access, string> = { read: 'Can look', suggest:
 
 /** Every table an AI may read. A test compares this with the database's own rules. */
 export const WHAT_AN_AI_SEES =
-  'all your accounts, balances, transactions, jobs, check-ins, promises, rules, imports and suggestions you turned down, what it has suggested itself, and your timezone and check-in day'
+  "all your accounts, balances, transactions, jobs, check-ins, promises, rules and imports, the app's own suggestions you turned down, what it has suggested itself, the log of what you approved from it, and your timezone and check-in day"
 
 /** Supabase puts these in every token, whatever the app asked for. */
 export const WHO_YOU_ARE = 'It also gets the name, picture and email address of your Google account.'

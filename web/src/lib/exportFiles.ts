@@ -13,12 +13,12 @@ const WHAT: Record<ExportedTable, string> = {
   transactions: 'Your transactions',
   transaction_splits: "Which job each part of a transaction came from. An empty job is \"no job yet\"",
   merchant_rules: 'Your "always do this" rules',
-  dismissed_suggestions: 'Suggestions you turned down',
+  dismissed_suggestions: "The app's own suggestions you turned down",
   checkins: 'Your weekly check-ins',
   promises: 'Your weekly promises',
   agent_grants: 'The AIs you connected, and what each may do',
-  agent_actions: 'What connected AIs changed, with each row before and after',
-  ai_suggestions: 'What connected AIs suggested, and what became of it',
+  agent_actions: 'Changes that came from connected AIs, with each row before and after',
+  ai_suggestions: 'What connected AIs suggested, and what became of it. One is without its changes if it was declined or taken back',
   settled_keys: 'Saves that lost their connection and were then looked up',
 }
 

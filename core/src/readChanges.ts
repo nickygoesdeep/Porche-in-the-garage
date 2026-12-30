@@ -44,7 +44,7 @@ const JOB_FIELDS: Record<string, (v: unknown) => boolean> = {
   dueDate: (v) => v === null || isDate(v),
   repeat: (v) => v === null || isOneOf(v, REPEATS),
 }
-/** Those an AI may change, by their names in the database. Closing a job is for people. */
+/** Those an AI may suggest changing, by their names in the database. Closing a job is for people. */
 const CHANGEABLE: Record<string, string> = { name: 'name', target: 'target', due_date: 'dueDate', repeat: 'repeat' }
 
 /** Whether every value is there and is one that could be saved, whatever the ledger holds. The types are not taken at their word. */

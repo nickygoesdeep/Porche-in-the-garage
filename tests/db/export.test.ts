@@ -120,6 +120,7 @@ describe('the export', () => {
   it('is told to people in full: everything an AI may read is named where they say yes to it', async () => {
     const ai = await db.connect(mine.me, 'suggest')
     await suggestRent(ai, mine)
+    await approved(db, mine, [{ type: 'add_transaction', account_id: mine.checking, date: DAY, amount: -500, description: 'Lamp' }], ai)
     const readable: string[] = []
     for (const table of Object.keys(EXPORTED)) {
       if ((await db.as(ai, (sql) => sql(`select 1 from ${table} limit 1`))).length > 0) readable.push(table)
@@ -127,8 +128,9 @@ describe('the export', () => {
     // Of the last two it sees only itself, and random keys that say whether a save went through.
     const words: Record<string, string> = {
       profiles: 'timezone and check-in day', accounts: 'accounts', balance_snapshots: 'balances', jobs: 'jobs', assignments: 'jobs', import_batches: 'imports',
-      transactions: 'transactions', transaction_splits: 'transactions', merchant_rules: 'rules', dismissed_suggestions: 'suggestions you turned down',
-      checkins: 'check-ins', promises: 'promises', ai_suggestions: 'what it has suggested itself', agent_grants: '', settled_keys: '',
+      transactions: 'transactions', transaction_splits: 'transactions', merchant_rules: 'rules', dismissed_suggestions: "the app's own suggestions you turned down",
+      checkins: 'check-ins', promises: 'promises', ai_suggestions: 'what it has suggested itself',
+      agent_actions: 'the log of what you approved from it', agent_grants: '', settled_keys: '',
     }
     expect(readable.toSorted()).toEqual(Object.keys(words).toSorted())
     for (const word of Object.values(words)) expect(WHAT_AN_AI_SEES).toContain(word)

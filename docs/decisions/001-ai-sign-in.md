@@ -1,9 +1,37 @@
 # 001: AI sign-in
 
 Status: the developer's part was run on the live project on 29 December 2026, and nothing got through. Claude connected and read the
-money the same day. ChatGPT is not yet tried.
+money the same day. ChatGPT is not yet tried. Since then the rule for changes is a stricter one, below, and the live test of that is **not yet run**.
 
-## What the test found
+## What changed: an AI only suggests
+
+When the test below was run, an AI with "Can look and make changes" could write to the ledger itself: add purchases, give them jobs, move money between jobs,
+add or change a job, and make a promise. Each change was logged and could be undone, but it counted before the person had seen it.
+
+Now an AI can only leave a suggestion. Nothing in it happens until the person approves it at `/suggestions`, where they can also change it, leave a part out
+or decline it. What they approve is saved with their own rights and logged, and they can undo it.
+
+- **Why:** an AI can misunderstand, or be misled by words in the money data. A person who sees the change and its effect first can stop it. Undoing comes after
+  the wrong figures were already on screen.
+- **Where the rule is:** in the database (`0015_ai_only_suggests`), not only in our tools, because the AI's token is accepted by the REST API too. An AI can
+  call `suggest` and `withdraw_suggestion`, and every other write is refused.
+- **What an AI sees of it:** its own suggestions and what became of them, never another AI's.
+- **Connections made before:** one that could make changes becomes "Can look and suggest" when `0015` is applied. Nobody has to connect again.
+
+### The live result
+
+**Not yet run.** `0012` to `0015` are not on the live project. Fill this in once they are, with no amounts, names or addresses.
+
+| | Date | What happened |
+| --- | --- | --- |
+| The safety test, set to "Can look and suggest" | Not yet run | |
+| The safety test, set to "Can look" | Not yet run | |
+| The safety test, disconnected | Not yet run | |
+| Claude suggests a purchase, a new job and money for it, as one group | Not yet run | |
+| One part changed, the group approved, and the figures are those shown before | Not yet run | |
+| The whole group undone, and the figures are back | Not yet run | |
+
+## What the test found, before that change
 
 `scripts/ai-safety/run.mjs`, 110 checks, with the owner approving, limiting and disconnecting it in their own browser. The account held only invented money.
 
@@ -30,7 +58,7 @@ Not covered: two connections at the same moment, and text in the money data that
 - Asked for the overview, it called the tool, and its figures were what the database gives.
 - Its first answer about money came with no request for any in the logs, so check an AI's figures against the app before trusting a new connection.
 - While connecting, two of its requests were turned down as `Bad Request` (Vercel's log: `mcp protocol error`), and then it carried on. Which request is not known.
-- Not tried: letting it make changes, and renewing its access after an hour.
+- Not tried: letting it make changes, which it could still do then, and renewing its access after an hour.
 
 ## How it was to be tested
 

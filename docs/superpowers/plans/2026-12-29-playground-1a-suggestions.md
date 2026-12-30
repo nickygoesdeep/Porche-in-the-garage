@@ -148,7 +148,7 @@ Table `public.ai_suggestions`: `id`, `user_id`, `client_id`, `client_name`, `gro
 
 ```ts
 export type Change =
-  | { type: 'add_transaction'; accountId: string; date: string; amount: Cents; description: string; jobId: string | null; inStart: boolean }
+  | { type: 'add_transaction'; accountId: string; date: string; amount: Cents; description: string; jobId: string | null; inStart: boolean | null }
   | { type: 'give_jobs'; txnId: string; splits: Split[] }
   | { type: 'add_job'; name: string; kind: Job['kind']; target: Cents | null; dueDate: string | null; repeat: Repeat | null; accountId: string | null }
   | { type: 'change_job'; jobId: string; patch: JobPatch }
