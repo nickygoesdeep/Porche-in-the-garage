@@ -310,6 +310,9 @@ describe('what is kept', () => {
     ['5500 0000 00:00:00 04', '…0004'],
     ['41:11 11:11 11:11 11:11 10:30:15', '…3015'],
     ['Card 4111 1111 1111 1111 10:30', 'Card …1111 10:30'],
+    ['4111 1111 11/11 1111', '…1111/11 1111'],
+    // Never cut twice.
+    ['CARD 4111 1111 1111 1111 10:30:15 123', 'CARD …1111 10:30:15 123'],
     // A digit beside it, so it is no date.
     ['41111111112/29/2026', '…1112/29/2026'],
     ['12/29/2026111111111', '12/29/…1111'],
@@ -320,7 +323,7 @@ describe('what is kept', () => {
       // A shop's name is told from its city by a wide gap.
       'CORNER CAFE     SPRINGFIELD  IL', 'Paid (2026-12-29): $45.10', 'Open 10:30 (2 of 14)', '12/29/2026 14:00', '12/29/2026 12/30/2026', '12/29/26 12345',
       'Dec 29, 2026 10:30:45', 'STORE 1234 10:30:15', 'SHELL #4521 12:45:10 AUSTIN', '7-ELEVEN (32145) 07:15',
-      '2026-12-29 10:30:45 STORE 1234', '12/29/2026 10:30-11:15 1234',
+      '2026-12-29 10:30:45 STORE 1234', '12/29/2026 10:30-11:15 1234', 'SHOP 12/29 10:30:45 12345',
     ].map((same) => [same, same]),
   ])('cuts long numbers to their last four, and leaves dates and amounts alone: %j', async (sent, expected) => {
     const digits = '41111111-1111-4111-8111-111111111111'

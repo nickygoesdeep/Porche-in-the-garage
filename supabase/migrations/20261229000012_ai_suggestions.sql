@@ -68,9 +68,10 @@ $$;
 
 -- Cuts every number of nine digits or more, such as a card's, to its last four. Whole dates and amounts stay as they are.
 -- So do times, but not when they and the digits beside them come to 13 or more, as many as a card has: those may be a
--- card's in parts that look like times. What still gets through is a number split by anything else, such as commas, slashes
--- or letters, because lists and dates would be cut too, one that is written as several dates or amounts, and one of fewer
--- than 13 digits with a part that looks like a time.
+-- card's in parts that look like times. A month and day with a slash is no part of those, but any other short date counts
+-- as digits. What the first pass cut is not cut again. What still gets through is a number split by anything else, such as
+-- commas, slashes or letters, because lists and dates would be cut too, one that is written as several dates or amounts,
+-- and one of fewer than 13 digits with a part that looks like a time.
 create function private.hide_numbers(p text) returns text
 language sql immutable set search_path = '' as $$
   with plain as (
@@ -83,9 +84,13 @@ language sql immutable set search_path = '' as $$
         '[\u0001-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uE000-\uF8FF\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\U000E0000-\U000E0FFF\U000F0000-\U0010FFFF]',
         '', 'g') as words,
       '(?<![\d.-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}-\d{1,2}-\d{4}|\$?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$?\d{1,9}\.\d{2}|\$\d{1,9})(?![\d-]|\.\d)|(?<![\d./-])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/-]|\.\d)' as dates,
-      '(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])' as times
+      '(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])' as times,
+      '(?<![\d./-])(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?![\d/-]|\.\d)' as days,
+      '…\d{4}' as cut
   )
-  select private.cut_numbers(private.cut_numbers(plain.words, plain.dates || '|' || plain.times, 9), plain.dates, 13) from plain
+  select private.cut_numbers(
+    private.cut_numbers(plain.words, plain.dates || '|' || plain.times, 9),
+    plain.dates || '|' || plain.days || '|' || plain.cut, 13) from plain
 $$;
 
 -- The changes with only the fields we know, each of the right type, or `invalid`. What was sent is never in the error,

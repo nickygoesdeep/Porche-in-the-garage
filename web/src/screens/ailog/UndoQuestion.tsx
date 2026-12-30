@@ -29,8 +29,7 @@ export function UndoQuestion({ asks, inGroup, more, hasBegun, pressing }: Props)
   const then = more === 0 ? '' : `Then ${more === 1 ? 'the other one is' : `the other ${more} are`} undone too.`
   const no = hasBegun ? 'Stop here' : 'Cancel'
   if ('conflicts' in asks) {
-    const chosen = pressing.undo.chosenFor(asks.call.id)
-    return <UndoChoices question={asks} chosen={chosen} about={about} then={then} no={no} onAnswer={pressing.answer} onCancel={pressing.cancel} />
+    return <UndoChoices question={asks} about={about} then={then} no={no} onAnswer={pressing.answer} onCancel={pressing.cancel} />
   }
   return (
     <Panel title={`This leaves your jobs with ${formatCents(asks.short)} more than you have. Undo anyway?`}>

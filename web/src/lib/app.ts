@@ -20,6 +20,7 @@ export interface App {
   writer: Writer
   place: PlaceKeeper
   unanswered: Unanswered
+  unansweredUndos: Unanswered
   /** Loads everything again. Never throws. */
   refresh: () => Promise<void>
   /** Someone has finished setup once they have finished a check-in. */

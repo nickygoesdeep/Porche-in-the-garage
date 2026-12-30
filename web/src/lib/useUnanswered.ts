@@ -7,16 +7,16 @@ export interface Unanswered {
   add(id: string): void
 }
 
-/** Kept above the screens and in this tab, until they sign out. */
-export function useUnanswered(userId: string): Unanswered {
+/** Kept above the screens and in this tab, until they sign out. Approvals and undos have the same ids, so each has its own `name`. */
+export function useUnanswered(userId: string, name: 'unanswered' | 'unanswered-undos'): Unanswered {
   return useMemo(() => {
-    const all = new Set(readKept<string[]>(userId, 'unanswered'))
+    const all = new Set(readKept<string[]>(userId, name))
     return {
       has: (id) => all.has(id),
       add: (id) => {
         all.add(id)
-        writeKept(userId, 'unanswered', [...all])
+        writeKept(userId, name, [...all])
       },
     }
-  }, [userId])
+  }, [userId, name])
 }

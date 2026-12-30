@@ -412,7 +412,7 @@ test.describe('undoing from the log', () => {
     expect([await undone(where), (await w.load()).txns.length]).toEqual([[id], 0])
   })
 
-  test('asks that after what they changed, as its own step, and keeps what they chose', async ({ page, backend, person }) => {
+  test('asks that after what they changed, as its own step', async ({ page, backend, person }) => {
     const where = { backend, person }
     const w = await world(where)
     const { who } = await connected(where, 'Helper')
@@ -430,14 +430,45 @@ test.describe('undoing from the log', () => {
     await button(page, 'Cancel').click()
     await expect(shortBy(page, '$100')).toHaveCount(0)
 
+    // It starts afresh.
     await button(page, /^Undo/).click()
-    await expect(refund!.getByRole('radio', { name: 'Put the old one back' })).toBeChecked()
-    await expect(gift!.getByRole('radio', { name: 'Keep mine' })).toBeChecked()
+    for (const one of [refund!, gift!]) await expect(one.getByRole('radio', { name: 'Keep mine' })).toBeChecked()
+    await refund!.getByRole('radio', { name: 'Put the old one back' }).check()
     await button(page, 'Undo').click()
     await button(page, 'Undo anyway').click()
     await expect(said(page, 'Undone, except what you kept')).toContainText("You've assigned $100 more than you have.")
     expect((await w.load()).txns).toMatchObject([{ merchant: 'My Gift' }])
   })
+
+  for (const no of ['Cancel', 'Stop here'] as const) {
+    test(`"${no}" at the amount forgets what they chose`, async ({ page, backend, person }) => {
+      const where = { backend, person }
+      const w = await world(where)
+      const { who } = await connected(where, 'Helper')
+      const all: object[][] = [['Refund', 'Gift'].map((name) => ({ ...purchase(w, name), amount: usd(100), job_id: null }))]
+      // In a group, this one is undone first.
+      if (no === 'Stop here') all.push([{ ...purchase(w), job_id: w.jobs.Dining! }])
+      const ids: string[] = []
+      for (const changes of all) ids.push((await sendSuggestion(backend.db.client(who), { kind: 'purchases', group: 'June', reason: null, changes }, aiKey())).id)
+      for (const id of ids) await approve(backend.db, person, id)
+      const added = async () => (await w.load()).txns.filter((t) => t.amount === usd(100)).map((t) => t.id)
+      for (const id of await added()) await updateTxn(w.db, id, { confirmed: true })
+      await w.assign(null, 'Rent', summary(await w.load()).noJobYet)
+      await open(page, LOG)
+      await button(page, /^Undo/).first().click()
+      await page.getByRole('radio', { name: 'Take them out' }).check()
+      await button(page, 'Undo').click()
+      await expect(shortBy(page, '$200')).toBeVisible()
+      await button(page, no).click()
+      await expect(shortBy(page, '$200')).toHaveCount(0)
+
+      await button(page, /^Undo/).first().click()
+      await expect(page.getByRole('radio', { name: 'Keep them' })).toBeChecked()
+      await button(page, 'Undo').click()
+      await expect(said(page, /except what you kept|You kept/).first()).toBeVisible()
+      expect(await added()).toHaveLength(2)
+    })
+  }
 
   test('asks again when the amount is another by the time they say yes', async ({ page, backend, person }) => {
     const where = { backend, person }
@@ -938,6 +969,69 @@ test.describe('undoing from the log', () => {
     await button(page, 'Undo all 3').click()
     await expect(said(page, 'All 3 undone.')).toBeVisible()
   })
+
+  const NO_ANSWER = "We got no answer, and it isn't undone so far. Look again before trying again."
+
+  for (const isGrouped of [false, true]) {
+    test(`${isGrouped ? 'a group' : 'one'} that got no answer is not said to be left as it was by a press that never got through`, async ({ page, backend, person, network }) => {
+      test.setTimeout(60_000)
+      const where = { backend, person }
+      const w = await world(where)
+      await plan(where, w, [move(w.jobs.Dining!, 5), move(w.jobs.Dining!, 7)].slice(0, isGrouped ? 2 : 1))
+      const undo = button(page, isGrouped ? 'Undo all 2' : /^Undo/)
+      await open(page, LOG)
+      await undo.waitFor()
+      network.fail('POST', '/undo_agent_action', 'late')
+      await undo.click()
+      await expect(page.getByRole('alert')).toContainText(NO_ANSWER)
+      network.fail('POST', '/undo_conflicts', 'refused', TRIES)
+      const asked = page.waitForRequest(/undo_conflicts/)
+      await undo.click()
+      await asked
+      await expect(undo).toBeEnabled(SLOW)
+      await expect(page.getByRole('alert')).toContainText(NO_ANSWER)
+      expect((await network.deliverLate()).map((a) => a.status)).toEqual([200])
+      await comeBack(page)
+      await expect(isGrouped ? said(page, '1 of 2 undone.') : page.getByText(/^Undone [A-Z]/)).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveCount(0)
+    })
+  }
+
+  for (const how of ['another screen', 'a reload'] as const) {
+    test(`nor is it after ${how} in between, until they sign out`, async ({ page, backend, person, network }) => {
+      test.setTimeout(60_000)
+      const where = { backend, person }
+      const w = await world(where)
+      const [id] = await plan(where, w, [move(w.jobs.Dining!, 5)])
+      await open(page, LOG)
+      network.fail('POST', '/undo_agent_action', 'late')
+      await button(page, /^Undo/).click()
+      await expect(page.getByRole('alert')).toContainText(NO_ANSWER)
+      if (how === 'a reload') await page.reload()
+      else {
+        await page.getByRole('link', { name: 'Home' }).first().click()
+        await expect(button(page, /^Undo/)).toHaveCount(0)
+        await page.goBack()
+      }
+      await expect(button(page, /^Undo/)).toBeEnabled()
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      network.fail('POST', '/undo_conflicts', 'refused', TRIES)
+      await button(page, /^Undo/).click()
+      await expect(page.getByRole('alert')).toContainText(NO_ANSWER, SLOW)
+      await network.deliverLate()
+      await comeBack(page)
+      await expect(page.getByText(/^Undone [A-Z]/)).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveCount(0)
+
+      const kept = () => page.evaluate(() => ({ ...sessionStorage }) as Record<string, string>)
+      // Never among the approvals, which have the same ids.
+      expect(Object.entries(await kept()).filter(([, value]) => value.includes(id!)).map(([key]) => key)).toEqual(['kept:unanswered-undos'])
+      await page.goto('/settings')
+      await button(page, 'Sign out').click()
+      await expect(button(page, 'Continue with Google')).toBeVisible()
+      expect(JSON.stringify(await kept())).not.toContain(id!)
+    })
+  }
 
   test('starts afresh when what became of it cannot be read', async ({ page, backend, person, network }) => {
     const where = { backend, person }

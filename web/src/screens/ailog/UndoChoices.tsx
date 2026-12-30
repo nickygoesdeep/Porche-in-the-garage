@@ -11,8 +11,6 @@ import { Problem } from '../../ui/Problem.js'
 
 interface Props {
   question: Question
-  /** What they chose before, which stands for whatever is still the same. */
-  chosen: Choice[]
   /** Which one it is about, where that isn't plain. */
   about: ReactNode
   /** What comes after this one, if anything does. */
@@ -26,12 +24,9 @@ interface Props {
 const STEP = 50
 
 /** Asks about each thing that is different by now, but once about all that they only checked. The person's own version stays unless they say otherwise. */
-export function UndoChoices({ question: { call, conflicts, isAgain }, chosen, about, then, no, onAnswer, onCancel }: Props) {
+export function UndoChoices({ question: { call, conflicts, isAgain }, about, then, no, onAnswer, onCancel }: Props) {
   const { data, today, stale, readOnly } = useApp()
-  const [putBack, setPutBack] = useState<ReadonlySet<string>>(() => {
-    const before = new Map(chosen.filter((c) => !c.keep).map((c) => [c.id, JSON.stringify(c.now)]))
-    return new Set(conflicts.filter((c) => before.get(c.id) === JSON.stringify(c.now)).map((c) => c.id))
-  })
+  const [putBack, setPutBack] = useState<ReadonlySet<string>>(new Set())
   const [most, setMost] = useState(STEP)
   const asked = useMemo(() => askedWords(conflicts, call, data.ledger, today, stale === null), [conflicts, call, data.ledger, today, stale])
   const form = useRef<HTMLFormElement>(null)

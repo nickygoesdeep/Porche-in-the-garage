@@ -104,7 +104,8 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   const isSetUp = state.kind === 'ready' && state.data.checkins.some((c) => c.finishedAt !== null)
   const setupKept = useKeptHere<SetupDraft>(userId, 'setup')
   const ticks = useKeptHere<Ticks>(userId, 'ticks')
-  const unanswered = useUnanswered(userId)
+  const unanswered = useUnanswered(userId, 'unanswered')
+  const unansweredUndos = useUnanswered(userId, 'unanswered-undos')
   const [, keepSetup] = setupKept
   // Finished here or on another device.
   useEffect(() => {
@@ -155,7 +156,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
 
   const { data, stale } = state
   const readOnly = stale !== null || writer.saving
-  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, unanswered, refresh, isSetUp }
+  const app: AppValue = { db, userId, data, timezone, today, stale, readOnly, writer, place, unanswered, unansweredUndos, refresh, isSetUp }
   const notices = (more: ReactNode) => (
     // Always present, so that a change in it is read out.
     <div role="status" className="notices">

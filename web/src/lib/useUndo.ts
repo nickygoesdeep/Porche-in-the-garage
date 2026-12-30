@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { Cents, Ledger } from '../../../core/src/types.js'
 import { isUndone, loadAgentCall, type AgentCall } from '../../../data/agentLog.js'
 import { LoadError } from '../../../data/loadLedger.js'
@@ -72,7 +72,7 @@ async function undoOne(db: SupabaseClient, id: string, chosen: Choice[] | null, 
         if (conflicts.length > 0) return { asks: { call: await logged(db, id), conflicts, isAgain: chosen !== null } }
       } catch (error) {
         record('could not look at what changed since', error)
-        // Nothing has been sent, so it is certain that nothing was undone.
+        // Nothing was sent this time.
         const isRefused = error instanceof WriteError && error.code !== 'failed'
         return { wrong: isRefused ? error : new WriteError('cancelled') }
       }
@@ -125,16 +125,22 @@ export interface Undo {
    */
   answer(choices: Choice[], agreed?: Cents): Promise<Undoing | null>
   cancel(): void
-  /** What they had chosen about this call when they said no to the amount. */
-  chosenFor(id: string): Choice[]
 }
 
 /** Undoes one at a time, up to the first that needs an answer or fails. `recheck` reads what is on the page again. */
 export function useUndo(recheck: (at: string) => Promise<void>): Undo {
-  const { db, data } = useApp()
+  const { db, data, unansweredUndos } = useApp()
   const save = useSave()
   const [now, setNow] = useState<Undoing | null>(null)
-  const chosen = useRef(new Map<string, Choice[]>())
+
+  /** One that was never sent isn't undone by this press, but an earlier one that got no answer could still arrive. */
+  function sinceLost(id: string, ended: Ended): Ended {
+    if (!('wrong' in ended)) return ended
+    const { code, dbCode } = ended.wrong
+    // With a code the database did answer, and refused it.
+    if (code === 'unconfirmed' && dbCode === null) unansweredUndos.add(id)
+    return code === 'cancelled' && unansweredUndos.has(id) ? { wrong: new WriteError('unconfirmed'), hasNoAnswer: true } : ended
+  }
 
   async function run(from: Undoing, choices: Choice[] | null, agreed: Cents | null): Promise<Undoing | null> {
     let at: Undoing = { ...from, isRunning: true, asks: null, wrong: null, hasNoAnswer: false }
@@ -144,7 +150,7 @@ export function useUndo(recheck: (at: string) => Promise<void>): Undo {
       hasStarted = true
       setNow(at)
       for (const [i, id] of from.left.entries()) {
-        const ended = await (i === 0 ? undoOne(db, id, choices, agreed) : undoOne(db, id, null, null))
+        const ended = sinceLost(id, await (i === 0 ? undoOne(db, id, choices, agreed) : undoOne(db, id, null, null)))
         if (!('hasKept' in ended)) {
           stopped = ended
           const reason = 'wrong' in ended ? ended.wrong : new WriteError('short' in ended.asks ? 'leaves_short' : 'changed_since')
@@ -168,11 +174,7 @@ export function useUndo(recheck: (at: string) => Promise<void>): Undo {
     start: (at, ids) =>
       run({ at, of: ids.length, done: 0, left: ids, before: data.ledger, isRunning: true, asks: null, wrong: null, hasNoAnswer: false, hasKept: false }, null, null),
     answer: async (choices, agreed) => (now?.asks ? run(now, choices, agreed ?? null) : null),
-    cancel: () => {
-      if (now?.asks && 'short' in now.asks) chosen.current.set(now.asks.call.id, now.asks.choices)
-      setNow((was) => was && { ...was, asks: null })
-    },
-    chosenFor: (id) => chosen.current.get(id) ?? [],
+    cancel: () => setNow((was) => was && { ...was, asks: null }),
   }
 }
 
