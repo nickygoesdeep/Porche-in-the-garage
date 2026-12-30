@@ -9,7 +9,7 @@
   border: 2px solid transparent;
   border-radius: 14px;
   background: var(--action);
-  color: #ffffff;
+  color: var(--on-action);
   font-weight: 600;
   text-align: center;
   cursor: pointer;

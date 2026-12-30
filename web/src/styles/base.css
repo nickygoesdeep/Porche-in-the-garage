@@ -51,7 +51,7 @@ h3 {
   overflow-wrap: anywhere;
 }
 :focus-visible {
-  outline: 3px solid var(--action-text);
+  outline: 2px solid var(--action-text);
   outline-offset: 2px;
 }
 /* The title only takes focus so that a screen reader starts from it. */

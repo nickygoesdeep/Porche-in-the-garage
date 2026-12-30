@@ -54,7 +54,7 @@ test('every main screen can be read in the dark', async ({ page, backend, person
     if (found.length > 0) all[path] = found
   })
   expect(all).toEqual({})
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(16, 18, 41)')
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(18, 22, 21)')
 })
 
 test('every main screen fits a screen 320 wide', async ({ page, backend, person, clock }) => {

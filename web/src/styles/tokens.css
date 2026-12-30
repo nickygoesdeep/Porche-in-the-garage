@@ -1,48 +1,63 @@
 /* Exact values are in docs/design/look.md. */
 :root {
   color-scheme: light dark;
-  --ground: #edf0f8;
+  --ground: #f3f5f4;
   --card: #ffffff;
-  --ink: #191b3a;
-  --muted: #525673;
-  --line: #d3d8e8;
-  --action: #3347d6;
-  --action-text: #3347d6;
-  --selected: #e4e8fb;
-  --todo: #c5cce4;
-  /* What is done, beside what is still to do and on a card. */
-  --progress: #3347d6;
-  --warning: #b83a1e;
-  --good: #0c6650;
-  --bill: #ffcb47;
-  --spending: #9adbc5;
-  --goal: #3347d6;
-  --block-ink: #191b3a;
-  --bill-fill: #ffcb47;
-  --bill-fill-short: #ffe7a8;
-  --spending-fill: #9adbc5;
-  --goal-fill: #c9cff5;
-  /* The warning colour, strong enough to read over any tile fill. */
-  --warning-on-fill: #962a12;
+  --ink: #1b2321;
+  --muted: #5d6865;
+  /* Between rows, and around a panel. */
+  --line: #e6eae8;
+  --edge: #dfe4e2;
+  /* Around fields and quiet buttons. */
+  --field: #7b8783;
+  /* The empty part of a bar, and a button that can't be used. */
+  --track: #e9edeb;
+  --action: #1d5b63;
+  --on-action: #ffffff;
+  --action-text: #1d5b63;
+  --selected: #e9edeb;
+  --warning: #a63d2f;
+  /* Steps: what is done, beside what is still to do. */
+  --progress: #1d5b63;
+  --todo: #e9edeb;
+  --bill: #6d93c4;
+  --spending: #d6a94f;
+  --goal: #5b9a8b;
+  --bill-tint: #dae5f3;
+  --spending-tint: #f5e8c9;
+  --goal-tint: #d5e7e2;
+  --hatch: #dde3e0;
+  /* The space inside a panel. */
+  --pad: 18px;
+}
+@media (min-width: 56.25em) {
+  :root {
+    --pad: 20px;
+  }
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #101229;
-    --card: #1d2044;
-    --ink: #f1f2fb;
-    --muted: #b0b5d2;
-    --line: #2e3358;
-    --action-text: #a9b5ff;
-    --selected: #2c3270;
-    --todo: #3a3f6b;
-    --progress: #a9b5ff;
-    --warning: #ff9f8a;
-    --good: #86dcc2;
-    --bill-fill: #6a5214;
-    --bill-fill-short: #57430f;
-    --spending-fill: #1e5c4d;
-    --goal-fill: #3a4388;
-    --warning-on-fill: #ffbcac;
+    --ground: #121615;
+    --card: #1b201f;
+    --ink: #edf1ef;
+    --muted: #a3aeaa;
+    --line: #2a3130;
+    --edge: #2a3130;
+    --field: #7a8782;
+    --track: #2d3534;
+    --action: #8fc9cf;
+    --on-action: #0f2428;
+    --action-text: #8fc9cf;
+    --selected: #2d3534;
+    --warning: #f0a093;
+    --progress: #8fc9cf;
+    --todo: #2d3534;
+    --bill: #83a7d6;
+    --spending: #d9b267;
+    --goal: #6fae9f;
+    --bill-tint: #2c3d54;
+    --spending-tint: #51432a;
+    --goal-tint: #2a4841;
+    --hatch: #333c3a;
   }
 }
-

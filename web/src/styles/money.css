@@ -33,16 +33,13 @@
 .level {
   position: absolute;
   inset: auto 0 0;
-  background: var(--goal-fill);
+  background: var(--goal-tint);
 }
 .bill .level {
-  background: var(--bill-fill);
-}
-.bill.short .level {
-  background: var(--bill-fill-short);
+  background: var(--bill-tint);
 }
 .spending .level {
-  background: var(--spending-fill);
+  background: var(--spending-tint);
 }
 .tile-top,
 .tile-foot {
@@ -90,7 +87,7 @@
 .tile.warned .tile-top .icon,
 .tile.warned .tile-amount,
 .tile.warned .tile-words {
-  color: var(--warning-on-fill);
+  color: var(--warning);
 }
 .tile.still {
   min-height: 150px;
@@ -184,16 +181,18 @@ a.button {
 .parts {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 5px;
+  gap: 4px;
 }
 .parts span {
-  height: 18px;
-  border: 2px dashed var(--muted);
-  border-radius: 5px;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--todo);
+  box-shadow: inset 0 0 0 1px var(--field);
 }
 .parts .done {
-  border: 0;
   background: var(--progress);
+  box-shadow: none;
 }
 /* Three in a row, unless a long amount needs more room than that. */
 .bills {

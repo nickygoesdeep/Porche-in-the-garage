@@ -14,7 +14,7 @@
   justify-content: space-between;
   overflow: hidden;
   border-radius: 12px;
-  color: var(--block-ink);
+  color: var(--ink);
   font-weight: 500;
 }
 .block strong {
@@ -28,15 +28,14 @@
   white-space: nowrap;
 }
 .block.bill {
-  background: var(--bill);
+  background: var(--bill-tint);
 }
 .block.spending {
-  background: var(--spending);
+  background: var(--spending-tint);
 }
 .block.goal,
 .block.debt {
-  background: var(--goal);
-  color: #ffffff;
+  background: var(--goal-tint);
 }
 .block.free {
   border: 3px dashed var(--action-text);
