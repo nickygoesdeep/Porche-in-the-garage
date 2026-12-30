@@ -1069,6 +1069,65 @@ test.describe('things to check', () => {
     await expect(refund).toContainText('Dining will be overspent by $20.')
   })
 
+  for (const which of ['newest', 'oldest']) {
+    test(`the only one with a job already chosen, the ${which} from its merchant, is confirmed without the others`, async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      const [withJob, without] = which === 'newest' ? [0, -3] : [-3, 0]
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false, date: addDays(today, withJob) })
+      await add(w, 'Corner Cafe', -7.5, { date: addDays(today, without) })
+      await signIn(page)
+      await activity(page)
+      await page.getByRole('link', { name: /^Things to check/ }).click()
+      const cafe = page.getByRole('listitem').filter({ hasText: 'Corner Cafe' })
+      await expect(cafe.getByRole('button', { name: 'Save' })).toBeVisible()
+      await expect(page.getByText('Your "always do this" rules, or an AI, already chose a job for 1 transaction. Look it over below first.')).toBeVisible()
+      await expect(button(page, "That's right")).toHaveCount(0)
+
+      // It is changed on another device, so what was asked for is refused, and that is said once.
+      const before = (await w.load()).txns.find((t) => t.amount === usd(-12.5))!
+      await updateTxn(w.db, before.id, { description: 'Corner Cafe 2' }, before)
+      await button(page, "That one's right").click()
+      await expect(page.getByRole('main').getByRole('alert')).toHaveCount(1)
+      await button(page, "That one's right").click()
+      await expect(page.getByText('1 transaction confirmed.')).toBeVisible()
+      await expect(page.getByText(/already chose a job/)).toHaveCount(0)
+      await expect(cafe.getByRole('button', { name: 'Save' })).toBeVisible()
+      const { txns } = await w.load()
+      expect(txns.find((t) => t.id === before.id)).toMatchObject({ confirmed: true, splits: [{ jobId: w.jobs.Dining, amount: usd(-12.5) }] })
+      expect(txns.find((t) => t.amount === usd(-7.5))).toMatchObject({ splits: [{ jobId: null, amount: usd(-7.5) }] })
+    })
+  }
+
+  test('what confirming the only one with a job does is said once, when its merchant has others', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    // $200 of it pays the card's new charges.
+    await add(w, 'Corner Cafe', 250, { on: 'Visa', job: 'Dining', confirmed: false })
+    await add(w, 'Corner Cafe', 25, { confirmed: false, date: addDays(today, -3) })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await expect(button(page, "That one's right")).toBeVisible()
+    await expect(page.getByText('$50 of it comes off the old balance on Visa, so it goes to no job.')).toHaveCount(1)
+    await button(page, "That one's right").click()
+    await expect(page.getByText('1 transaction confirmed.')).toBeVisible()
+    const { txns } = await w.load()
+    expect(txns.map((t) => [t.amount, t.confirmed]).sort()).toEqual([[usd(25), false], [usd(250), true]])
+  })
+
+  test('the only one with a job already chosen can be confirmed before its own row is shown', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    for (let i = 1; i <= 20; i++) await add(w, `Shop ${i}`, -1)
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false, date: addDays(today, -3) })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await expect(page.getByText('Showing 20 of 21 groups.')).toBeVisible()
+    await expect(button(page, "That one's right")).toBeVisible()
+    await button(page, 'Show more').click()
+    await expect(button(page, "That's right")).toHaveCount(1)
+    await expect(button(page, "That one's right")).toHaveCount(0)
+  })
+
   test('a job that is overspent is offered with a real minus', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     await add(w, 'Big Shop', -383.71, { job: 'Dining' })

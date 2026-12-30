@@ -4,7 +4,7 @@ import type { Ledger } from '../../../../core/src/types.js'
 import { giveJobs } from '../../../../data/writes.js'
 import type { Done } from '../../lib/activityView.js'
 import { useApp } from '../../lib/app.js'
-import { isPicked } from '../../lib/checkGroups.js'
+import { haveJob, isPicked } from '../../lib/checkGroups.js'
 import { confirmJobs, inSteps, withJobs } from '../../lib/giveJob.js'
 import { count } from '../../lib/signed.js'
 import { usePanel } from '../../lib/usePanel.js'
@@ -37,6 +37,8 @@ export function ToCheck({ onAsking }: { onAsking?: (isOpen: boolean) => void }) 
   const [done, setDone] = useState<Done | null>(null)
   const [shown, setShown] = useState(STEP)
   const picked = useMemo(() => confirmJobs(ledger, groups.flatMap((g) => g.rows).filter((t) => isPicked(ledger, t))).given, [ledger, groups])
+  /** Where the only purchase with a job is confirmed: in its own row, if that is shown and has no other purchase still to be given a job. */
+  const ownRow = picked.length === 1 ? groups.slice(0, shown).find((g) => haveJob(g) && g.rows[0]!.id === picked[0]!.txn.id) : undefined
 
   // Whatever was answered has gone, so focus goes to what now stands in its place.
   const list = useRef<HTMLDivElement>(null)
@@ -79,25 +81,25 @@ export function ToCheck({ onAsking }: { onAsking?: (isOpen: boolean) => void }) 
         {groups.length > 0 && (
           <section className="card">
             <h2>What was it for?</h2>
-            {picked.length > 1 && (
+            {picked.length > 0 && !ownRow && (
               <div className="chosen">
-                <p>Your "always do this" rules, or an AI, already chose a job for {count(picked.length, 'transaction')}. Look them over below first.</p>
+                <p>Your "always do this" rules, or an AI, already chose a job for {count(picked.length, 'transaction')}. Look {picked.length === 1 ? 'it' : 'them'} over below first.</p>
                 <OldBalanceNote given={picked} />
                 <WillDo after={withJobs(ledger, picked)} />
                 <SaveError save={save} />
                 <button className="button outline" disabled={readOnly || save.busy} onClick={confirmPicked}>
-                  All {picked.length.toLocaleString('en-US')} are right
+                  {picked.length === 1 ? "That one's right" : `All ${picked.length.toLocaleString('en-US')} are right`}
                 </button>
               </div>
             )}
             {/* Confirming them together can fail with only one of them left, and the block gone. */}
-            {picked.length === 1 && <SaveError save={save} />}
+            {ownRow && <SaveError save={save} />}
             <ul className="asks">
               {groups.slice(0, shown).map((group, i) => (
                 <CheckMerchant
                   key={group.key}
                   group={group}
-                  isOnlyPicked={picked.length === 1 && picked[0]!.txn.id === group.rows[0]!.id}
+                  isOnlyPicked={group === ownRow}
                   onDone={(text, before) => answered(pairs.length + i, text)(before)}
                 />
               ))}

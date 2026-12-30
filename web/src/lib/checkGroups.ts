@@ -22,6 +22,9 @@ export interface CheckGroup {
 /** Whether a row already has its job, from a rule or an AI, and only needs someone to say it is right. */
 export const isPicked = (l: Ledger, t: Txn): boolean => !t.confirmed && needsCheck(l, t) && !needsJob(l, t) && t.splits.some((s) => s.jobId !== null)
 
+/** Whether these rows all have their job already, so that they can be said to be right as they are. */
+export const haveJob = (group: CheckGroup): boolean => group.isSplit || typeof group.jobId === 'string'
+
 /** Everything to check, by merchant, whoever was paid last first. `skip` holds the ids of rows asked about elsewhere. */
 export function checkGroups(l: Ledger, skip: Set<string>): CheckGroup[] {
   const groups = new Map<string, Txn[]>()

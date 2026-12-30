@@ -25,7 +25,7 @@ import { TxnRow } from '../../ui/TxnRow.js'
 
 interface Props {
   group: CheckGroup
-  /** The only purchase with a job already chosen. With more, what confirming them does is said above the list. */
+  /** The only purchase with a job already chosen, confirmed here. Otherwise what confirming does is said above the list. */
   isOnlyPicked: boolean
   onDone: (text: string, before: Ledger) => void
 }
