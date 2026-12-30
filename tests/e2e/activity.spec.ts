@@ -9,6 +9,7 @@ import { loadRules } from '../../data/rules.js'
 import { addTxns, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
 import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
 import { expect, heading, signIn, test } from './fixtures.js'
+import { difference } from './pixels.js'
 import { today, usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -33,7 +34,7 @@ async function everyday(where: Where): Promise<World> {
   await w.ready()
   return w
 }
-const add = (w: World, merchant: string, amount: number, over: Partial<Omit<NewTxn, 'splits'>> & { on?: string; job?: string } = {}) => {
+const add = (w: World, merchant: string, amount: number, over: Partial<NewTxn> & { on?: string; job?: string } = {}) => {
   const { on = 'Everyday', job, ...rest } = over
   const cents = usd(amount)
   const splits = [{ jobId: job ? w.jobs[job]! : null, amount: cents }]
@@ -238,10 +239,14 @@ test.describe('the list', () => {
       await add(w, 'Pharmacy', -12.45)
       await add(w, 'To savings', -75)
       await add(w, 'From checking', 75, { on: 'Rainy day' })
+      await add(w, 'Phone Company', -75, { job: 'Groceries', confirmed: false })
+      const splits = [{ jobId: w.jobs.Dining!, amount: usd(-30) }, { jobId: w.jobs.Groceries!, amount: usd(-20) }]
+      await add(w, 'The Extraordinarily Well Stocked Neighborhood Hardware and Garden Shop', -50, { splits })
       await setTextSize(page, size)
       await signIn(page)
       await activity(page)
       await openFlow(page)
+      if (test.info().project.name === 'phone') await button(page, 'Filters').click()
       expect(await faultsAtEveryWidth(page), 'Activity').toEqual({})
       await openRow(page, 'Corner Cafe')
       expect(await faultsAtEveryWidth(page), 'a purchase').toEqual({})
@@ -250,6 +255,59 @@ test.describe('the list', () => {
       await button(page, 'Keep it').click()
       await button(page, 'Edit').click()
       expect(await faultsAtEveryWidth(page), 'the form').toEqual({})
+    })
+  }
+})
+
+test.describe('the list, closely', () => {
+  test('a line between two purchases of one day crosses the whole table', async ({ page, backend, person }, { project }) => {
+    test.skip(project.name !== 'desktop', 'a phone has no line there')
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await add(w, 'Lantern Books', -20)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await signIn(page)
+    await activity(page)
+    await expect(page.locator('.day li')).toHaveCount(2)
+    const day = (await page.locator('.day').boundingBox())!
+    const second = (await page.locator('.day li').nth(1).boundingBox())!
+    // The 50 pixels at each end: under the date, and under the amount.
+    const end = (x: number) => page.screenshot({ clip: { x, y: Math.round(second.y), width: 50, height: 1 } })
+    const underAmount = await end(day.x + day.width - 50)
+    expect(await difference(page, await end(day.x), underAmount)).toBe(0)
+    // And it is a line, not the panel just above it.
+    const above = await page.screenshot({ clip: { x: day.x, y: Math.round(second.y) - 3, width: 50, height: 1 } })
+    expect(await difference(page, above, underAmount)).toBeGreaterThan(10)
+  })
+
+  for (const width of [320, 390]) {
+    test(`with large text at ${width} wide, Filters is as tall as the search and no comma stands alone`, async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await add(w, 'Pharmacy', -12.45)
+      await add(w, 'Corner Cafe', -12.45)
+      await add(w, 'To savings', -75)
+      await add(w, 'From checking', 75, { on: 'Rainy day' })
+      await setTextSize(page, 32)
+      await page.setViewportSize({ width, height: 844 })
+      await signIn(page)
+      await activity(page)
+      const box = (await page.locator('.search-row .box').boundingBox())!
+      const filters = (await button(page, 'Filters').boundingBox())!
+      expect(filters.height).toBeCloseTo(box.height, 0)
+      const commas = () =>
+        page.locator('.to-check .hint, .line-links > a .hint').first().evaluate((e) => {
+          const text = e.firstChild!
+          const topAt = (i: number) => {
+            const range = document.createRange()
+            range.setStart(text, i)
+            range.setEnd(text, i + 1)
+            return Math.round(range.getBoundingClientRect().top)
+          }
+          return [...text.textContent!.matchAll(/,/g)].map(({ index }) => topAt(index) - topAt(index - 1))
+        })
+      expect(await commas()).toEqual([0])
+      await openRow(page, 'Pharmacy')
+      expect(await commas(), 'on a purchase').toEqual([0])
     })
   }
 })
@@ -393,6 +451,7 @@ test.describe('changing', () => {
     const details = page.getByRole('region', { name: 'Details' })
     await expect(details.locator('.figure')).toHaveText('paid $12.50')
     await expect(details.locator('.facts')).toContainText('Dining $12.50')
+    await expect(details.locator('.facts dt')).toHaveText(['Date', 'Account', 'Job'])
     await expect(details.getByRole('button')).toHaveText(['Edit', 'Delete', "It's a move between my accounts"])
     expect(await faults(page)).toEqual([])
 
@@ -413,6 +472,27 @@ test.describe('changing', () => {
     expect(await faults(page)).toEqual([])
   })
 
+  test('its buttons fill the panel on a phone, and keep their own width on a desktop', async ({ page, backend, person }, { project }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Corner Cafe')
+    const facts = (await page.locator('.facts').boundingBox())!
+    const [edit, remove, move] = await Promise.all(['Edit', 'Delete', "It's a move between my accounts"].map(async (name) => (await button(page, name).boundingBox())!))
+    expect(remove!.y).toBe(edit!.y)
+    if (project.name === 'desktop') return expect(edit!.width).toBeLessThan(100)
+    expect(edit!.x).toBeCloseTo(facts.x, 0)
+    expect(remove!.width).toBeCloseTo(edit!.width, 0)
+    expect(remove!.x + remove!.width).toBeCloseTo(facts.x + facts.width, 0)
+    expect(move!.y).toBeGreaterThan(edit!.y)
+    expect([Math.round(move!.x), Math.round(move!.width)]).toEqual([Math.round(facts.x), Math.round(facts.width)])
+    // Under the form there is no Edit, and it still has a row of its own.
+    await button(page, 'Edit').click()
+    const alone = await Promise.all(['Delete', "It's a move between my accounts"].map(async (name) => (await button(page, name).boundingBox())!))
+    expect(alone[1]!.y).toBeGreaterThanOrEqual(alone[0]!.y + alone[0]!.height)
+  })
+
   test('the jobs of a split can each be pressed, with none lying over another', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     const splits = [{ jobId: w.jobs.Dining!, amount: usd(-30) }, { jobId: w.jobs.Groceries!, amount: usd(-20) }]
@@ -421,6 +501,7 @@ test.describe('changing', () => {
     await activity(page)
     await openRow(page, 'Greenleaf')
     await expect(page.locator('.facts li')).toHaveText(['Dining $30.00', 'Groceries $20.00'])
+    await expect(page.locator('.facts dt')).toHaveText(['Date', 'Account', 'Jobs'])
     const boxes = await Promise.all((await page.locator('.facts a').all()).map((a) => a.boundingBox()))
     expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y + 0.5)
     expect(await faults(page)).toEqual([])
@@ -913,6 +994,16 @@ test.describe('things to check', () => {
       expect([await w.holds('Dining'), await w.free()]).toEqual([usd(100), usd(900)])
     })
   }
+
+  test('a job that is overspent is offered with a real minus', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Big Shop', -383.71, { job: 'Dining' })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await expect(page.getByLabel('Job', { exact: true }).locator('option', { hasText: 'Dining' })).toHaveText('Dining (\u2212$283.71)')
+  })
 
   test('purchases from one merchant get their job together', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })

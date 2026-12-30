@@ -507,6 +507,18 @@ p > a {
 .job-actions:empty {
   display: none;
 }
+/* On a phone those of a purchase fill the panel: two short ones share a row, and a long one has the next. */
+@media (max-width: 56.1875em) {
+  .txn-actions {
+    gap: 10px;
+  }
+  .txn-actions > .button {
+    flex: 1 1 40%;
+  }
+  .txn-actions > .whole {
+    flex-basis: 100%;
+  }
+}
 
 /* A job: where it stands, under what it holds */
 .job-status {

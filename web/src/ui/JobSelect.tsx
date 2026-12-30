@@ -1,8 +1,8 @@
 import { NO_JOB } from '../../../core/src/activityList.js'
 import { jobAvailable } from '../../../core/src/ledger.js'
 import { JOB_GROUPS, jobsInOrder } from '../../../core/src/listOrder.js'
-import { formatCents } from '../../../core/src/money.js'
 import type { Job } from '../../../core/src/types.js'
+import { held } from '../lib/amounts.js'
 import { useApp } from '../lib/app.js'
 import { jobStillThere } from '../lib/txnFields.js'
 import { SelectField } from './fields.js'
@@ -33,7 +33,7 @@ export function JobSelect({ label, value: chosen, onChange, error, mustChoose, f
       {first && (
         <optgroup label="From your rule">
           <option value={first.id}>
-            {first.name} ({formatCents(jobAvailable(ledger, first.id))})
+            {first.name} ({held(jobAvailable(ledger, first.id))})
           </option>
         </optgroup>
       )}
@@ -44,7 +44,7 @@ export function JobSelect({ label, value: chosen, onChange, error, mustChoose, f
           <optgroup key={name} label={name}>
             {those.map((j) => (
               <option key={j.id} value={j.id}>
-                {j.name} ({formatCents(jobAvailable(ledger, j.id))})
+                {j.name} ({held(jobAvailable(ledger, j.id))})
               </option>
             ))}
           </optgroup>

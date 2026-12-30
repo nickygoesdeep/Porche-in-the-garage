@@ -187,6 +187,16 @@
     padding: 4px 0;
   }
   .day .txns > li + li {
+    position: relative;
+    border-top: 1px solid var(--line);
+  }
+  /* The same line under the date, which is a column of the day and not of its rows. */
+  .day .txns > li + li::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    right: 100%;
+    width: calc(4.5rem + 8px);
     border-top: 1px solid var(--line);
   }
   .txn-about {
@@ -243,6 +253,12 @@
 .to-check > .icon:last-child {
   width: 1rem;
   height: 1rem;
+}
+/* On the narrowest phone with large text, so that no comma goes on a line of its own. */
+@media (max-width: 12em) {
+  a.to-check {
+    gap: 4px;
+  }
 }
 /* Their words are 20px apart, and in line with the title. */
 .links {
@@ -313,9 +329,11 @@
   align-items: flex-end;
   gap: 8px;
 }
-/* As tall as the box beside it. */
+/* As tall as the box beside it, also with large text. */
 .search-row > .button {
   min-height: 46px;
+  padding-block: 0;
+  line-height: 1.4;
 }
 .search-row > .field {
   flex: 1 1 11.25rem;
@@ -560,7 +578,7 @@
   margin-top: 4px;
 }
 
-/* Our own button in place of the browser's, whose field is hidden inside it */
+/* Our own button in place of the browser's, whose field lies over it unseen, so that a file can be dropped there too */
 .file-choice {
   display: flex;
   flex-wrap: wrap;
@@ -576,13 +594,11 @@
 }
 .file-choice input[type='file'] {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 .file-choice .button:has(input:focus-visible) {
   outline: 2px solid var(--action-text);

@@ -249,6 +249,11 @@ section {
     color: var(--muted);
   }
 }
+/* The panel has its own space under the last line. */
+.figures [role='row']:last-child:not(.heads),
+.figures [role='row']:last-child > * {
+  padding-bottom: 0;
+}
 
 /* A status in words, always with an icon unless it is plain */
 .words {

@@ -89,11 +89,11 @@ function TxnDetails({ txn, onDeleted }: { txn: Txn; onDeleted: (before: Ledger) 
     close()
   }
   const openers = (
-    <div className="job-actions">
+    <div className="job-actions txn-actions">
       {!txn.adjustment && panel.open !== 'edit' && <button {...opener('edit')}>Edit</button>}
       <button {...opener('delete')}>Delete</button>
-      {canMove && <button {...opener('move')}>It's a move between my accounts</button>}
-      {pair && <button {...opener('separate')}>It's not a transfer</button>}
+      {canMove && <button {...opener('move')} className="button outline whole">It's a move between my accounts</button>}
+      {pair && <button {...opener('separate')} className="button outline whole">It's not a transfer</button>}
     </div>
   )
   return (

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { faults } from './faults.js'
 import { expect, signIn, test } from './fixtures.js'
+import { difference } from './pixels.js'
 import { usd, World, type Where } from './world.js'
 
 const TEAL = 'rgb(29, 91, 99)'
@@ -83,8 +84,8 @@ for (const [width, height] of [[1280, 180], [390, 400]] as const) {
     await signIn(page)
     await expect(menu(page)).toBeVisible()
 
-    /** Whether the bar looks the same with the field behind it as with the field out of sight. */
-    const hidden = async (label: string) => {
+    /** How much the bar changes when the field behind it is taken out of sight, of 255. */
+    const shows = async (label: string) => {
       const box = page.locator('.box', { has: page.getByLabel(label, { exact: true }) })
       await expect(box).toBeVisible()
       await page.evaluate(() => document.fonts.ready)
@@ -98,13 +99,15 @@ for (const [width, height] of [[1280, 180], [390, 400]] as const) {
       const behind = await page.screenshot({ clip })
       expect(Math.abs(await off()), `${label} is behind the bar`).toBeLessThan(2)
       await box.evaluate((e) => void (e.style.visibility = 'hidden'))
-      return behind.equals(await page.screenshot({ clip }))
+      return difference(page, behind, await page.screenshot({ clip }))
     }
+    // The browser can round the edge of the bar differently by 1 from one picture to the next. No eye can see 2.
+    const UNSEEN = 2
     await page.goto('/give')
-    expect.soft(await hidden('Amount'), 'the $ stays behind the bar').toBe(true)
+    expect.soft(await shows('Amount'), 'the $ stays behind the bar').toBeLessThanOrEqual(UNSEEN)
     await page.goto(`/jobs/${w.jobs['Visa debt']!}`)
     await page.getByRole('button', { name: 'Edit' }).click()
-    expect.soft(await hidden('Interest rate'), 'the % stays behind the bar').toBe(true)
+    expect.soft(await shows('Interest rate'), 'the % stays behind the bar').toBeLessThanOrEqual(UNSEEN)
   })
 }
 

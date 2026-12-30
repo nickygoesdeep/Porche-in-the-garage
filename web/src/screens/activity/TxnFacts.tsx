@@ -36,7 +36,7 @@ export function TxnFacts({ txn }: { txn: Txn }) {
         </Fact>
       )}
       {withJobs.length > 0 && (
-        <Fact name={isTransfer ? 'Comes out of' : 'Jobs'}>
+        <Fact name={isTransfer ? 'Comes out of' : withJobs.length === 1 ? 'Job' : 'Jobs'}>
           <ul>
             {(isTransfer ? withJobs : txn.splits).map((s) => (
               <li key={s.jobId ?? 'none'}>

@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test'
-import { addDays, formatDay } from '../../core/src/dates.js'
+import { addDays, addMonths, formatDay } from '../../core/src/dates.js'
 import { accountBalance } from '../../core/src/ledger.js'
 import { loadImports } from '../../data/imports.js'
 import { setRule } from '../../data/rules.js'
-import { undoImport, updateTxn } from '../../data/writes.js'
+import { addTxns, undoImport, updateTxn } from '../../data/writes.js'
 import { setRowCap } from '../db/harness.js'
 import { bankFile, chooseFile, longFile, openImport } from './bankFiles.js'
 import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
@@ -366,6 +366,16 @@ test('the file is chosen with a button of our own, from the keyboard too', async
   await page.keyboard.press('Tab')
   await expect(input).toBeFocused()
   expect(await page.locator('.file-choice .button').evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('solid')
+  // A file can be dropped on the button too, because the field lies over all of it.
+  const [field, choose] = [(await input.boundingBox())!, (await page.locator('.file-choice .button').boundingBox())!]
+  expect(field.x).toBeLessThanOrEqual(choose.x + 1)
+  expect(field.y).toBeLessThanOrEqual(choose.y + 1)
+  expect(field.x + field.width).toBeGreaterThanOrEqual(choose.x + choose.width - 1)
+  expect(field.y + field.height).toBeGreaterThanOrEqual(choose.y + choose.height - 1)
+  const { x, y, width, height } = choose
+  for (const at of [[x + 3, y + 3], [x + width / 2, y + height / 2], [x + width - 3, y + height - 3]]) {
+    expect(await page.evaluate(([left, top]) => document.elementFromPoint(left!, top!)?.id, at)).toBe('bank-file')
+  }
   const chooser = page.waitForEvent('filechooser')
   await page.locator('.file-choice .button').click()
   await chooser
@@ -379,9 +389,32 @@ for (const size of [16, 32] as const) {
     await choose(page, 'Everyday', bankFile('one-bad-row'))
     await expect(page.getByRole('heading', { name: '4 new' })).toBeVisible()
     expect(await faultsAtEveryWidth(page), 'the preview').toEqual({})
+    // Its last line has no space of its own over the panel's, folded or not.
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      const under = await page.locator('.figures').evaluate((e) => {
+        const after = [...e.querySelectorAll('[role=cell]')].at(-1)!
+        return e.getBoundingClientRect().bottom - after.getBoundingClientRect().bottom + parseFloat(getComputedStyle(after).paddingBottom)
+      })
+      expect(under, `under the last line at ${width}`).toBeCloseTo(0, 0)
+    }
+    await button(page, 'Add line 5 by hand').click()
+    await expect(page.getByRole('heading', { name: 'Line 5, by hand' })).toBeVisible()
+    expect(await faultsAtEveryWidth(page), 'a line by hand').toEqual({})
+    await button(page, 'Cancel').click()
     await button(page, 'Import 4 transactions').click()
     await expect(page.getByRole('heading', { name: 'Imported 4 transactions' })).toBeVisible()
     expect(await faultsAtEveryWidth(page), 'imported').toEqual({})
+    const row = (merchant: string, amount: number, date: string, account = 'Everyday', job: string | null = null) => ({
+      accountId: w.accounts[account]!, date, amount: usd(amount), description: merchant, merchant, confirmed: true, counted: true, splits: [{ jobId: job, amount: usd(amount) }],
+    })
+    const months = [2, 1, 0].map((n) => row('Nimbus Mobile', -45, addMonths(addDays(today, -1), -n), 'Everyday', w.jobs.Dining!))
+    await addTxns(w.db, [row('To the card', -75, today), row('From checking', 75, today, 'Visa'), ...months], crypto.randomUUID())
+    await page.goto('/activity/check')
+    await expect(button(page, "It's one transfer")).toBeVisible()
+    await button(page, 'Make it a bill').click()
+    await expect(button(page, 'Add this bill')).toBeVisible()
+    expect(await faultsAtEveryWidth(page), 'a pair, and a bill being made').toEqual({})
     for (const path of ['/activity/check', '/activity/imports', '/activity/rules']) {
       await page.goto(path)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
