@@ -1,7 +1,7 @@
 # 001: AI sign-in
 
 Status: the developer's part was run on the live project on 29 December 2026, and nothing got through. Claude connected and read the
-money the same day. ChatGPT is not yet tried. Since then the rule for changes is a stricter one, below, and the live test of that is **not yet run**.
+money the same day. ChatGPT is not yet tried. Since 30 December 2026 the rule for changes is a stricter one, below, and the live test of that is **not yet run**.
 
 ## What changed: an AI only suggests
 
@@ -20,7 +20,7 @@ or decline it. What they approve is saved with their own rights and logged, and 
 
 ### The live result
 
-**Not yet run.** `0012` to `0015` are not on the live project. Fill this in once they are, with no amounts, names or addresses.
+**Not yet run.** `0012` to `0015` have been on the live project since 30 December 2026. Fill this in once each is done, with no amounts, names or addresses.
 
 | | Date | What happened |
 | --- | --- | --- |
