@@ -20,6 +20,9 @@ const TITLE = 'Suggestions from your AIs'
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const card = (page: Page, title: string) => page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3, name: title, exact: true }) })
 const together = (page: Page, n: number) => page.locator('.card').filter({ has: page.getByRole('heading', { name: `All ${n} together` }) })
+/** A line of the table of figures. Its cells say Now and After themselves, for when it is folded. */
+const figure = (label: string, now: string, after: string) => `${label}Now ${now}After ${after}`
+const filled = (page: Page) => page.locator('.decide button.button:not(.outline):not(.text)')
 const said = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text })
 
 async function world(where: Where): Promise<World> {
@@ -105,8 +108,8 @@ test('approving saves it and says so, and focus goes to the next one', async ({ 
   await open(page)
   const first = card(page, 'Purchase: Corner Cafe, $12')
   await expect(first).toContainText('Claude says“On your June statement.”')
-  await expect(first).toContainText(/Everyday balanceWas \$1,000\s*Now \$988/)
-  await expect(first).toContainText(/Dining holdsWas \$50\s*Now \$38/)
+  await expect(first).toContainText(figure('Everyday balance', '$1,000.00', '$988.00'))
+  await expect(first).toContainText(figure('Dining holds', '$50.00', '$38.00'))
   expect(await w.free()).toBe(usd(950))
   await first.getByRole('button', { name: /^Approve/ }).click()
   await expect(said(page, 'Saved: Purchase: Corner Cafe, $12.')).toBeVisible()
@@ -141,7 +144,7 @@ test('changing a part, or leaving one out, saves only what is left', async ({ pa
   await ai.suggest('purchases', [buy(w, 12), buy(w, 20, 'Book Nook'), buy(w, 7, 'Bakery')])
   await open(page)
   const it = page.locator('.decide li.card')
-  await expect(it).toContainText(/Everyday balanceWas \$1,000\s*Now \$961/)
+  await expect(it).toContainText(figure('Everyday balance', '$1,000.00', '$961.00'))
   await button(page, 'Change it: 3 purchases').click()
   await page.getByRole('checkbox', { name: 'Leave this out: Purchase: Book Nook, $20' }).check()
   await button(page, 'Change Purchase: Bakery, $7').click()
@@ -154,7 +157,7 @@ test('changing a part, or leaving one out, saves only what is left', async ({ pa
   await expect(it).toContainText('You left out 1 other change.')
   await expect(it.locator('.change', { hasText: 'Bakery' })).toContainText('You changed this.')
   await expect(it.locator('.change', { hasText: 'Corner Cafe' })).not.toContainText('You changed this.')
-  await expect(it).toContainText(/Everyday balanceWas \$1,000\s*Now \$979/)
+  await expect(it).toContainText(figure('Everyday balance', '$1,000.00', '$979.00'))
   await expect(button(page, 'Change it: 2 purchases')).toBeFocused()
   expect((await w.load()).txns).toEqual([])
   await button(page, 'Approve: 2 purchases').click()
@@ -212,9 +215,9 @@ test('the starting balance question is answered in place', async ({ page, backen
   await page.getByRole('radio', { name: 'No, count it' }).check()
   await expect(page.getByText('Say whether')).toHaveCount(0)
   await expect(page.getByRole('radio', { name: 'No, count it' })).toBeFocused()
-  await expect(page.locator('.decide li.card')).toContainText(/Everyday balanceWas \$1,000\s*Now \$968/)
+  await expect(page.locator('.decide li.card')).toContainText(figure('Everyday balance', '$1,000.00', '$968.00'))
   await page.getByRole('radio', { name: "Yes, so don't count it again" }).check()
-  await expect(page.locator('.decide li.card')).toContainText(/Everyday balanceWas \$1,000\s*Now \$980/)
+  await expect(page.locator('.decide li.card')).toContainText(figure('Everyday balance', '$1,000.00', '$980.00'))
   await button(page, /^Approve/).click()
   await expect(said(page, 'Saved')).toBeVisible()
   expect((await w.load()).txns.map((t) => [t.merchant, t.counted]).toSorted()).toEqual([['Book Nook', true], ['Corner Cafe', false]])
@@ -244,11 +247,11 @@ test('a change made elsewhere shows the new figures in place of saving', async (
   await ai.suggest('plan', [move(w.jobs.Rent!, 250)])
   await open(page)
   const it = card(page, 'Move $250 to Rent')
-  await expect(it).toContainText(/Free moneyWas \$950\s*Now \$700/)
+  await expect(it).toContainText(figure('Free money', '$950.00', '$700.00'))
   await w.spend(null, usd(100))
   await button(page, /^Approve/).click()
   await expect(it.getByRole('alert')).toHaveText(CHANGED)
-  await expect(it).toContainText(/Free moneyWas \$850\s*Now \$600/)
+  await expect(it).toContainText(figure('Free money', '$850.00', '$600.00'))
   await expect(page.getByRole('heading', { name: 'Move $250 to Rent' })).toBeFocused()
   expect(await w.holds('Rent')).toBe(0)
   await button(page, /^Approve/).click()
@@ -505,9 +508,9 @@ test('the group shows what all of it does together', async ({ page, backend, per
   await expect(page.getByRole('region', { name: 'From Claude' })).toContainText('“Pay off the card by June”')
   await expect(page.locator('.decide h3')).toHaveText(['New job: Tires', 'Move $250 to Rent', 'Move $150 to Tires', 'All 3 together'])
   await expect(card(page, 'Move $150 to Tires')).toContainText('Approve the new job "Tires" first.')
-  await expect(card(page, 'Move $150 to Tires')).toContainText(/Free moneyWas \$950\s*Now \$800/)
+  await expect(card(page, 'Move $150 to Tires')).toContainText(figure('Free money', '$950.00', '$800.00'))
   await expect(card(page, 'Move $150 to Tires').getByRole('button', { name: /^Approve/ })).toHaveCount(0)
-  await expect(together(page, 3)).toContainText(/Free moneyWas \$950\s*Now \$550/)
+  await expect(together(page, 3)).toContainText(figure('Free money', '$950.00', '$550.00'))
 })
 
 test('two that are too much together say so, and one by itself has nothing for all', async ({ page, backend, person }) => {
@@ -557,7 +560,7 @@ test('a new job declined first leaves its money with nowhere to go, in plain wor
   await page.getByLabel('To', { exact: true }).selectOption({ label: 'Dining ($50)' })
   await button(page, 'Use these changes').click()
   await expect(button(page, 'Approve: Move $150 to Dining')).toBeVisible()
-  await expect(together(page, 2)).toContainText(/Free moneyWas \$950\s*Now \$550/)
+  await expect(together(page, 2)).toContainText(figure('Free money', '$950.00', '$550.00'))
 })
 
 /** Presses "Approve all 3", and does `last` to the third once the second was answered. The third is only sent after everything is loaded again. */
@@ -604,7 +607,7 @@ test('"Approve all" stops when something else changed meanwhile', async ({ page,
   await w.spend(null, usd(10))
   release('sent')
   await expect(together(page, 3).getByRole('alert')).toHaveText(CHANGED)
-  await expect(together(page, 3)).toContainText(/Free moneyWas \$940\s*Now \$540/)
+  await expect(together(page, 3)).toContainText(figure('Free money', '$940.00', '$540.00'))
   expect((await w.load()).jobs.map((j) => j.name)).not.toContain('Tires')
 })
 
@@ -640,6 +643,96 @@ test('a change to a job that waits for approval says to approve that first', asy
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Tires')
   expect((await w.load()).jobs).toHaveLength(3)
 })
+
+test('what approving does to the figures is a table of now and after', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  await ai.suggest('purchases', [buy(w, 62.5)])
+  await ai.suggest('purchases', [buy(w, 1), buy(w, 2, 'Bakery')])
+  await open(page)
+  const one = card(page, 'Purchase: Corner Cafe, $62.50').getByRole('table', { name: 'If you approve' })
+  await expect(one.getByRole('columnheader')).toHaveText(['If you approve', 'Now', 'After'])
+  await expect(one).toContainText(figure('Dining holds', '$50.00', '\u2212$12.50'))
+  await expect(card(page, '2 purchases').getByRole('table', { name: 'Altogether' })).toContainText(figure('Everyday balance', '$1,000.00', '$997.00'))
+})
+
+test('only the first open group has a filled button, and a form or question takes its place', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  await ai.suggest('purchases', [buy(w, 1)], 'June')
+  await ai.suggest('purchases', [buy(w, 2, 'Bakery')], 'June')
+  await ai.suggest('purchases', [buy(w, 3, 'Book Nook')])
+  await open(page)
+  await expect(filled(page)).toHaveText(['Approve all 2'])
+  await button(page, /^Change it: .*Book Nook/).click()
+  await expect(filled(page)).toHaveText(['Use these changes'])
+  await button(page, 'Cancel').click()
+  await button(page, 'Decline all 2').click()
+  await expect(page.getByRole('region', { name: 'Decline all 2?' })).toHaveClass(/inset/)
+  await expect(filled(page)).toHaveText(['Decline all 2'])
+  // Opening a form ends the question, which doesn't come back after it.
+  await button(page, /^Change it: .*Book Nook/).click()
+  await expect(page.getByRole('region', { name: 'Decline all 2?' })).toHaveCount(0)
+  await button(page, 'Cancel').click()
+  await expect(filled(page)).toHaveText(['Approve all 2'])
+  await button(page, 'Approve: Purchase: Corner Cafe, $1').click()
+  await expect(filled(page)).toHaveText(['Approve'])
+  await expect(filled(page)).toHaveAccessibleName('Approve: Purchase: Bakery, $2')
+})
+
+test('the page is one narrow column until a piece of work has several, and then stays wide', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  const width = async () => Math.round((await page.locator('.decide').boundingBox())!.width)
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await ai.suggest('purchases', [buy(w, 1)])
+  await open(page)
+  await expect(card(page, 'Purchase: Corner Cafe, $1')).toBeVisible()
+  expect(await width()).toBe(720)
+  await ai.suggest('purchases', [buy(w, 2, 'Bakery')], 'June')
+  await ai.suggest('purchases', [buy(w, 3, 'Book Nook')], 'June')
+  await page.reload()
+  await expect(together(page, 2)).toBeVisible()
+  expect(await width()).toBe(1200)
+  await button(page, 'Approve: Purchase: Bakery, $2').click()
+  await expect(together(page, 2)).toHaveCount(0)
+  expect(await width()).toBe(1200)
+})
+
+test('on a desktop "All together" stays in view beside its own group only', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  for (const [i, shop] of ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir'].entries()) await ai.suggest('purchases', [buy(w, i + 1, shop)], 'June')
+  for (const [i, shop] of ['Hazel', 'Ivy', 'Juniper', 'Larch', 'Maple'].entries()) await ai.suggest('purchases', [buy(w, i + 1, shop)], 'July')
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await open(page)
+  const [last, panel] = [card(page, 'Purchase: Elm, $5'), together(page, 6)]
+  await last.evaluate((e) => e.scrollIntoView({ block: 'start' }))
+  await expect(panel).toBeInViewport({ ratio: 1 })
+  // The bar at the top stays in view too, and must not cover it.
+  const bar = (await page.getByRole('navigation', { name: 'Main' }).boundingBox())!
+  expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height)
+  expect((await panel.boundingBox())!.x).toBeGreaterThan((await last.boundingBox())!.x + (await last.boundingBox())!.width)
+  await card(page, 'Purchase: Larch, $4').evaluate((e) => e.scrollIntoView({ block: 'start' }))
+  await expect(panel).not.toBeInViewport()
+  await expect(together(page, 5)).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect((await panel.boundingBox())!.y).toBeGreaterThan((await card(page, 'Purchase: Fir, $6').boundingBox())!.y)
+})
+
+for (const text of [16, 32]) {
+  test(`fits every width with text of ${text}px`, async ({ page, backend, person }) => {
+    const w = await world({ backend, person })
+    await plan(await helper({ backend, person }), w)
+    const browser = await page.context().newCDPSession(page)
+    await browser.send('Page.setFontSizes', { fontSizes: { standard: text } })
+    await open(page)
+    for (const width of [320, 390, 900, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      expect(await faults(page), `${width}`).toEqual([])
+    }
+  })
+}
 
 test('one of them decided elsewhere is not said to be still here', async ({ page, backend, person }) => {
   const w = await world({ backend, person })

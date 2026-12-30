@@ -11,6 +11,7 @@ import { promiseTitle } from '../../../core/src/promises.js'
 import type { Of } from '../../../core/src/readChanges.js'
 import { billStatus } from '../../../core/src/shortfall.js'
 import type { Job, Ledger, Split } from '../../../core/src/types.js'
+import type { MovedFigure } from '../ui/FigureTable.js'
 import { KINDS, REPEATS, type ChangeWords, type Fact } from './agentWords.js'
 import { effectWords } from './effectWords.js'
 import { plainText } from './plainText.js'
@@ -42,14 +43,18 @@ export function doubleWords(d: Double, today: string): string {
 }
 
 /** Every figure that is different afterwards, the free money first. */
-export function figureFacts({ after, freeMoney, balances, jobs }: Pick<Worked, 'after' | 'freeMoney' | 'balances' | 'jobs'>): Fact[] {
-  const moved = (label: string, { from, to }: { from: number; to: number }): Fact => ({ label, before: formatCents(from), after: formatCents(to) })
+export function movedFigures({ after, freeMoney, balances, jobs }: Pick<Worked, 'after' | 'freeMoney' | 'balances' | 'jobs'>): MovedFigure[] {
+  const moved = (label: string, { from, to }: { from: number; to: number }): MovedFigure => ({ label, now: from, after: to })
   return [
     ...(freeMoney.from === freeMoney.to ? [] : [moved('Free money', freeMoney)]),
     ...accountsInOrder(after.accounts).flatMap((a) => balances.filter((b) => b.accountId === a.id).map((b) => moved(`${plainText(a.name, NAME)} balance`, b))),
     ...jobsInOrder(after.jobs).flatMap((j) => jobs.filter((h) => h.jobId === j.id).map((h) => moved(`${plainText(j.name, NAME)} holds`, h))),
   ]
 }
+
+/** The same in words. */
+export const figureFacts = (w: Parameters<typeof movedFigures>[0]): Fact[] =>
+  movedFigures(w).map(({ label, now, after }) => ({ label, before: formatCents(now), after: formatCents(after) }))
 
 /**
  * What each suggested change would do, in the order they came, without the figures that move. `newJobs` are those only

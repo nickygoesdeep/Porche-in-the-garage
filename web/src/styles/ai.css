@@ -1,4 +1,4 @@
-/* What AIs suggest: kept narrow, so that a figure stays near what it is called. */
+/* What AIs suggest */
 .decide,
 .from,
 .only,
@@ -9,11 +9,14 @@
 }
 .decide {
   gap: 16px;
-  max-width: 42.5rem;
 }
 @media (max-width: 56.1875em) {
   .decide {
     gap: 12px;
+  }
+  /* On the page itself, so it stands in line with the title. */
+  .decide > section > .from {
+    padding-inline: 4px;
   }
 }
 .decide > section + section {
@@ -28,6 +31,37 @@
 }
 .only {
   gap: 12px;
+}
+.only:empty {
+  display: none;
+}
+.only > .facts:first-child {
+  margin-top: -10px;
+}
+.decide > section {
+  gap: 12px;
+}
+.decide .cards {
+  gap: inherit;
+}
+.decide li.card > [data-decide] {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+.decide .card > h3 + p {
+  margin-top: -6px;
+}
+/* Who says it, on the line of what they say */
+.says {
+  color: var(--muted);
+}
+.says .hint {
+  display: inline;
+  margin-right: 0.25em;
+  font-size: inherit;
+}
+.decide > [role='alert'] + .button {
+  justify-self: start;
 }
 .log {
   gap: 16px;
@@ -53,20 +87,64 @@
 
 .decide .change {
   gap: 8px;
+  padding-block: 14px 2px;
+}
+.decide .change h4 {
+  font-weight: 500;
+}
+.decide .change > h4 + :is(.facts, .hint) {
+  margin-top: -8px;
+}
+.decide .figures {
+  margin-bottom: 8px;
+  padding-top: 14px;
+}
+/* What several changes say of themselves, small and close together. */
+.decide .change .facts {
+  font-size: 0.875rem;
+}
+.decide .change .facts div {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0 12px;
+  padding: 2px 0;
+  border: 0;
+}
+.decide .change .facts dt {
+  min-width: 5.5rem;
+}
+.decide .change .facts dd {
+  margin-left: 0;
+  font-weight: 400;
+  text-align: left;
+}
+@media (min-width: 56.25em) {
+  /* It follows as far as its group goes. The bar at the top stays in view, so it stops below that. */
+  .together {
+    align-self: start;
+    position: sticky;
+    top: 4.75rem;
+  }
+  .together > .card {
+    max-height: calc(100vh - 5.75rem);
+    overflow-y: auto;
+  }
 }
 .decide .actions {
   margin-top: 4px;
 }
 /* It stays there to be read out when something comes into it. */
 .decide .card > [aria-live]:empty {
-  margin-top: -12px;
+  position: absolute;
 }
 /* All three choices fit beside each other on a phone. */
 @media (max-width: 480px) {
-  .decide .card .actions .button {
-    padding-inline: 16px;
-  }
   .decide .card .actions .button.text {
     padding-inline: 10px;
+  }
+}
+@media (max-width: 389px) {
+  .decide .card .actions .button:not(.text) {
+    padding-inline: 16px;
   }
 }

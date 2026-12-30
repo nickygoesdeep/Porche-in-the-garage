@@ -68,7 +68,7 @@ export function AiLog() {
   }
 
   return (
-    <div className="decide">
+    <div className="decide column narrow">
       <BackLink to="/settings">Settings</BackLink>
       <Title>What AIs have changed</Title>
       <Notices />
