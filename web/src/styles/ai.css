@@ -66,6 +66,66 @@
 .log {
   gap: 16px;
 }
+/* What AIs have changed: one panel for a piece of work, with its changes as lines */
+.log > .card > section {
+  gap: 14px;
+}
+.log .words.good {
+  font-weight: 400;
+}
+.work-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.work-head > .from {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.work-head > .button {
+  flex: none;
+  max-width: 100%;
+}
+.call {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+/* Undo stands close under the last change, but not over a button that shows more of them. */
+.call > .change + [role='status']:empty + .start-line {
+  margin-top: -13px;
+}
+/* Who it was, and when, on one line where there is room */
+.card.call > :first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  margin-bottom: 2px;
+}
+.card.call > :first-child > p {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.calls > .call {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.calls > .call:last-child {
+  padding-bottom: 0;
+}
+.calls h3 {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.calls > .call > .change:not(.change + .change) {
+  padding-top: 0;
+  border-top: 0;
+}
 .choice .hint > span {
   display: block;
   overflow-wrap: anywhere;
@@ -89,10 +149,10 @@
   gap: 8px;
   padding-block: 14px 2px;
 }
-.decide .change h4 {
+.decide .change :is(h3, h4) {
   font-weight: 500;
 }
-.decide .change > h4 + :is(.facts, .hint) {
+.decide .change > :is(h3, h4) + :is(.facts, .hint) {
   margin-top: -8px;
 }
 .decide .figures {

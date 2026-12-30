@@ -56,7 +56,7 @@ export function UndoChoices({ question: { call, conflicts, isAgain }, about, the
 
   const haveChecked = `You have checked ${checked.length.toLocaleString('en-US')} of these since`
   return (
-    <Panel title={others.length === 0 ? haveChecked : isChanged ? 'You have changed these since' : 'Some of this has to stay'}>
+    <Panel title={others.length === 0 ? haveChecked : isChanged ? 'You have changed these since' : 'Some of this has to stay'} inset>
       {about}
       {isAgain && <Problem>{AGAIN}</Problem>}
       <form

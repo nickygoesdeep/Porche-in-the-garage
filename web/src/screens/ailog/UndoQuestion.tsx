@@ -32,12 +32,12 @@ export function UndoQuestion({ asks, inGroup, more, hasBegun, pressing }: Props)
     return <UndoChoices question={asks} about={about} then={then} no={no} onAnswer={pressing.answer} onCancel={pressing.cancel} />
   }
   return (
-    <Panel title={`This leaves your jobs with ${formatCents(asks.short)} more than you have. Undo anyway?`}>
+    <Panel title={`This leaves your jobs with ${formatCents(asks.short)} more than you have. Undo anyway?`} inset>
       {about}
       {asks.isAgain && <Problem>{AGAIN}</Problem>}
       {then && <p className="hint">{then}</p>}
       <div className="actions">
-        <button className="button" disabled={readOnly} onClick={() => pressing.answer(asks.choices, asks.short)}>
+        <button className="button outline" disabled={readOnly} onClick={() => pressing.answer(asks.choices, asks.short)}>
           Undo anyway
         </button>
         <button className="button text" onClick={pressing.cancel}>

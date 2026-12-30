@@ -12,7 +12,7 @@ import { aiKey, approve, approved } from '../db/approved.js'
 import type { Caller } from '../db/harness.js'
 import { APP_NAME as APP } from '../../core/src/config.js'
 import { setRowCap } from '../db/harness.js'
-import { faint, faults } from './faults.js'
+import { faint, faults, setTextSize } from './faults.js'
 import { SERVICE_KEY, type FakeClient } from './fakeBackend.js'
 import { CLIENT_URL, expect, heading, notices, signIn, test, type Network } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
@@ -262,6 +262,47 @@ test.describe('undoing from the log', () => {
   const undone = async ({ backend, person }: Where) =>
     (await backend.db.owner("select id from ai_suggestions where user_id = $1 and state = 'undone'", [person.sub])).map((r) => r.id as string)
 
+  test('a piece of work is one panel, and a question opens under what it is about', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    await plan(where, w, [move(w.jobs.Dining!, 5), change(w.jobs.Dining!, { name: 'Eating out' })])
+    await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+    await open(page, LOG)
+    await expect(page.locator('.cards > li.card')).toHaveCount(1)
+    const group = page.getByRole('region', { name: 'From Claude' })
+    await expect(group.locator('li.call')).toHaveCount(2)
+    await expect(page.locator('.card .card')).toHaveCount(0)
+    await expect(group.locator('.work-head').getByRole('button', { name: 'Undo all 2' })).toBeVisible()
+
+    await button(page, 'Undo: Changed the job "Dining"').click()
+    await expect(group.locator('li.call', { hasText: 'Changed the job "Dining"' }).locator('.inset')).toBeVisible()
+    await expect(question(page)).toHaveClass(/inset/)
+    await button(page, 'Cancel').click()
+
+    await button(page, 'Undo all 2').click()
+    await expect(question(page)).toHaveClass(/inset/)
+    await expect(group.locator('li.call .inset')).toHaveCount(0)
+    const [asked, first] = [await question(page).boundingBox(), await group.locator('li.call').first().boundingBox()]
+    expect(asked!.y + asked!.height).toBeLessThanOrEqual(first!.y)
+  })
+
+  for (const text of [16, 32] as const) {
+    test(`the log and its question fit every width with text of ${text}px`, async ({ page, backend, person }) => {
+      const where = { backend, person }
+      const w = await world(where)
+      await plan(where, w, [move(w.jobs.Dining!, 5), change(w.jobs.Dining!, { name: 'Eating out' })])
+      await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+      await setTextSize(page, text)
+      await open(page, LOG)
+      await button(page, 'Undo all 2').click()
+      await expect(question(page)).toBeVisible()
+      for (const width of [320, 390, 900, 1280]) {
+        await page.setViewportSize({ width, height: 844 })
+        expect([...(await faults(page)), ...(await faint(page))], `${width}`).toEqual([])
+      }
+    })
+  }
+
   test('undoing something untouched takes one press', async ({ page, backend, person }) => {
     const w = await world({ backend, person })
     const { who } = await connected({ backend, person }, 'Helper')
@@ -391,6 +432,8 @@ test.describe('undoing from the log', () => {
     const asked = shortBy(page, '$100')
     await expect(asked.getByRole('heading')).toBeFocused()
     await expect(asked.getByRole('button')).toHaveText(['Undo anyway', 'Cancel'])
+    await expect(button(page, 'Undo anyway')).toHaveClass('button outline')
+    await expect(page.locator('.decide button.button:not(.outline):not(.text)')).toHaveCount(0)
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
@@ -610,7 +653,7 @@ test.describe('undoing from the log', () => {
     const group = page.getByRole('region', { name: 'From Claude' })
     await expect(group).toContainText('3 approved')
     await expect(group).toContainText('“Pay off the card by June”')
-    await expect(group.locator('li.card')).toHaveCount(3)
+    await expect(group.locator('li.call')).toHaveCount(3)
     await button(page, 'Undo all 3').click()
     await expect(said(page, 'All 3 undone.')).toBeVisible()
     await expect(page.getByText('You have changed these since')).toHaveCount(0)
@@ -632,8 +675,8 @@ test.describe('undoing from the log', () => {
     expect((await undone(where)).toSorted()).toEqual([ids[0], ids[1]].toSorted())
     const group = page.getByRole('region', { name: 'From Claude' })
     await expect(group).toContainText('1 approved')
-    await expect(group.locator('li.card')).toHaveCount(3)
-    await expect(group.locator('li.card').first()).toContainText('Moved $11')
+    await expect(group.locator('li.call')).toHaveCount(3)
+    await expect(group.locator('li.call').first()).toContainText('Moved $11')
     await expect(page.getByText(/shown here|changed nothing/)).toHaveCount(0)
   })
 
@@ -651,7 +694,7 @@ test.describe('undoing from the log', () => {
     await expect(button(page, 'Undo all 2')).toBeVisible()
     release('sent')
     await expect(button(page, 'Undo all 3')).toBeVisible()
-    await expect(page.getByRole('region', { name: 'From Claude' }).locator('li.card')).toHaveCount(3)
+    await expect(page.getByRole('region', { name: 'From Claude' }).locator('li.call')).toHaveCount(3)
   })
 
   const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
