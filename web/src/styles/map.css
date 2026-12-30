@@ -44,9 +44,18 @@
 .block.free {
   border: 1px solid var(--edge);
   background: repeating-linear-gradient(135deg, var(--hatch) 0 1px, transparent 1px 8px) var(--card);
+  isolation: isolate;
 }
-/* Nothing runs behind the words. */
 .block.free > * {
+  position: relative;
+}
+/* No lines run behind the words. Each patch reaches past its own line, so all of them go under all the words.
+   The reach is a shadow, because a larger patch would count as words running over. */
+.block.free > *::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
   border-radius: 2px;
   background: var(--card);
   box-shadow: 0 0 0 3px var(--card);

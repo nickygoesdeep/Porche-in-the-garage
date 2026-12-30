@@ -59,6 +59,26 @@ test('the front page shows the free amount, and a taller map on a desktop', asyn
   await expect.poll(() => faults(page)).toEqual([])
 })
 
+// The other checks measure boxes, and can't see one thing painted over another.
+test('neither line of the free block is covered by what is behind the other', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => document.fonts.ready)
+  const name = page.locator('.block.free span')
+  const amount = page.locator('.block.free strong')
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    for (const [line, other] of [[name, amount], [amount, name]] as const) {
+      // Without its letters, because the tail of a j may reach into the line below.
+      await other.evaluate((e) => { e.style.color = 'transparent' })
+      const behindOther = await line.screenshot({ animations: 'disabled' })
+      await other.evaluate((e) => { e.style.visibility = 'hidden' })
+      const alone = await line.screenshot({ animations: 'disabled' })
+      await other.evaluate((e) => { e.removeAttribute('style') })
+      expect(behindOther.equals(alone), `${await line.textContent()}, ${colorScheme}`).toBe(true)
+    }
+  }
+})
+
 test('with high contrast on, the blocks and the key keep the colours that tell them apart', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' })
   await page.goto('/')
