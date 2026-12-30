@@ -357,7 +357,7 @@ From Claude · today · "Pay off the card by June"           3 waiting
 
 - [ ] **Step 1: Failing tests.** "This isn't switched on yet." is gone. In its place: `'In Claude, add a custom connector and paste this address. You will be brought here to choose what it may do, and until you say yes it sees nothing. ChatGPT needs a plan that allows custom connectors.'` The privacy page says that what an AI suggests is kept, that declined ones lose their content, and that deleting it here doesn't delete the AI company's copy.
 - [ ] **Step 2:** Implement. Full check, whole browser suite. Commit.
-- [ ] **Step 3: With Nicky, each on their go:** push and open the pull request; once its checks pass, apply 0012 to 0015 to production, in order, then merge straight after, which deploys (for the minutes between, an AI's changes are refused and connecting one shows an error; nothing else is affected); run the security advisor.
+- [ ] **Step 3: With Nicky, each on their go:** push and open the pull request; once its checks pass, apply 0012 to 0014 to production, in order, then merge straight after, which deploys; check that the deployment finished and close the app fully on every device; then apply 0015 (`docs/setup.md`, step 2, has what works in each stage and what to do when something fails); run the security advisor.
 - [ ] **Step 4: On the live site:** the safety test at both levels; then Claude, set to "Can look and suggest", sends an invented purchase, a new job and money for it as one group. Nicky changes one part, approves, and undoes the group. Record what happened in `docs/decisions/001-ai-sign-in.md`.
 
 ## What this part leaves for later

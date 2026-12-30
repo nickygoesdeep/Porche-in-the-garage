@@ -112,8 +112,8 @@ const calls = (w: World, txn: string, transfer: string, batch: string, call: str
   update_transaction: `update_transaction('${txn}', '{"merchant": "x"}')`,
   withdraw_suggestion: `withdraw_suggestion('${suggestion}')`,
 })
-beforeAll(async () => {
-  db = await createDb()
+async function open(upTo?: string) {
+  db = await createDb({ upTo })
   const found = await db.owner(
     `select relname as name from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p', 'v', 'm', 'f') order by 1`,
   )
@@ -126,7 +126,8 @@ beforeAll(async () => {
   suggester = await db.connect(mine.me, 'suggest')
   revoked = await db.connect(mine.me, 'suggest')
   await db.as(mine.me, (sql) => sql('update agent_grants set revoked_at = now() where client_id = $1', [revoked.client_id]))
-}, 60_000)
+}
+beforeAll(() => open(), 60_000)
 
 describe('every table', () => {
   it('is one of the sixteen, has row security on, and holds a row to test with', async () => {
@@ -289,7 +290,10 @@ describe('a connected AI', () => {
   })
 })
 
-describe('an AI writes nothing but suggestions', () => {
+// The new site is up before the last migration is, and already lets an AI suggest.
+describe.each([['before the last migration', '20261229000014_undo.sql'], ['after it', undefined]])('an AI writes nothing but suggestions, %s', (_, upTo) => {
+  beforeAll(() => open(upTo), 60_000)
+
   /** Every row this person has, in every table there is. */
   const everything = async () => {
     const all: Record<string, Row[]> = {}
@@ -331,6 +335,8 @@ describe('an AI writes nothing but suggestions', () => {
     const others = (await db.owner(`select proname from pg_proc where pronamespace = 'public'::regnamespace order by 1`))
       .map((r) => r.proname as string).filter((fn) => ![...AI_WRITES_WITH, 'my_access'].includes(fn))
     expect(others.length).toBeGreaterThan(20)
+    // Gone after the last migration.
+    all.propose_jobs = `propose_jobs('[{"id": "${txn.id}", "splits": []}]', '[]')`
     const before = await everything()
     for (const fn of others) {
       expect(all[fn], `${fn} needs a call to try here`).toBeDefined()

@@ -37,7 +37,8 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | 13. AIs | The OAuth server is on. The developer's safety test passed on `0011`, when an AI could still change things itself, and has to be run again once `0015` is in. Claude connects and reads the right figures. ChatGPT not tried yet |
 | 14. Before other people | Not done |
 
-What to do next: `0012` to `0015` (step 2), then the safety test and a suggestion from Claude (step 13). Before other people join, the rest of step 12.
+What to do next: `0012` to `0014`, the new version of the site, and `0015`, in the order step 2 gives. Then a suggestion from Claude and the safety test
+(step 13). Before other people join, the rest of step 12.
 
 Change this part when a step is done.
 
@@ -60,20 +61,44 @@ job, marking a bill paid and keeping your place will fail. `0012` to `0015` make
 | `0015` `ai_only_suggests` | The database refuses every other change by an AI. An AI that could make changes may now suggest them |
 
 - **Who:** whoever looks after the code, never on their own. So far that has been Claude, through its Supabase connector.
-- **When:** after the change has been reviewed, and you have said yes to that one change on the live project. "Apply `0012` to `0015` to the live project" is enough.
+- **When:** after the change has been reviewed, and you have said yes to that one change on the live project. "Apply `0012` to `0014` to the live project" is enough, and `0015` later in the same way.
 - **How:** each file whole, as one migration, unchanged. Then check that what the database stored is the same as the file, and that Supabase's security
-  advisor has nothing new to say. Not with `supabase db push`: the live project numbered the earlier ones itself, so that command would not know them
+  advisor says nothing but what is listed below. Not with `supabase db push`: the live project numbered the earlier ones itself, so that command would not know them
   and would try to run them again.
 - **How you can tell:** in Supabase, look for **Database > Migrations**. The newest is `ai_only_suggests`.
 
-**`0012` to `0015` on the live project** belong together, and with the version of the app that knows them:
+**`0012` to `0015` on the live project** go in two parts, with the new version of the site in between, so that nothing stops working on the way:
 
-1. The pull request is reviewed and its checks have passed, but it is not merged yet. The new app needs the new tables, so the database goes first.
-2. With the owner's yes, apply `0012`, `0013`, `0014` and `0015`, in that order, one after the other. If one fails, stop there: don't apply the next, and
-   don't merge.
-3. Merge straight after, also with the owner's yes. That deploys the app. In the minutes between, a connected AI's changes are refused, and connecting one
-   shows an error.
-4. Run Supabase's security advisor, then the safety test in step 13. Then change the table at the top of this page.
+1. The pull request is reviewed and its checks have passed, but it is not merged yet.
+2. With the owner's yes, apply `0012`, `0013` and `0014`, in that order, one after the other.
+3. Merge straight after, also with the owner's yes. That puts the new version on the site.
+4. In Vercel, under **Deployments**, wait until the newest one from `main` says **Ready**. Open the site and see that Settings shows "Connected AIs" and, for
+   an AI that could make changes, "Can look and suggest".
+5. **Close the app fully and open it again, on every device you use it on.** One that stays open keeps running the old version.
+6. With the owner's yes, apply `0015`. Not before point 4: the old version can't connect an AI after it.
+7. Run Supabase's security advisor, then step 13 from the connection test on. Then change the table at the top of this page.
+
+| When | What works |
+| --- | --- |
+| After `0012` to `0014`, with the old site | Everything as before. An AI with "Can look and make changes" still makes them itself. The old site can't undo a change if that money has another job by now, and only says that it couldn't be saved |
+| With the new site, before `0015` | Everything new: suggesting, approving, undoing. An AI connected before with "Can look and make changes" is shown as "Can look and suggest" and its tools only suggest, but the database would still take a change from it. One connected now can only suggest |
+| After `0015` | The same, and the database refuses every change by an AI itself |
+
+**What the security advisor will say.** It warns that signed-in users can run three functions with their owner's rights (`SECURITY DEFINER`): `suggest`,
+`withdraw_suggestion` and `decline_suggestion`. That is on purpose. Nobody may write to the table of suggestions directly, so these do it for them. Each checks
+who is calling before it does anything, has an empty `search_path`, so that it can't be led to another table, and can't be run by anyone who isn't signed in. Any
+other new warning is a reason to stop and ask whoever looks after the code.
+
+**If something goes wrong.** Never reverse a database change, and never edit the database by hand. What is in it stays, and the repair is a new change.
+
+- **A database change fails.** Each one is all or nothing, so the one that failed did nothing. Stop there: don't apply the next one, and don't merge if you haven't
+  yet. The site goes on working as it did. Give the error to whoever looks after the code.
+- **The deployment fails, or the new site is wrong.** If it failed, the old site is still up. If the new one is wrong, open **Deployments** in Vercel, find the
+  one before it, open its menu and choose **Instant Rollback**. The old site works with `0012` to `0014`, so leave those, and don't apply `0015`. If `0015`
+  is already in, the old site still works for you, but don't connect an AI with it. The repair is a new version. Vercel may then need to be told to use it: look for
+  **Undo Rollback** or **Promote**.
+- **A safety check fails.** In the site's Settings, disconnect every AI, on your own account too, and connect none. Your money and the site stay as they
+  are. Give the report file to whoever looks after the code. It holds no amounts.
 
 ## 3. Switch on the sign-up check, and prove it
 
@@ -261,7 +286,8 @@ Use a private browser window for the spare account, so that you don't mix up the
 2. Set the **Authorization Path** to `/oauth/consent`. Supabase puts the Site URL of step 10 in front of it.
 3. Allow **dynamic client registration** there, so that Claude and ChatGPT can introduce themselves. Any app can then register, but it gets nothing until
    someone signed in says yes on the consent page. Look through the registered apps now and then.
-4. Do the connection test below, first in Claude and then in ChatGPT.
+4. Do the connection test below, first in Claude and then in ChatGPT. The order is always the same: connect Claude on the spare account, let it leave a
+   suggestion, then the developer's safety test, and only then tidy up.
 
 ### The connection test
 
@@ -290,7 +316,8 @@ Use the spare account, not your own: this is the first time an AI gets in.
    changed. Open `https://app.example.com/suggestions`, or the card on Home. Change one part, approve them all, and see that the figures are those the page
    showed. Then open "What AIs have changed" in Settings, undo the whole group, and see that the figures are back as they were.
 6. **Write down** what `docs/decisions/001-ai-sign-in.md` asks for, whether it worked or not.
-7. **Tidy up**, once both are tried and the developer's part below is done: remove the connector in Claude and in ChatGPT, disconnect it in the site's
+7. **The safety test**, by a developer, on the same account: it is described below.
+8. **Tidy up**, only after that: remove the connector in Claude and in ChatGPT, disconnect it in the site's
    Settings, delete the spare account there, and take its address off the list.
 
 If it doesn't work, look at the project's **Logs** in Vercel soon after, since they may not be kept for long:
@@ -318,8 +345,8 @@ computer, signed in to the site with the spare account, which must hold only inv
 4. **Disconnect it** in Settings, once the page says so.
 
 One run covers both levels. One of its checks, that it can't see another AI's suggestions, proves nothing unless another AI has left one on that account, so
-do this after point 5 above if you can. The report must show no check that failed: `"ok": false`, with the reason beside it. Then delete the spare
-account, which takes the test's rows with it, and remove the app called "Garage safety test" from the registered apps in Supabase. Each run leaves one there.
+do this after point 5 above. The report must show no check that failed: `"ok": false`, with the reason beside it. Then tidy
+up (point 8 above): deleting the spare account takes the test's rows with it. Also remove the app called "Garage safety test" from the registered apps in Supabase. Each run leaves one there.
 
 ## 14. Before other people use it
 

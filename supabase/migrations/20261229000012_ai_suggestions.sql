@@ -39,6 +39,10 @@ create policy read_own on public.ai_suggestions for select to authenticated
     and ((select private.is_person()) or client_id = (select auth.jwt() ->> 'client_id'))
   );
 
+-- `edit` stays until 0015, for the site that is up while these are applied. One that has it may suggest too.
+alter table public.agent_grants drop constraint agent_grants_access_check;
+alter table public.agent_grants add constraint agent_grants_access_check check (access in ('read', 'edit', 'suggest'));
+
 -- Only an AI: the person just makes the change.
 create function private.can_suggest() returns boolean
 language sql stable set search_path = '' as $$

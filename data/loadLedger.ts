@@ -124,11 +124,15 @@ function isWhole({ accounts, snapshots, txns, jobs, assignments }: Ledger): bool
   )
 }
 
+/** Until the last migration (0015) an AI can still have `edit`, from before it could only suggest. This version takes it for that. */
+export const accessNow = <T>(stored: T): T | 'suggest' => (stored === 'edit' ? 'suggest' : stored)
+
 /** What this caller may do, or null for nothing. */
 export async function loadAccess(db: SupabaseClient): Promise<'person' | 'suggest' | 'read' | null> {
   const { data, error } = await db.rpc('my_access')
   if (error) throw new LoadError(error.code || 'network')
-  return data === 'person' || data === 'suggest' || data === 'read' ? data : null
+  const access = accessNow(data)
+  return access === 'person' || access === 'suggest' || access === 'read' ? access : null
 }
 
 /** Without access every table looks empty, so an empty answer means nothing until this has passed. */

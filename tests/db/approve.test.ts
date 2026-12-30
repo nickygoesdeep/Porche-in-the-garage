@@ -345,13 +345,16 @@ describe('a large ledger', () => {
   it('a hundred purchases on top of 10,000 save within 4 seconds, and can be looked at and undone as fast', async () => {
     const putBack = setRowCap(1000)
     try {
-      await db.as(w.me, (sql) => sql(
+      // Row by row, as a person adds them, takes minutes on a busy machine, and isn't what is timed here.
+      for (const table of ['transactions', 'transaction_splits']) await db.owner(`alter table ${table} disable trigger user`)
+      await db.owner(
         `with added as (
-           insert into transactions (account_id, date, amount, description, merchant)
-           select $1, date '2026-01-02' + n % 300, -1 - n % 9, 'Shop ' || n, 'Shop ' || n from generate_series(1, 10000) n returning id, amount
-         ) insert into transaction_splits (transaction_id, job_id, amount) select id, $2, amount from added`,
-        [w.checking, w.dining],
-      ))
+           insert into transactions (user_id, account_id, date, amount, description, merchant, counted)
+           select $1, $2, date '2026-01-02' + n % 300, -1 - n % 9, 'Shop ' || n, 'Shop ' || n, true from generate_series(1, 10000) n returning id, amount
+         ) insert into transaction_splits (user_id, transaction_id, job_id, amount) select $1, id, $3, amount from added`,
+        [w.me.sub, w.checking, w.dining],
+      )
+      for (const table of ['transactions', 'transaction_splits']) await db.owner(`alter table ${table} enable trigger user`)
       const screen = await look(await send(...Array.from({ length: 100 }, (_, i) => purchase({ amount: -100 - i, job_id: w.dining }))))
       expect(screen.before.txns).toHaveLength(10_000)
       const start = performance.now()

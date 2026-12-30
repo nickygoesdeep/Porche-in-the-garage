@@ -1,7 +1,8 @@
 -- From here on a connected AI changes nothing itself. It can leave suggestions, and the person approves them.
 --
--- An AI's token can reach the database without going through our tools, so this is where the rule has to be. 0012 to 0015
--- belong together: after this one, an AI that could edit has `suggest` in its place.
+-- An AI's token can reach the database without going through our tools, so this is where the rule has to be. Apply it only
+-- once the version of the site that can approve suggestions is up: the one before lets an AI make changes, and connects one
+-- with `edit`, which is refused from here on. An AI that could edit has `suggest` in its place.
 
 alter table public.agent_grants drop constraint agent_grants_access_check;
 update public.agent_grants set access = 'suggest' where access = 'edit';

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { LoadError, readAll, requireAccess } from './loadLedger.js'
+import { accessNow, LoadError, readAll, requireAccess } from './loadLedger.js'
 import { toWriteError, WriteError } from './writes.js'
 
 export type Access = 'read' | 'suggest'
@@ -20,7 +20,7 @@ export async function loadAgents(db: SupabaseClient): Promise<Agent[]> {
     rows.filter((r) => r.revoked_at === null).map(async (r): Promise<Agent> => {
       const { data, error } = await db.from('agent_actions').select('created_at').eq('client_id', r.client_id).order('id', { ascending: false }).limit(1)
       if (error) throw new LoadError(error.code || 'network')
-      return { clientId: r.client_id, name: r.client_name, access: r.access, connectedAt: r.created_at, lastChangeAt: data[0]?.created_at ?? null }
+      return { clientId: r.client_id, name: r.client_name, access: accessNow(r.access), connectedAt: r.created_at, lastChangeAt: data[0]?.created_at ?? null }
     }),
   )
   // Without access there would seem to be none.
