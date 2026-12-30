@@ -37,16 +37,17 @@ export function AiSuggestions() {
     clear()
     setWrong(null)
     // What was pressed may go, and then the next one stands in its place.
-    const place = headings().findIndex(nameOf(what.first))
+    const place = headings().findIndex(nameOf(what.ids[0]!))
     const { outcome, done, reason } = await run()
     if (what.verb === 'saved' && done > 0) setHasApproved(true)
     if (outcome === 'saved') return say(what.done, () => headings()[place])
-    setWrong({ at: what.at, outcome, reason, done, of: what.of, verb: what.verb })
+    setWrong({ at: what.at, outcome, reason, done, ids: what.ids, verb: what.verb })
     focusNext(() => headings()[place])
   }
 
   const isOnPage = wrong && groups.some((g) => g.isOpen && (g.id === wrong.at ? g.shown.length > 1 : g.shown.some((i) => i.s.id === wrong.at)))
-  const trouble = wrong && <Trouble wrong={wrong} onLoad={() => setWrong(null)} />
+  const isAnyLeft = items.some(({ s }) => wrong?.ids.includes(s.id))
+  const trouble = wrong && <Trouble wrong={wrong} isAnyLeft={isAnyLeft} onLoad={() => setWrong(null)} />
 
   return (
     <div ref={page} className="decide">

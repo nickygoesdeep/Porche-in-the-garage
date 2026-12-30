@@ -107,9 +107,16 @@ describe('reading what is stored', () => {
     ['a promise of no amount', [stored('promise', { kind: 'save', job_id: 'j' })]],
     ['a promise with no words', [stored('promise', { kind: 'own_words' })]],
     ['two new jobs', [stored('add_job', { name: 'Tires', kind: 'goal' }), stored('add_job', { name: 'Trip', kind: 'goal' })]],
+    ['two changes to one job', [stored('change_job', { job_id: 'j', fields: ['target'], target: 500 }), stored('change_job', { job_id: 'j', fields: ['name'], name: 'Gym' })]],
+    ['jobs for one purchase twice', ['j', 'k'].map((job_id) => stored('give_jobs', { transaction_id: 't', splits: [{ job_id, amount: -1 }] }))],
     ['one good and one bad', [stored('move', { to_job_id: 'j', amount: 5000 }), stored('move', { to_job_id: 'j' })]],
   ])('gives null for %s', (_, content) => {
     expect(readChanges(content)).toBeNull()
+  })
+
+  it('takes changes to several jobs, and jobs for several purchases', () => {
+    expect(readChanges(['j', 'k'].map((job_id) => stored('change_job', { job_id, fields: ['target'], target: 500 })))).toHaveLength(2)
+    expect(readChanges(['t', 'u'].map((transaction_id) => stored('give_jobs', { transaction_id, splits: [{ job_id: 'j', amount: -1 }] })))).toHaveLength(2)
   })
 
   it("tidies an AI's words, and keeps the gaps a shop is told by", () => {
@@ -311,15 +318,13 @@ describe('what is wrong', () => {
     }
   })
 
-  it('a purchase that is gone, or listed twice, or parts that do not add up to it', () => {
+  it('a purchase that is gone, or parts that do not add up to it', () => {
     const l = books({ txns: [spent()] })
     expect(problem(books(), give('t', ['Dining', -1250]))).toBe('That purchase is gone.')
     const parts = 'The parts no longer add up to that purchase.'
     expect(problem(l, give('t', ['Dining', -1000], [null, -200]))).toBe(parts)
     // It adds up, but one part runs the other way.
     expect(problem(l, give('t', ['Dining', -1350], [null, 100]))).toBe(parts)
-    const twice = run(l, [give('t', ['Dining', -1250]), give('t', ['Rent', -1250])])
-    expect(twice.problems).toEqual([{ index: 1, text: 'That purchase is in the list twice.' }])
   })
 
   it('a second promise', () => {

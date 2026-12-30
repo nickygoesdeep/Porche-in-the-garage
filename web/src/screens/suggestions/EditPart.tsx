@@ -2,7 +2,7 @@ import type { Change } from '../../../../core/src/aiSuggestions.js'
 import { placeOf } from '../../../../core/src/activity.js'
 import { accountsInOrder } from '../../../../core/src/listOrder.js'
 import { useApp } from '../../lib/app.js'
-import type { PartErrors, PartFields } from '../../lib/suggestionFields.js'
+import type { PartErrors, PartFields, Typed } from '../../lib/suggestionFields.js'
 import { partsLeft } from '../../lib/txnFields.js'
 import { RadioField, SelectField, TextField } from '../../ui/fields.js'
 import { JobFormFields } from '../../ui/JobFormFields.js'
@@ -14,7 +14,8 @@ interface Props {
   fields: PartFields
   errors: PartErrors
   waitingJobs: ReadonlyMap<string, string>
-  onChange: (fields: PartFields) => void
+  /** Gets only the fields that were typed in. */
+  onChange: (typed: Typed) => void
 }
 
 /** The fields for one suggested change. What kind of change it is stays as it was. */
@@ -22,7 +23,7 @@ export function EditPart({ change, fields, errors, waitingJobs, onChange }: Prop
   const { ledger } = useApp().data
   if (fields.kind === 'job') {
     const { now } = fields
-    const set = (part: Partial<typeof now>) => onChange({ ...fields, now: { ...now, ...part } })
+    const set = (part: Partial<typeof now>) => onChange(part)
     return (
       <div className="picked">
         <TextField label="Name" value={now.name} onChange={(name) => set({ name })} error={errors.name} />
@@ -32,7 +33,7 @@ export function EditPart({ change, fields, errors, waitingJobs, onChange }: Prop
   }
   if (fields.kind === 'move') {
     const { now } = fields
-    const set = (part: Partial<typeof now>) => onChange({ ...fields, now: { ...now, ...part } })
+    const set = (part: Partial<typeof now>) => onChange(part)
     return (
       <div className="picked">
         <div className="field-row">
@@ -45,7 +46,7 @@ export function EditPart({ change, fields, errors, waitingJobs, onChange }: Prop
   }
   if (fields.kind === 'promise') {
     const { now } = fields
-    const set = (part: Partial<typeof now>) => onChange({ ...fields, now: { ...now, ...part } })
+    const set = (part: Partial<typeof now>) => onChange(part)
     if (change.type === 'promise' && change.kind === 'own_words') {
       return <TextField label="What will you do?" value={now.text} onChange={(text) => set({ text })} error={errors.text} />
     }
@@ -53,7 +54,7 @@ export function EditPart({ change, fields, errors, waitingJobs, onChange }: Prop
   }
 
   const { now } = fields
-  const set = (part: Partial<typeof now>) => onChange({ ...fields, now: { ...now, ...part } })
+  const set = (part: Partial<typeof now>) => onChange(part)
   const txn = change.type === 'give_jobs' ? ledger.txns.find((t) => t.id === change.txnId) : undefined
   if (txn) {
     const left = partsLeft(ledger, now, txn)

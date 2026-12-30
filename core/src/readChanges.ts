@@ -111,5 +111,8 @@ export function readChanges(content: unknown): Change[] | null {
   const changes = content.map((r: Row | null | undefined) => (r ? toChange(r) : null))
   // A new job takes its suggestion's id, so there is room for one.
   if (changes.filter((c) => c?.type === 'add_job').length > 1) return null
+  // And one change for each job and each purchase, as the database has it.
+  const about = changes.flatMap((c) => (c?.type === 'change_job' ? [`job ${c.jobId}`] : c?.type === 'give_jobs' ? [`purchase ${c.txnId}`] : []))
+  if (new Set(about).size < about.length) return null
   return changes.every((c) => c !== null && isWhole(c)) ? (changes as Change[]) : null
 }

@@ -56,8 +56,6 @@ type Step = { problem: string | string[]; after?: Ledger } | { problem?: undefin
 /** What there is to go by while working out one change after another. */
 interface Now extends Context {
   l: Ledger
-  /** The purchases that an earlier change gave their jobs. */
-  given: Set<string>
 }
 
 const GONE = 'That job is gone. Choose another.'
@@ -109,7 +107,6 @@ function addTransaction(c: Of<'add_transaction'>, now: Now, index: number): Step
 function giveJobs({ txnId, splits }: Of<'give_jobs'>, now: Now): Step {
   const txn = now.l.txns.find((t) => t.id === txnId)
   if (!txn) return { problem: 'That purchase is gone.' }
-  if (now.given.has(txnId)) return { problem: 'That purchase is in the list twice.' }
   if (txn.amount >= 0) return { problem: "Money in can't have a job." }
   if (!hasJobs(now.l, txn)) return { problem: "That purchase can't have a job." }
   // A closed job that it has already can stay.
@@ -118,7 +115,6 @@ function giveJobs({ txnId, splits }: Of<'give_jobs'>, now: Now): Step {
   if (splits.some((s) => s.amount > 0) || splits.reduce((sum, s) => sum + s.amount, 0) !== txn.amount) {
     return { problem: 'The parts no longer add up to that purchase.' }
   }
-  now.given.add(txnId)
   return done(waits, withEdit(there, txnId, { splits, confirmed: true }), { id: txnId, splits: toSplitRows(splits) })
 }
 
@@ -234,7 +230,7 @@ function figures(before: Ledger, after: Ledger): Pick<Worked, 'after' | 'freeMon
 
 /** `waitingJobs` here has only jobs that are not there. */
 function work(changes: Change[], l: Ledger, ctx: Context): Worked {
-  const now: Now = { ...ctx, l, given: new Set() }
+  const now: Now = { ...ctx, l }
   const writes: Writes = { jobs: [], job_changes: [], transactions: [], given: [], moves: [], promise: null }
   const problems: Worked['problems'] = []
   let payTold: Cents | null = null

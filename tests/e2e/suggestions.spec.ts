@@ -457,7 +457,7 @@ test('a change to a job that is only suggested shows all of it, alone and togeth
   expect((await w.load()).jobs.find((j) => j.name === 'Boat')).toMatchObject({ target: usd(9000) })
 })
 
-test('a change to a job that waits for approval says to approve that first, and one to its own new job can be made', async ({ page, backend, person }) => {
+test('a change to a job that waits for approval says to approve that first', async ({ page, backend, person }) => {
   const w = await world({ backend, person })
   const ai = await helper({ backend, person })
   const tires = await ai.suggest('plan', [{ type: 'add_job', name: 'Tires', kind: 'goal', target: usd(600) }], 'Plan')
@@ -475,77 +475,6 @@ test('a change to a job that waits for approval says to approve that first, and 
   expect((await w.load()).jobs).toHaveLength(3)
 })
 
-test('a second change to one job goes by the first, on the card and when it is changed', async ({ page, backend, person }) => {
-  const w = await world({ backend, person })
-  const edit = (target: number) => ({ type: 'change_job', job_id: w.jobs.Rent!, fields: ['target'], target })
-  await (await helper({ backend, person })).suggest('plan', [edit(1), edit(usd(9000))])
-  await open(page)
-  const parts = page.locator('.decide .change')
-  await expect(parts.nth(0)).toContainText(/Was \$400\s*Now \$0\.01/)
-  await expect(parts.nth(1)).toContainText(/Was \$0\.01\s*Now \$9,000/)
-  // What it is today can be asked for again, and is what gets saved.
-  await button(page, /^Change it/).click()
-  await button(page, 'Change Change the job "Rent"').nth(1).click()
-  await page.getByLabel('How much is it?').fill('400')
-  await button(page, 'Use these changes').click()
-  await expect(parts.nth(1)).toContainText(/Was \$0\.01\s*Now \$400/)
-  await button(page, /^Approve/).click()
-  await expect(said(page, 'Saved')).toBeVisible()
-  expect((await w.find('Rent')).target).toBe(usd(400))
-})
-
-for (const [what, over, name, target] of [
-  ['the first is left out', null, 'Home', 500],
-  ['the first is changed', '600', 'Home', 500],
-  ['the first is changed, to what the second was compared with', '600', null, 500],
-  ['the second is set to what the first now is', '600', 'Home', 600],
-] as const) {
-  test(`what is typed for a second change to one job is what is saved when ${what}`, async ({ page, backend, person }) => {
-    const w = await world({ backend, person })
-    const edit = (dollars: number) => ({ type: 'change_job', job_id: w.jobs.Rent!, fields: ['target'], target: usd(dollars) })
-    await (await helper({ backend, person })).suggest('plan', [edit(500), edit(300)])
-    await open(page)
-    await button(page, /^Change it/).click()
-    const changeButtons = button(page, /^Change Change the job "Rent"/)
-    await changeButtons.nth(1).click()
-    await page.getByLabel('How much is it?').fill(String(target))
-    if (name) await page.getByLabel('Name', { exact: true }).fill(name)
-    await button(page, /^Close/).click()
-    if (over === null) await page.getByRole('checkbox', { name: /^Leave this out/ }).first().check()
-    else {
-      await changeButtons.first().click()
-      await page.getByLabel('How much is it?').fill(over)
-    }
-    await button(page, 'Use these changes').click()
-    // Only real changes are on the card.
-    await expect(page.locator('.decide li.card')).not.toContainText('as it is now')
-    await button(page, /^Approve/).click()
-    await expect(said(page, 'Saved')).toBeVisible()
-    expect((await w.load()).jobs.find((j) => j.id === w.jobs.Rent)).toMatchObject({ name: name ?? 'Rent', target: usd(target) })
-  })
-}
-
-test("a change to a suggestion's own new job says why it can't be made when that job is left out or can't be added", async ({ page, backend, person }) => {
-  const w = await world({ backend, person })
-  await w.account('Visa', 'card', -usd(500), usd(500))
-  await w.job('Visa debt', 'debt', { accountId: w.accounts.Visa! })
-  const ai = await helper({ backend, person })
-  const id = randomUUID()
-  await ai.suggest('plan', [{ type: 'add_job', name: 'Pay Visa', kind: 'debt', account_id: w.accounts.Visa! }], 'Plan')
-  await open(page)
-  // An AI can't name its own new job, so this is put there as the database would keep it.
-  await backend.db.owner(`update ai_suggestions set content = content || $1::jsonb`, [JSON.stringify([{ type: 'change_job', job_id: id, fields: ['name'], name: 'Card' }])])
-  await backend.db.owner(`update ai_suggestions set content = jsonb_set(content, '{1,job_id}', to_jsonb(id::text))`, [])
-  await page.reload()
-  await button(page, /^Change it/).click()
-  await button(page, /^Change Change the job/).click()
-  const form = page.locator('.edit-parts')
-  await expect(form).toContainText('The new job "Pay Visa" can\'t be added, so this can\'t be changed. That card or loan has a job already.')
-  await expect(form).not.toContainText('approved first')
-  await page.getByRole('checkbox', { name: 'Leave this out: New job: Pay Visa' }).check()
-  await expect(form).toContainText('The new job "Pay Visa" is left out, so there is nothing to change. Leave this out too, or keep the new job.')
-})
-
 test('one of them decided elsewhere is not said to be still here', async ({ page, backend, person }) => {
   const w = await world({ backend, person })
   const ai = await helper({ backend, person })
@@ -556,6 +485,76 @@ test('one of them decided elsewhere is not said to be still here', async ({ page
   await button(page, 'Approve all 3').click()
   await expect(page.getByRole('alert')).toHaveText('1 of 3 saved. The next one was already decided, here or on another device. The rest are still here.')
   await expect(page.locator('.decide li.card')).toHaveCount(1)
+})
+
+test('nothing is said to be still here when the rest were declined elsewhere', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const ai = await helper({ backend, person })
+  const ids: string[] = []
+  for (const dollars of [12, 13, 14]) ids.push(await ai.suggest('purchases', [buy(w, dollars)], 'June'))
+  await open(page)
+  for (const id of ids.slice(1)) await declineSuggestion(w.db, id)
+  await button(page, 'Approve all 3').click()
+  await expect(page.getByRole('alert')).toHaveText('1 of 3 saved. The next one was already decided, here or on another device.')
+  await expect(page.getByText('Nothing is waiting for you.')).toBeVisible()
+})
+
+test("changing a job drops a suggested date that its kind can't have", async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  await (await helper({ backend, person })).suggest('plan', [{ type: 'change_job', job_id: w.jobs.Dining!, fields: ['target', 'due_date'], target: usd(60), due_date: '2027-06-01' }])
+  await open(page)
+  const it = card(page, 'Change the job "Dining"')
+  await expect(it).toContainText("That doesn't fit this kind of job.")
+  await it.getByRole('button', { name: /^Change it/ }).click()
+  await page.getByLabel('How much a month?').fill('70')
+  await button(page, 'Use these changes').click()
+  await expect(it).not.toContainText(/doesn't fit|Due/)
+  await it.getByRole('button', { name: /^Approve/ }).click()
+  await expect(said(page, 'Saved')).toBeVisible()
+  expect(await w.find('Dining')).toMatchObject({ target: usd(70), dueDate: null })
+})
+
+test('a part that is closed again shows what was typed, and keeps it when it is left out for a while', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  await (await helper({ backend, person })).suggest('purchases', [buy(w, 12), buy(w, 7, 'Bakery')])
+  await open(page)
+  await button(page, /^Change it/).click()
+  const bakery = page.locator('.edit-parts li').nth(1)
+  await button(page, 'Change Purchase: Bakery, $7').click()
+  await page.getByLabel('Amount', { exact: true }).fill('9')
+  await page.getByLabel('Which job is it for?').selectOption({ label: 'Rent ($0)' })
+  await button(page, /^Close/).click()
+  await expect(bakery.getByRole('heading')).toHaveText('Purchase: Bakery, $9')
+  await expect(bakery).toContainText('Job: Rent')
+  await bakery.getByRole('checkbox').check()
+  await button(page, 'Use these changes').click()
+  await button(page, /^Change it/).click()
+  await bakery.getByRole('checkbox').uncheck()
+  await expect(bakery).toContainText('Job: Rent')
+  await button(page, 'Use these changes').click()
+  await button(page, 'Approve: 2 purchases').click()
+  await expect(said(page, 'Saved: 2 purchases.')).toBeVisible()
+  expect([await w.holds('Dining'), (await w.load()).txns.map((t) => t.amount).toSorted()]).toEqual([usd(38), [-usd(12), -usd(9)].toSorted()])
+})
+
+test('a closed part that needs correcting since says so, and opens when the changes are used', async ({ page, backend, person, network }) => {
+  const w = await world({ backend, person })
+  const trip = await w.job('Trip', 'goal')
+  await (await helper({ backend, person })).suggest('purchases', [buy(w, 12), buy(w, 7, 'Bakery')])
+  await open(page)
+  await button(page, /^Change it/).click()
+  const bakery = page.locator('.edit-parts li').nth(1)
+  await button(page, 'Change Purchase: Bakery, $7').click()
+  await page.getByLabel('Which job is it for?').selectOption({ label: 'Trip ($0)' })
+  await button(page, /^Close/).click()
+  await backend.db.owner('delete from jobs where id = $1', [trip])
+  // Coming back online loads everything again.
+  await network.setOffline(true)
+  await network.setOffline(false)
+  await expect(bakery).toContainText('What you typed here needs correcting.')
+  await expect(bakery).not.toContainText('Job: Dining')
+  await button(page, 'Use these changes').click()
+  await expect(page.getByLabel('Which job is it for?')).toHaveAttribute('aria-invalid', 'true')
 })
 
 test('due dates in different years never look the same', async ({ page, backend, person }) => {
@@ -664,6 +663,15 @@ test("one that can't be read can only be declined, and the others still work", a
   await it.getByRole('button').click()
   await expect(said(page, 'Declined.')).toBeVisible()
   await expect(page.getByText('Nothing is waiting for you.')).toBeVisible()
+})
+
+test('two changes to one job in one suggestion can only be declined', async ({ page, backend, person }) => {
+  const w = await world({ backend, person })
+  const id = await (await helper({ backend, person })).suggest('plan', [{ type: 'change_job', job_id: w.jobs.Rent!, fields: ['target'], target: usd(500) }])
+  // The database takes no such suggestion, so this is put there.
+  await backend.db.owner('update ai_suggestions set content = content || content where id = $1', [id])
+  await open(page)
+  await expect(card(page, "This version of the app can't show this one.").getByRole('button')).toHaveText(['Decline'])
 })
 
 test('offline it can be read and not decided', async ({ page, backend, person, network }) => {

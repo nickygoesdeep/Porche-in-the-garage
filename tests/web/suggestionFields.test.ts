@@ -1,8 +1,9 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { workOut, type Change } from '../../core/src/aiSuggestions.js'
-import { fieldsFor, readAll, readFields, typedOver, type Draft, type PartFields, type Typed } from '../../web/src/lib/suggestionFields.js'
+import { fieldsFor, readPart, type PartFields } from '../../web/src/lib/suggestionFields.js'
 import { moneyText } from '../../web/src/lib/typedMoney.js'
+import type { Job } from '../../core/src/types.js'
 import { account, job, jobTxn, ledger, usd } from '../core/build.js'
 
 const TODAY = '2026-03-10'
@@ -13,9 +14,9 @@ const l = ledger({
 })
 type Now<K extends PartFields['kind']> = Partial<Extract<PartFields, { kind: K }>['now']>
 /** Opens the form on a change, types these over it, and reads it back. */
-const typed = <K extends PartFields['kind']>(change: Change, over: Now<K>) => readFields(change, over, l, TODAY, new Map([['waiting', 'Tires']]))
+const typed = <K extends PartFields['kind']>(change: Change, over: Now<K>) => readPart(change, over, l, TODAY, new Map([['waiting', 'Tires']])).read
 const context = { today: TODAY, suggestionId: 's', hasOpenPromise: false, waitingJobs: new Map() }
-const edit = (patch: object): Change => ({ type: 'change_job', jobId: 'Rent', patch })
+const edit = (patch: object, jobId = 'Rent'): Change => ({ type: 'change_job', jobId, patch })
 
 const buy: Change = { type: 'add_transaction', accountId: 'Everyday', date: '2026-03-01', amount: -1_250, description: 'CORNER CAFE', jobId: 'Dining', inStart: false }
 const tires: Change = { type: 'add_job', name: 'Tires', kind: 'goal', target: usd(600), dueDate: '2027-06-01', repeat: null, accountId: null }
@@ -72,102 +73,167 @@ describe('changing a part of a suggestion', () => {
 
   it('says so when what it is about went while it was typed in', () => {
     const without = { ...l, jobs: l.jobs.filter((j) => j.id !== 'Rent'), txns: [] }
-    for (const change of [rent, give]) expect(readFields(change, {}, without, TODAY, new Map())).toHaveProperty('errors.gone')
+    for (const change of [rent, give]) expect(readPart(change, {}, without, TODAY, new Map())).toMatchObject({ fields: null, missing: expect.stringContaining('has gone'), read: { errors: { gone: expect.any(String) } } })
   })
 
-  it('goes by what the changes before it leave, so a second one can change the job back', () => {
-    const drafts = (typed: Typed) => [{ change: edit({ name: 'Home', target: 1 }), out: false, typed: {} }, { change: edit({ target: usd(9000) }), out: false, typed }]
-    const second = (typed: Typed) => readAll(drafts(typed), 1, l, context)[1]!
-    expect(second({}).fields).toMatchObject({ now: { name: 'Home', amount: moneyText(usd(9000)) } })
-    expect(second({ amount: '1000' }).read).toEqual({ change: edit({ target: usd(1000) }) })
-    expect(second({ name: 'Rent' }).read).toEqual({ change: edit({ name: 'Rent', target: usd(9000) }) })
-    expect(second({ amount: '0.01' }).read).toHaveProperty('errors.name')
+  it('leaves a change to a job that waits for approval as it came, and says what has to come first', () => {
+    const change = edit({ target: 1 }, 'waiting')
+    expect(readPart(change, {}, l, TODAY, new Map([['waiting', 'Tires']]))).toEqual({
+      read: { change }, fields: null, missing: 'The new job "Tires" has to be approved first. Then you can change this.',
+    })
   })
 
-  it("is made on the suggestion's own new job as that now stands, wherever it is in the list", () => {
-    const its: Change = { type: 'change_job', jobId: 's', patch: { target: usd(700) } }
-    const second = (add: Partial<Draft>, typed: Typed = {}, change: Change = tires) =>
-      readAll([{ change: its, out: false, typed }, { change, out: false, typed: {}, ...add }], 0, l, context)[0]!
-    expect(second({}).fields).toMatchObject({ now: { name: 'Tires', amount: moneyText(usd(700)), due: '2027-06-01' } })
-    expect(second({ typed: { name: 'Wheels', due: '' } }).fields).toMatchObject({ now: { name: 'Wheels', due: '' } })
-    expect(second({ typed: { amount: '650' } }, { amount: '600' }).read).toEqual({ change: { ...its, patch: { target: usd(600) } } })
-    expect(second({ out: true })).toMatchObject({ fields: null, missing: expect.stringContaining('"Tires" is left out'), read: { change: its } })
-    // What was typed isn't dropped without a word.
-    expect(second({ out: true }, { amount: '600' }).read).toHaveProperty('errors.gone')
-    expect(second({}, {}, { ...tires, kind: 'debt', target: null, dueDate: null, accountId: 'gone' } as Change).missing).toBe('The new job "Tires" can\'t be added, so this can\'t be changed. That account is gone.')
+  it("drops what the kind of job can't hold once something is typed, because the form can't show it", () => {
+    const dining = edit({ target: usd(60), dueDate: '2026-04-01', repeat: 'weekly' }, 'Dining')
+    expect(workOut([dining], l, context).problems).toHaveLength(1)
+    expect(typed<'job'>(dining, { amount: '70' })).toEqual({ change: edit({ target: usd(70) }, 'Dining') })
+    expect(typed<'job'>(edit({ target: usd(60), name: 'Visa' }, 'Visa debt'), { name: 'Card' })).toEqual({ change: edit({ name: 'Card' }, 'Visa debt') })
+    expect(typed<'job'>({ ...tires, repeat: 'weekly', accountId: 'Visa' }, { name: 'Wheels' })).toEqual({ change: { ...tires, name: 'Wheels' } })
   })
 
-  it('saves for each field what was typed last, whatever was typed, left out or put back in between', () => {
-    const NAMES = ['Rent', 'Home', 'Den']
-    const AMOUNTS = ['', '1000', '500', '400.50']
-    const DUES = ['', '2026-04-01', '2026-05-01', '2027-04-01']
-    const REPEATS = ['monthly', 'weekly', 'once']
-    const read = { name: (v: string) => v, amount: (v: string) => (v === '' ? null : usd(Number(v))), due: (v: string) => v || null, repeat: (v: string) => (v === 'once' ? null : v) }
-    const KEYS = { name: 'name', amount: 'target', due: 'dueDate', repeat: 'repeat' } as const
-    type Field = keyof typeof KEYS
-    const value: fc.Arbitrary<[Field, string]> = fc.oneof(
-      fc.tuple(fc.constant('name' as const), fc.constantFrom(...NAMES)), fc.tuple(fc.constant('amount' as const), fc.constantFrom(...AMOUNTS)),
-      fc.tuple(fc.constant('due' as const), fc.constantFrom(...DUES)), fc.tuple(fc.constant('repeat' as const), fc.constantFrom(...REPEATS)),
-    )
-    const patchOf = (values: [Field, string][]) => Object.fromEntries(values.map(([f, v]) => [KEYS[f], read[f](v)]))
-    const step = fc.record({ at: fc.nat(3), does: fc.oneof({ weight: 4, arbitrary: value }, { weight: 1, arbitrary: fc.constant('out' as const) }) })
-    const patches = fc.array(fc.array(value, { minLength: 1, maxLength: 3 }), { minLength: 2, maxLength: 3 })
-    let [saved, refused] = [0, 0]
-    fc.assert(fc.property(fc.boolean(), patches, fc.array(step, { maxLength: 12 }), (isNew, ai, steps) => {
-      const jobId = isNew ? 's' : 'Rent'
-      const add: Change = { type: 'add_job', name: 'Rent', kind: 'bill', target: usd(1000), dueDate: '2026-04-01', repeat: 'monthly', accountId: null }
-      const changes: Change[] = [...(isNew ? [add] : []), ...ai.map((values): Change => ({ type: 'change_job', jobId, patch: patchOf(values) }))]
-      let drafts: Draft[] = changes.map((change) => ({ change, out: false, typed: {} }))
-      const last = changes.map(() => new Map<Field, string>())
-      for (const { at, does } of steps) {
-        const i = at % drafts.length
-        const set = (over: Partial<Draft>) => (drafts = drafts.map((d, n) => (n === i ? { ...d, ...over } : d)))
-        if (does === 'out') set({ out: !drafts[i]!.out })
-        else if (!drafts[i]!.out) {
-          // As in the form: it shows the part as it now stands, and one of its fields is typed over.
-          const { fields } = readAll(drafts, i, l, context)[i]!
-          if (!fields) continue
-          const [field, typed] = does
-          if ((fields.now as unknown as Record<string, unknown>)[field] === typed) continue
-          set({ typed: typedOver(drafts[i]!.typed, fields, { ...fields, now: { ...fields.now, [field]: typed } } as PartFields) })
-          last[i]!.set(field, typed)
-        }
-      }
-      if (isNew && drafts[0]!.out) return
-      const all = readAll(drafts, null, l, context)
-      let is: Record<string, unknown> = { name: 'Rent', target: usd(1000), dueDate: '2026-04-01', repeat: 'monthly' }
-      let isRefused = false
-      const kept = drafts.flatMap((d, i) => {
-        if (d.out) return []
-        const wanted = { ...(d.change.type === 'change_job' && d.change.patch), ...patchOf([...last[i]!]) }
-        const found = all[i]!.read
-        if ('errors' in found) {
-          // Refused only where it would change nothing.
-          expect({ ...is, ...wanted }).toEqual(is)
-          isRefused = true
-        } else if (found.change !== d.change && d.change.type === 'change_job' && found.change.type === 'change_job') {
-          // What the person set is on the card only if it changes something.
-          for (const field of last[i]!.keys()) {
-            const key = KEYS[field]
-            if (key in found.change.patch) expect(found.change.patch[key]).not.toEqual(is[key])
-          }
-        }
-        is = { ...is, ...wanted }
-        return 'change' in found ? [found.change] : []
-      })
-      if (isRefused) return void refused++
-      saved++
-      const { after, problems } = workOut(kept, l, context)
-      expect(problems).toEqual([])
-      const job = after.jobs.find((j) => j.id === jobId)!
-      expect({ name: job.name, target: job.target, dueDate: job.dueDate, repeat: job.repeat }).toEqual(is)
-    }), { seed: 20261229, numRuns: 1500 })
-    expect(saved).toBeGreaterThan(700)
-    expect(refused).toBeGreaterThan(10)
+  it('follows what the job is by now in every field that nobody typed in', () => {
+    const since = { ...l, jobs: l.jobs.map((j) => (j.id === 'Rent' ? { ...j, name: 'Home', dueDate: '2026-05-01' } : j)) }
+    const { fields, read } = readPart(rent, { amount: '1100' }, since, TODAY, new Map())
+    expect(fields).toMatchObject({ now: { name: 'Home', amount: '1100', due: '2026-05-01' } })
+    expect(read).toEqual({ change: edit({ target: usd(1100) }) })
   })
 
   it('has nothing to fill in for something that is gone', () => {
     expect(fieldsFor({ ...rent, jobId: 'gone' }, l, TODAY)).toBeNull()
     expect(fieldsFor({ ...give, txnId: 'gone' }, l, TODAY)).toBeNull()
+  })
+})
+
+/** Something typed in one field, and what that should save. */
+type Step = readonly [typed: object, saved: object]
+const field = (name: string, saves: string, values: [typed: unknown, saved: unknown][]): fc.Arbitrary<Step> =>
+  fc.constantFrom(...values).map(([typed, saved]) => [{ [name]: typed }, { [saves]: saved }] as const)
+const steps = (...fields: fc.Arbitrary<Step>[]) => fc.array(fc.oneof(...fields), { maxLength: 8 })
+/** What was typed last in each field, or what that should save. */
+const last = (all: Step[], which: 0 | 1): object => Object.assign({}, ...all.map((step) => step[which]))
+const pick = (from: object, keys: string[]) => Object.fromEntries(Object.entries(from).filter(([key]) => keys.includes(key)))
+
+describe('whatever is typed, in whatever order', () => {
+  const books = ledger({
+    accounts: [account('Everyday', 'checking', usd(1000)), account('Savings', 'savings', 0), account('Visa', 'card', -usd(500), usd(500))],
+    jobs: [job('Rent', { kind: 'bill' }), job('Trip', { kind: 'goal' }), job('Dining'), job('Owed', { kind: 'debt', accountId: 'Visa' })],
+    txns: [jobTxn('Everyday', null, -4_250, { id: 't1' })],
+  })
+  const JOB = { name: ['Rent', 'Home', 'Den'], target: [null, usd(1000), usd(500), 40_050], dueDate: [null, '2026-02-01', '2026-04-01', '2027-04-01'], repeat: [null, 'monthly', 'weekly'] as const }
+  const jobStep = {
+    name: field('name', 'name', JOB.name.map((v) => [v, v])),
+    target: field('amount', 'target', JOB.target.map((v) => [v === null ? '' : moneyText(v), v])),
+    dueDate: field('due', 'dueDate', JOB.dueDate.map((v) => [v ?? '', v])),
+    repeat: field('repeat', 'repeat', JOB.repeat.map((v) => [v ?? 'once', v])),
+  }
+  const some = { name: fc.constantFrom(...JOB.name), target: fc.constantFrom(...JOB.target), dueDate: fc.constantFrom(...JOB.dueDate), repeat: fc.constantFrom(...JOB.repeat) }
+  /** What the form shows for each kind of job, which is also all that such a job can hold. */
+  const HOLDS = { bill: ['name', 'target', 'dueDate', 'repeat'], goal: ['name', 'target', 'dueDate'], spending: ['name', 'target'], debt: ['name', 'dueDate'] } as const
+  const kind = fc.constantFrom<Job['kind']>('bill', 'goal', 'spending', 'debt')
+  const jobSteps = (k: Job['kind']) => steps(...HOLDS[k].map((key) => jobStep[key]))
+  const NOTHING = { target: null, dueDate: null, repeat: null }
+
+  it('saves in a changed job what was typed last in each field, what was suggested in the others, and nothing else', async () => {
+    const cases = kind.chain((k) => fc.record({
+      k: fc.constant(k), is: fc.record(some), all: jobSteps(k),
+      patch: fc.record(some, { requiredKeys: [] }).filter((patch) => Object.keys(patch).length > 0),
+    }))
+    const seen = { same: 0, refused: 0, saved: 0 }
+    await fc.assert(fc.property(cases, ({ k, is, patch, all }) => {
+      const now = { ...NOTHING, ...pick(is, [...HOLDS[k]]) }
+      const jobs = books.jobs.map((j) => (j.kind === k ? { ...j, ...now } : j))
+      const on = { ...books, jobs }
+      const { id } = jobs.find((j) => j.kind === k)!
+      const change = edit(patch, id)
+      const { read } = readPart(change, last(all, 0), on, TODAY, new Map())
+      const suggested = { ...now, ...pick(patch, [...HOLDS[k]]) }
+      const wanted = { ...suggested, ...last(all, 1) }
+      if (JSON.stringify(wanted) === JSON.stringify(suggested)) {
+        seen.same++
+        return void expect(read).toEqual({ change })
+      }
+      if (JSON.stringify(wanted) === JSON.stringify(now)) {
+        seen.refused++
+        return void expect(read).toHaveProperty('errors.name')
+      }
+      seen.saved++
+      if (!('change' in read)) throw new Error('refused')
+      const { after, problems } = workOut([read.change], on, context)
+      expect(problems).toEqual([])
+      expect(after.jobs.find((j) => j.id === id)).toMatchObject({ ...wanted, kind: k, archived: false })
+      expect({ ...after, jobs: after.jobs.filter((j) => j.id !== id) }).toEqual({ ...on, jobs: jobs.filter((j) => j.id !== id) })
+    }), { numRuns: 2000 })
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(20)
+  })
+
+  const cents = [100, 2_000, 99_999]
+  const amount = field('amount', 'amount', cents.map((v) => [moneyText(v), v]))
+  const place = (name: string, saves: string) => field(name, saves, [['Rent', 'Rent'], ['Dining', 'Dining'], ['waiting', 'waiting'], ['none', null]])
+  const jobId = fc.constantFrom('Rent', 'Dining', 'waiting', null)
+  /** A change, what is typed, and what comes of it: what was suggested, with what the typing should save over it. */
+  type Case = { change: Change; all: Step[]; wanted: (saved: Record<string, any>) => Change | null }
+  const others: Record<string, fc.Arbitrary<Case>> = {
+    'a new job': kind.chain((k) => fc.record({ values: fc.record(some), accountId: fc.constantFrom('Visa', null), all: jobSteps(k) }).map(({ values, accountId, all }) => {
+      const change = { type: 'add_job' as const, kind: k, ...values, accountId: k === 'debt' ? 'Visa' : accountId }
+      return { change, all, wanted: (saved) => ({ ...change, ...NOTHING, ...pick(change, [...HOLDS[k]]), ...saved, accountId: k === 'debt' ? 'Visa' : null }) }
+    })),
+    'a purchase': fc.record({
+      amount: fc.constantFrom(...cents, ...cents.map((c) => -c)), accountId: fc.constantFrom('Everyday', 'Visa'), date: fc.constantFrom('2026-02-01', '2026-03-01'), jobId, inStart: fc.constantFrom(null, false),
+      all: steps(
+        amount, field('name', 'description', [['Shop', 'Shop'], [' Book Nook ', 'Book Nook']]), field('date', 'date', [['2026-02-01', '2026-02-01'], ['2026-03-05', '2026-03-05']]),
+        field('accountId', 'accountId', [['Everyday', 'Everyday'], ['Savings', 'Savings']]), field('direction', 'direction', [['out', 'out'], ['in', 'in']]),
+        place('choice', 'jobId').map(([typed, saved]) => [{ parts: [{ ...typed, amount: '' }] }, saved] as const),
+      ),
+    }).map(({ all, ...values }) => {
+      const isIn = values.amount > 0
+      const change = { type: 'add_transaction' as const, description: 'Shop', ...values, jobId: isIn ? null : values.jobId }
+      return {
+        change, all,
+        wanted: ({ direction = isIn ? 'in' : 'out', ...saved }) => {
+          const now = { ...change, ...saved }
+          const isThere = now.accountId === change.accountId && now.date === change.date
+          const size = Math.abs(now.amount)
+          return { ...now, amount: direction === 'out' ? -size : size, jobId: direction === 'out' ? now.jobId : null, inStart: isThere ? change.inStart : null }
+        },
+      }
+    }),
+    'the jobs of a purchase': fc.record({
+      first: jobId,
+      all: steps(field('parts', 'splits', [
+        [[{ choice: 'Rent', amount: '' }], [{ jobId: 'Rent', amount: -4_250 }]],
+        [[{ choice: 'none', amount: '' }], [{ jobId: null, amount: -4_250 }]],
+        [[{ choice: 'none', amount: '2.50' }, { choice: 'waiting', amount: '40' }], [{ jobId: 'waiting', amount: -4_000 }, { jobId: null, amount: -250 }]],
+      ])),
+    }).map(({ first, all }) => {
+      const change = { type: 'give_jobs' as const, txnId: 't1', splits: [{ jobId: first, amount: -4_250 }] }
+      return { change, all, wanted: (saved) => ({ ...change, ...saved }) }
+    }),
+    'a move': fc.record({ from: jobId, to: jobId, all: steps(amount, place('from', 'fromJobId'), place('to', 'toJobId')) }).filter(({ from, to }) => from !== to).map(({ from, to, all }) => {
+      const change = { type: 'move' as const, fromJobId: from, toJobId: to, amount: 100 }
+      return {
+        change, all,
+        wanted: (saved) => {
+          const now = { ...change, ...saved }
+          return now.fromJobId === now.toJobId ? null : now
+        },
+      }
+    }),
+    'a promise': steps(amount).map((all) => ({ change: pay, all, wanted: (saved) => ({ ...pay, ...saved }) as Change })),
+    'a promise in words': steps(field('text', 'text', [['Call', 'Call'], [' Write ', 'Write']])).map((all) => ({ change: own, all, wanted: (saved) => ({ ...own, ...saved }) as Change })),
+  }
+
+  it.each(Object.keys(others))('saves in %s what was typed last in each field, and leaves the others as suggested', async (which) => {
+    let changed = 0
+    await fc.assert(fc.property(others[which]!, ({ change, all, wanted }) => {
+      const { read, fields } = readPart(change, last(all, 0), books, TODAY, new Map([['waiting', 'Tires']]))
+      const before = fieldsFor(change, books, TODAY)
+      // Looked at, or typed back to what it was.
+      if (JSON.stringify(fields) === JSON.stringify(before)) return void expect(read).toEqual({ change })
+      const expected = wanted(last(all, 1))
+      if (expected === null) return void expect(read).toHaveProperty('errors.to')
+      changed++
+      expect(read).toEqual({ change: expected })
+    }), { numRuns: 1000 })
+    expect(changed).toBeGreaterThan(100)
   })
 })

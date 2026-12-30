@@ -37,7 +37,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
   const isSound = look !== null && look.worked.problems.length === 0
   const isShown = look !== null && words !== null && isAllShown(look.changes, words)
   const reason = plainText(s.reason, 200)
-  const press = { at: s.id, first: s.id, of: 1 }
+  const press = { at: s.id, ids: [s.id] }
   const decline = (
     <button
       className="button text"

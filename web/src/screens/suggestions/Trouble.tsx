@@ -7,8 +7,8 @@ export interface WhatWentWrong extends Ended {
   /** The suggestion or group that was pressed. */
   at: string
   outcome: Exclude<Outcome, 'saved'>
-  /** How many were pressed. `done` is how many of them went through before it stopped. */
-  of: number
+  /** The suggestions that were pressed. `done` is how many of them went through before it stopped. */
+  ids: string[]
   verb: 'saved' | 'declined'
 }
 
@@ -29,15 +29,21 @@ function whyNot({ outcome, reason, done, verb }: WhatWentWrong): string {
   }
 }
 
+interface Props {
+  wrong: WhatWentWrong
+  /** Whether any that were pressed are still on the page. */
+  isAnyLeft: boolean
+  onLoad: () => void
+}
+
 /** Why something wasn't approved or declined, and how far it got. */
-export function Trouble({ wrong, onLoad }: { wrong: WhatWentWrong; onLoad: () => void }) {
+export function Trouble({ wrong, isAnyLeft, onLoad }: Props) {
   const { refresh, writer } = useApp()
-  const { outcome, done, of, verb } = wrong
+  const { outcome, done, ids, verb } = wrong
   const isUnknown = outcome === 'unknown'
-  // One that was decided before isn't here any more either, so it isn't one of the rest.
   const isDecided = outcome === 'already' || outcome === 'decided'
-  const rest = done === 0 || isUnknown || (isDecided && done + 1 === of) ? [] : ['The rest are still here.']
-  const far = done === 0 ? [] : [`${done} of ${of} ${verb}.`]
+  const rest = done === 0 || isUnknown || !isAnyLeft ? [] : ['The rest are still here.']
+  const far = done === 0 ? [] : [`${done} of ${ids.length} ${verb}.`]
   const words = isDecided ? [...far, whyNot(wrong), ...rest] : [...far, ...rest, whyNot(wrong)]
   return (
     <>

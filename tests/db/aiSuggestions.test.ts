@@ -101,6 +101,19 @@ describe('sending one', () => {
     for (const key of ['purchase_', 'purch', '%']) expect((await send({}, key)).isNew, key).toBe(true)
   })
 
+  it('takes one change for each job, and one choice of jobs for each purchase', async () => {
+    const edit = (job_id: string, target: number) => ({ type: 'change_job', job_id, fields: ['target'], target })
+    const give = (transaction_id: string, amount = -5) => ({ type: 'give_jobs', transaction_id, splits: [{ job_id: w.dining, amount }] })
+    const [one, other] = [randomUUID(), randomUUID()]
+    await fails(send({ changes: [edit(w.rent, 50_000), move(), edit(w.rent, 30_000)] }), 'invalid')
+    // However the id is written.
+    await fails(send({ changes: [edit(w.rent, 50_000), edit(w.rent.toUpperCase(), 30_000)] }), 'invalid')
+    await fails(send({ kind: 'sorting', changes: [give(one), give(other), give(one, -6)] }), 'invalid')
+    expect(await loadWaiting(me)).toEqual([])
+    expect((await send({ changes: [edit(w.rent, 50_000), move(), move(), edit(w.dining, 30_000)] })).isNew).toBe(true)
+    expect((await send({ kind: 'sorting', changes: [give(one), give(other)] })).isNew).toBe(true)
+  })
+
   it('refuses the 201st open one, 101 changes, 21 moves, none at all, two new jobs in one, and a made-up kind', async () => {
     const job = { type: 'add_job', name: 'Tires', kind: 'goal' }
     await fails(send({ kind: 'purchases', changes: Array(101).fill(purchase()) }), 'invalid')

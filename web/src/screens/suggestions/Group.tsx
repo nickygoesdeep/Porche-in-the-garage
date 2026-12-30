@@ -17,9 +17,8 @@ import { SuggestionCard } from './SuggestionCard.js'
 export interface Pressed {
   /** What was pressed: a suggestion or a group. */
   at: string
-  /** The first suggestion it is about. */
-  first: string
-  of: number
+  /** The suggestions it is about, in order. */
+  ids: string[]
   verb: 'saved' | 'declined'
   /** What to say once all of it went through. */
   done: string
@@ -120,7 +119,7 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, decide,
   }
   const isChanging = shown.some(({ s }) => s.id === panel.open)
   const n = shown.length
-  const first = shown[0]!.s.id
+  const press = { at: id, ids: shown.map(({ s }) => s.id) }
   return (
     <div className="card">
       <h3>All {n} together</h3>
@@ -151,7 +150,7 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, decide,
         <button
           className="button"
           disabled={readOnly || isOff || isChanging}
-          onClick={() => void decide({ at: id, first, of: n, verb: 'saved', done: `All ${n} saved.` }, () => approving.approveAll(each))}
+          onClick={() => void decide({ ...press, verb: 'saved', done: `All ${n} saved.` }, () => approving.approveAll(each))}
         >
           Approve all {n}
         </button>
@@ -163,7 +162,7 @@ function Together({ group: { id, shown }, ledger, ctx, approving, panel, decide,
         <Panel title={`Decline all ${n}?`}>
           <p>Nothing in them happens, and they leave this page. This can't be undone.</p>
           <div className="actions">
-            <button className="button" disabled={readOnly} onClick={() => void decide({ at: id, first, of: n, verb: 'declined', done: `All ${n} declined.` }, declineAll)}>
+            <button className="button" disabled={readOnly} onClick={() => void decide({ ...press, verb: 'declined', done: `All ${n} declined.` }, declineAll)}>
               Decline all {n}
             </button>
             <button

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { workOut } from '../../../../core/src/aiSuggestions.js'
 import { useApp } from '../../lib/app.js'
-import { changed, type Around, type Part } from '../../lib/suggestionGroups.js'
-import { GONE, NO_CHANGE, readAll, typedOver, type PartErrors, type Typed } from '../../lib/suggestionFields.js'
+import { changed, newJobsOf, type Around, type Part } from '../../lib/suggestionGroups.js'
+import { GONE, readPart, type PartErrors, type Reading, type Typed } from '../../lib/suggestionFields.js'
 import { changeWords, inLine } from '../../lib/suggestionWords.js'
 import { CheckField } from '../../ui/fields.js'
 import { Form } from '../../ui/Form.js'
@@ -29,20 +29,25 @@ export function EditSuggestion({ parts, suggestionId, ctx, onDone, onCancel }: P
   const [typed, setTyped] = useState<ReadonlyMap<number, Typed>>(new Map())
   const [errors, setErrors] = useState<PartErrors>({})
   const [isEmpty, setIsEmpty] = useState(false)
-  const words = useMemo(() => {
-    const changes = parts.map((p) => p.change)
-    const worked = workOut(changes, ledger, { ...ctx, suggestionId })
-    return changeWords(changes, worked, ledger, ctx.today, ctx.newJobs)
-  }, [parts, ledger, suggestionId, ctx])
-
   const readings = useMemo(
-    () => readAll(parts.map(({ change }, at) => ({ change, out: out.has(at), typed: typed.get(at) ?? {} })), open, ledger, { ...ctx, suggestionId }),
-    [parts, out, typed, open, ledger, ctx, suggestionId],
+    () =>
+      parts.map(({ change }, at): Reading =>
+        at === open || typed.has(at)
+          ? readPart(change, typed.get(at) ?? {}, ledger, ctx.today, ctx.waitingJobs)
+          : { read: { change }, fields: null, missing: null }),
+    [parts, typed, open, ledger, ctx],
   )
-  /** Leaves the one that is open, unless something in it needs correcting. What changes nothing now can still do so once another part is changed. */
+  /** Each part as typed so far. */
+  const words = useMemo(() => {
+    const changes = readings.map(({ read }, at) => ('change' in read ? read.change : parts[at]!.change))
+    const worked = workOut(changes, ledger, { ...ctx, suggestionId })
+    return changeWords(changes, worked, ledger, ctx.today, new Map([...ctx.newJobs, ...newJobsOf(suggestionId, changes)]))
+  }, [readings, parts, ledger, suggestionId, ctx])
+
+  /** Leaves the one that is open, unless something in it needs correcting. */
   function goTo(next: number | null): boolean {
     const found = open === null || out.has(open) ? null : readings[open]!.read
-    const wrong = found && 'errors' in found && !found.errors.gone && found.errors.name !== NO_CHANGE ? found.errors : null
+    const wrong = found && 'errors' in found && !found.errors.gone ? found.errors : null
     setErrors(wrong ?? {})
     if (wrong) return false
     setOpen(next)
@@ -62,19 +67,18 @@ export function EditSuggestion({ parts, suggestionId, ctx, onDone, onCancel }: P
       return false
     }
     // One that was closed can need correcting too, when a job went since.
-    const wrong = [open, ...typed.keys()].find((at) => at !== null && !out.has(at) && 'errors' in readings[at]!.read)
-    if (wrong !== undefined && wrong !== null) {
-      const found = readings[wrong]!.read
+    const wrong = readings.findIndex(({ read }, at) => !out.has(at) && 'errors' in read)
+    if (wrong >= 0) {
+      const { read } = readings[wrong]!
       setOpen(wrong)
-      setErrors('errors' in found ? found.errors : {})
+      setErrors('errors' in read ? read.errors : {})
       return false
     }
-    onDone(
-      parts.map((part, at) => {
-        const found = out.has(at) ? part : readings[at]!.read
-        return { ...('change' in found ? changed(part, found.change) : part), out: out.has(at) }
-      }),
-    )
+    // What was typed in one that is left out is kept too, in case it is put back.
+    onDone(parts.map((part, at) => {
+      const { read } = readings[at]!
+      return { ...('change' in read ? changed(part, read.change) : part), out: out.has(at) }
+    }))
     return true
   }
 
@@ -93,14 +97,16 @@ export function EditSuggestion({ parts, suggestionId, ctx, onDone, onCancel }: P
         {parts.map((part, at) => {
           const { title, facts, quote } = words[at]!
           const isOpen = open === at
-          const { fields, missing } = readings[at]!
+          const { read, fields, missing } = readings[at]!
+          const isWrong = !isOpen && 'errors' in read
           return (
             <li key={at}>
               {!isOne && (
                 <>
                   <h4>{title}</h4>
-                  {!isOpen && facts.length > 0 && <p className="hint">{inLine(facts)}</p>}
-                  {!isOpen && quote && <p className="says">“{quote}”</p>}
+                  {isWrong && <p className="hint">What you typed here needs correcting.</p>}
+                  {!isOpen && !isWrong && facts.length > 0 && <p className="hint">{inLine(facts)}</p>}
+                  {!isOpen && !isWrong && quote && <p className="says">“{quote}”</p>}
                   <CheckField label="Leave this out" name={`Leave this out: ${title}`} checked={out.has(at)} onChange={(isOut) => leaveOut(at, isOut)} />
                 </>
               )}
@@ -110,7 +116,7 @@ export function EditSuggestion({ parts, suggestionId, ctx, onDone, onCancel }: P
                   fields={fields}
                   errors={errors}
                   waitingJobs={ctx.waitingJobs}
-                  onChange={(now) => setTyped((all) => new Map([...all, [at, typedOver(all.get(at) ?? {}, fields, now)]]))}
+                  onChange={(part) => setTyped((all) => new Map([...all, [at, { ...all.get(at), ...part }]]))}
                 />
               )}
               {isOpen && missing && (

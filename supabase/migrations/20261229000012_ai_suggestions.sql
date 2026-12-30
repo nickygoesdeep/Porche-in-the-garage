@@ -192,6 +192,11 @@ begin
   -- A new job takes its suggestion's id, so there is room for one.
   if exists (select from jsonb_to_recordset(changes) c(type text) where c.type <> all (fitting))
     or (select count(*) from jsonb_to_recordset(changes) c(type text) where c.type = 'add_job') > 1
+    -- One change for each job and each purchase, so that what the person sees beside it is what is there now.
+    or exists (
+      select from jsonb_to_recordset(changes) c(type text, job_id uuid, transaction_id uuid) where c.type in ('change_job', 'give_jobs')
+      group by case c.type when 'change_job' then c.job_id else c.transaction_id end having count(*) > 1
+    )
     -- Each move is checked against the whole ledger as it is saved, and many of them would outlast the time allowed.
     or (select count(*) from jsonb_to_recordset(changes) c(type text) where c.type = 'move') > 20 then
     raise exception 'invalid';
