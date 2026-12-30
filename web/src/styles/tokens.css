@@ -15,7 +15,6 @@
   --action: #1d5b63;
   --on-action: #ffffff;
   --action-text: #1d5b63;
-  --selected: #e9edeb;
   --warning: #a63d2f;
   /* Steps: what is done, beside what is still to do. */
   --progress: #1d5b63;
@@ -48,7 +47,6 @@
     --action: #8fc9cf;
     --on-action: #0f2428;
     --action-text: #8fc9cf;
-    --selected: #2d3534;
     --warning: #f0a093;
     --progress: #8fc9cf;
     --todo: #2d3534;

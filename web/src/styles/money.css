@@ -110,9 +110,6 @@
   color: var(--action-text);
   font-weight: 600;
 }
-.home,
-.home-main,
-.home-side,
 .job,
 .job-side,
 .job-main {
@@ -354,9 +351,3 @@ p > a {
     transition: height 0.2s;
   }
 }
-@media (max-width: 56.1875em) {
-  .wide-only {
-    display: none;
-  }
-}
-

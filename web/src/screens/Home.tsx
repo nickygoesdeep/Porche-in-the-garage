@@ -39,8 +39,8 @@ export function Home() {
         </a>
       </div>
       <Said said={said} />
-      <div className="home">
-        <div className="home-main">
+      <div className="columns">
+        <div className="column home-main">
           {noJobYet < 0 && <TooMuch now={now} say={say} />}
           <MoneyMap items={items} jobsLink />
           {noJobYet > 0 && (
@@ -66,7 +66,7 @@ export function Home() {
             </ul>
           )}
         </div>
-        <div className="home-side">
+        <div className="column">
           <CheckinCard />
           <AiSuggestionsCard />
           <PromiseCard now={now.promise} />

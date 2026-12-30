@@ -40,7 +40,7 @@ export const faults = (page: Page) =>
     }
     // No real word is so long that it needs cutting. An invented name of 40 letters is, and so is a web address.
     const LONGEST_WORD = 20
-    for (const box of document.querySelectorAll<HTMLElement>('.card, .inset, .tile, .block, .notice, .lead, .title')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.card, .inset, .tile, .block, .notice, .lead, .title, nav a')) {
       const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
       while (texts.nextNode()) {
         const text = texts.currentNode

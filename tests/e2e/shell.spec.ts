@@ -1,0 +1,101 @@
+import type { Page } from '@playwright/test'
+import { faults } from './faults.js'
+import { expect, signIn, test } from './fixtures.js'
+import { usd, World, type Where } from './world.js'
+
+const TEAL = 'rgb(29, 91, 99)'
+const INK = 'rgb(27, 35, 33)'
+const menu = (page: Page) => page.getByRole('navigation', { name: 'Main' })
+const place = (page: Page, name: string) => menu(page).getByRole('link', { name })
+const style = (page: Page, name: string) =>
+  place(page, name).evaluate((e) => {
+    const { color, fontWeight, backgroundColor, borderBottomColor } = getComputedStyle(e)
+    return { color, fontWeight, backgroundColor, borderBottomColor }
+  })
+
+async function open(page: Page, where: Where, width: number, height = 844) {
+  const w = new World(where)
+  await w.account('Everyday', 'checking', usd(3000))
+  // Enough to scroll.
+  for (let i = 0; i < 24; i++) await w.job(`Bill ${i}`, 'bill', { target: usd(100) }, usd(50))
+  await w.ready()
+  await page.setViewportSize({ width, height })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await signIn(page)
+  await expect(menu(page)).toBeVisible()
+}
+
+test('a phone has four tabs along the bottom, and the selected one has no pill', async ({ page, backend, person }) => {
+  await open(page, { backend, person }, 390)
+  await expect(menu(page).getByRole('link')).toHaveText(['Home', 'Jobs', 'Activity', 'Accounts'])
+  const bar = (await menu(page).boundingBox())!
+  expect(bar.y + bar.height).toBeCloseTo(844, 0)
+  expect(await style(page, 'Home')).toMatchObject({ color: TEAL, fontWeight: '600', backgroundColor: 'rgba(0, 0, 0, 0)' })
+  expect((await style(page, 'Jobs')).fontWeight).toBe('500')
+  await expect(place(page, 'Home')).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('main').evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const last = await page.locator('.columns').evaluate((e) => e.getBoundingClientRect().bottom)
+  expect(last).toBeLessThanOrEqual((await menu(page).boundingBox())!.y)
+})
+
+test('a desktop has a bar along the top with Settings at the right, and it stays in view', async ({ page, backend, person }) => {
+  await open(page, { backend, person }, 1280, 600)
+  await expect(menu(page)).toHaveCount(1)
+  await expect(menu(page).getByRole('link')).toHaveText(['Home', 'Jobs', 'Activity', 'Accounts', 'Settings'])
+  expect(await menu(page).boundingBox()).toMatchObject({ x: 0, y: 0, width: 1280 })
+  const settings = (await place(page, 'Settings').boundingBox())!
+  expect(settings.x + settings.width).toBeCloseTo(1240, 0)
+  expect(await style(page, 'Home')).toMatchObject({ color: INK, fontWeight: '600', borderBottomColor: TEAL })
+  expect((await style(page, 'Jobs')).borderBottomColor).toBe('rgba(0, 0, 0, 0)')
+  expect(await page.getByRole('main').boundingBox()).toMatchObject({ x: 40, width: 1200 })
+  await place(page, 'Jobs').click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+  expect(await page.evaluate(() => (window.scrollTo(0, 200), window.scrollY))).toBeGreaterThan(0)
+  expect((await menu(page).boundingBox())!.y).toBe(0)
+})
+
+for (const [width, side] of [[1280, 360], [1100, 360], [1099, 300], [900, 300]] as const) {
+  test(`${width} wide has a side column of ${side}`, async ({ page, backend, person }) => {
+    await open(page, { backend, person }, width)
+    const [main, aside] = await page.locator('.columns > .column').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON()))
+    expect(aside.width).toBeCloseTo(side, 0)
+    expect(aside.left - main.right).toBeCloseTo(16, 0)
+  })
+}
+
+test('899 wide is still one column with tabs at the bottom', async ({ page, backend, person }) => {
+  await open(page, { backend, person }, 899)
+  const [main, aside] = await page.locator('.columns > .column').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON()))
+  expect(aside.left).toBe(main.left)
+  expect(aside.top).toBeGreaterThanOrEqual(main.bottom)
+  await expect(menu(page).getByRole('link')).toHaveCount(4)
+})
+
+for (const width of [320, 390, 900, 1280]) {
+  test(`every place can be pressed and read at ${width} wide, at both sizes of text`, async ({ page, backend, person }) => {
+    await open(page, { backend, person }, width)
+    expect(await faults(page)).toEqual([])
+    const browser = await page.context().newCDPSession(page)
+    await browser.send('Page.setFontSizes', { fontSizes: { standard: 32 } })
+    await page.reload()
+    await expect(menu(page)).toBeVisible()
+    // The screens themselves are checked at this size once they are redrawn.
+    const small = await menu(page).getByRole('link').evaluateAll((all) =>
+      all.filter((e) => e.clientWidth < 44 || e.clientHeight < 44 || e.scrollWidth > e.clientWidth).map((e) => e.textContent),
+    )
+    expect(small).toEqual([])
+  })
+}
+
+test('in high contrast only the selected place has a line', async ({ page, backend, person }) => {
+  await open(page, { backend, person }, 1280)
+  await page.emulateMedia({ forcedColors: 'active' })
+  const lines = await menu(page).getByRole('link').evaluateAll((all) =>
+    all.map((e) => {
+      const { borderTopColor, borderBottomColor } = getComputedStyle(e)
+      return [borderTopColor, borderBottomColor]
+    }),
+  )
+  const none = 'rgb(255, 255, 255)'
+  expect(lines).toEqual([[none, 'rgb(0, 0, 0)'], ...Array(4).fill([none, none])])
+})

@@ -19,5 +19,6 @@ it('uses three weights only, and says so for what a browser makes bold by itself
 it('loads what is general before what is for one part', () => {
   const at = (name: string) => cssFiles().indexOf(`./styles/${name}.css`)
   expect(at('controls')).toBeLessThan(at('lists'))
+  expect(at('shell')).toBeLessThan(at('money'))
   expect(appCss()).not.toMatch(/\.aside\b/)
 })
