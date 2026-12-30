@@ -150,10 +150,11 @@ h3:focus {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  padding: 14px var(--pad);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
   background: var(--card);
+  font-size: 0.875rem;
 }
 .notice > p,
 .notice-words {
@@ -162,14 +163,6 @@ h3:focus {
 .notice-words {
   display: grid;
   gap: 4px;
-}
-.aside {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
 }
 /* An empty notice still has to exist to be read out, but takes no room. */
 [role='status']:empty {

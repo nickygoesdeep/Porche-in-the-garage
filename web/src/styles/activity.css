@@ -28,7 +28,7 @@
   gap: 0;
 }
 .card.txns {
-  padding: 2px 16px;
+  padding: 2px var(--pad);
 }
 .txns > li {
   padding: 4px 0;
@@ -143,10 +143,10 @@ input[type='file']::file-selector-button {
   min-height: 32px;
   margin-right: 12px;
   padding: 4px 12px;
-  border: 1.5px solid var(--action-text);
-  border-radius: 10px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
   background: none;
-  color: var(--action-text);
+  color: var(--ink);
   font: inherit;
   font-weight: 600;
 }
@@ -245,10 +245,10 @@ input[type='file']::file-selector-button {
   border-bottom: 1px solid var(--line);
 }
 .panel .card,
-.card .panel {
+.card .panel:not(.inset) {
   padding: 0;
 }
-.card .panel {
+.card .panel:not(.inset) {
   padding-top: 16px;
   border-top: 1px solid var(--line);
   border-radius: 0;

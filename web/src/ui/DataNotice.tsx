@@ -20,7 +20,7 @@ export function DataNotice({ stale, loadedAt, onRetry }: Props) {
         but not change anything.
       </p>
       {stale === 'failed' && (
-        <button className="button outline" onClick={onRetry}>
+        <button className="button text" onClick={onRetry}>
           Try again
         </button>
       )}

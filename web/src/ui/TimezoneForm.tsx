@@ -30,7 +30,7 @@ export function TimezoneForm() {
         Your days follow {timezoneName(timezone)} time, where it's {longDay(today, today)}, {clockIn(timezone, new Date())}.
       </p>
       {isElsewhere && (
-        <div className="aside">
+        <div className="inset">
           <p>This device is on {timezoneName(device)} time.</p>
           {chosen === null && <ThereNow timezone={device} />}
           <button type="button" className="button outline" disabled={readOnly || save.busy} onClick={() => submit(device)}>

@@ -1,8 +1,8 @@
 @import './styles/fonts.css';
 @import './styles/tokens.css';
 @import './styles/base.css';
-@import './styles/lists.css';
 @import './styles/controls.css';
+@import './styles/lists.css';
 @import './styles/map.css';
 @import './styles/words.css';
 @import './styles/money.css';

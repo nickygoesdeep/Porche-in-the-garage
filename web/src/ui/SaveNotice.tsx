@@ -29,7 +29,7 @@ export function SaveNotice({ writer: { unconfirmed, news, checkAgain, dismiss } 
         <div className="notice">
           <Icon name="warning" />
           <p>We couldn't confirm that was saved. Most changes have to wait until we know.</p>
-          <button className="button outline" disabled={unconfirmed === 'checking'} onClick={checkAgain}>
+          <button className="button text" disabled={unconfirmed === 'checking'} onClick={checkAgain}>
             Check again
           </button>
         </div>

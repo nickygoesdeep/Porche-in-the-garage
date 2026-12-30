@@ -1,9 +1,11 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Icon } from './Icon.js'
 
 const Problem = ({ id, children }: { id: string; children: string | undefined }) =>
   children ? (
     <p id={id} className="problem">
-      {children}
+      <Icon name="warning" />
+      <span>{children}</span>
     </p>
   ) : null
 
@@ -15,15 +17,17 @@ interface TextFieldProps {
   error?: string | undefined
   /** `money` and `percent` bring up the number pad and show their sign. */
   type?: 'text' | 'money' | 'percent' | 'date'
+  /** A button inside the box, at the right. */
+  end?: ReactNode
 }
 
-export function TextField({ label, value, onChange, hint, error, type = 'text' }: TextFieldProps) {
+export function TextField({ label, value, onChange, hint, error, type = 'text', end }: TextFieldProps) {
   const id = useId()
   const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ')
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <div className={type === 'money' || type === 'percent' ? `${type}-input` : undefined}>
+      <div className={type === 'money' || type === 'percent' ? `box ${type}-input` : 'box'}>
         <input
           id={id}
           type={type === 'date' ? 'date' : 'text'}
@@ -35,6 +39,7 @@ export function TextField({ label, value, onChange, hint, error, type = 'text' }
           aria-invalid={error ? true : undefined}
           aria-describedby={described || undefined}
         />
+        {end}
       </div>
       {hint && (
         <p id={`${id}-hint`} className="hint">
@@ -44,6 +49,15 @@ export function TextField({ label, value, onChange, hint, error, type = 'text' }
       <Problem id={`${id}-error`}>{error}</Problem>
     </div>
   )
+}
+
+/** The chosen words when their box is too narrow for them, or ''. A select's own scrollWidth never tells. */
+function cutChoice(select: HTMLSelectElement): string {
+  const words = select.selectedOptions[0]?.text ?? ''
+  const { fontWeight, fontSize, fontFamily, paddingRight } = getComputedStyle(select)
+  const pen = document.createElement('canvas').getContext('2d')!
+  pen.font = `${fontWeight} ${fontSize} ${fontFamily}`
+  return pen.measureText(words).width > select.clientWidth - parseFloat(paddingRight) ? words : ''
 }
 
 interface SelectFieldProps {
@@ -56,18 +70,37 @@ interface SelectFieldProps {
 
 export function SelectField({ label, value, onChange, error, children }: SelectFieldProps) {
   const id = useId()
+  const select = useRef<HTMLSelectElement>(null)
+  const [cut, setCut] = useState('')
+  useLayoutEffect(() => {
+    const look = () => setCut(cutChoice(select.current!))
+    look()
+    const watch = new ResizeObserver(look)
+    watch.observe(select.current!)
+    return () => watch.disconnect()
+  }, [value, children])
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
-      >
-        {children}
-      </select>
+      <div className="box">
+        <select
+          ref={select}
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+        >
+          {children}
+        </select>
+        <Icon name="down" />
+      </div>
+      {/* The select says it already to a screen reader. */}
+      {cut && (
+        <p className="hint" aria-hidden="true">
+          {cut}
+        </p>
+      )}
       <Problem id={`${id}-error`}>{error}</Problem>
     </div>
   )

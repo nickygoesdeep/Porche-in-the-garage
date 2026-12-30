@@ -39,7 +39,7 @@ export function TimezoneNotice() {
         <ThereNow timezone={device} brief />
         <SaveError save={save} />
       </div>
-      <button className="button outline" disabled={readOnly} onClick={use}>
+      <button className="button text" disabled={readOnly} onClick={use}>
         Use this device's timezone
       </button>
       <button className="button text" onClick={keep}>

@@ -63,20 +63,18 @@ export function MoveMoney({ start = {}, onSaved, onCancel, quiet }: Props) {
     return true
   }
 
-  const buttons = (
-    <>
-      <button type="button" className="button text" onClick={() => setAmount(moneyText(most))}>
-        All of it
-      </button>
-      {onCancel && (
-        <button type="button" className="button text" onClick={onCancel}>
-          Cancel
-        </button>
-      )}
-    </>
+  const all = (
+    <button type="button" className="button text" onClick={() => setAmount(moneyText(most))}>
+      All of it
+    </button>
+  )
+  const cancel = onCancel && (
+    <button type="button" className="button text" onClick={onCancel}>
+      Cancel
+    </button>
   )
   return (
-    <Form save={save} submit="Move money" onSubmit={submit} quiet={quiet} actions={buttons}>
+    <Form save={save} submit="Move money" onSubmit={submit} quiet={quiet} actions={cancel}>
       <div className="field-row">
         <SelectField label="From" value={from} onChange={setFrom} error={emptied}>
           <option value={FREE}>No job yet ({formatCents(summary(ledger).noJobYet)})</option>
@@ -102,7 +100,7 @@ export function MoveMoney({ start = {}, onSaved, onCancel, quiet }: Props) {
           {isGone && <option value={to}>{nameOf(to) ?? 'A job that was removed'}</option>}
         </SelectField>
       </div>
-      <TextField label="Amount" type="money" value={amount} onChange={setAmount} error={errors.amount} />
+      <TextField label="Amount" type="money" value={amount} onChange={setAmount} error={errors.amount} end={all} />
     </Form>
   )
 }

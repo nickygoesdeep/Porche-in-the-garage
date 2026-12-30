@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { accountBalance, summary } from '../../core/src/ledger.js'
 import { loadLedger } from '../../data/loadLedger.js'
-import { addAccount, expect, finishSetup, heading, test } from './fixtures.js'
+import { addAccount, expect, finishSetup, heading, signIn, test } from './fixtures.js'
 
 const cardOf = (page: Page, name: string) =>
   page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) })
@@ -83,4 +83,19 @@ test('the tabs and the address bar agree', async ({ page }) => {
   await expect(heading(page, 'Accounts')).toBeVisible()
   await page.reload()
   await expect(heading(page, 'Accounts')).toBeVisible()
+})
+
+test('a field says what is wrong with an outline, an icon and words', async ({ page }) => {
+  await signIn(page)
+  await expect(heading(page, 'Add your accounts')).toBeVisible()
+  const name = page.getByLabel('Name', { exact: true })
+  const box = page.locator('.box', { has: name })
+  const edge = () => box.evaluate((e) => getComputedStyle(e).borderTopColor)
+  await page.emulateMedia({ colorScheme: 'light' })
+  expect(await edge()).toBe('rgb(123, 135, 131)')
+  expect((await box.boundingBox())!.height).toBeGreaterThanOrEqual(46)
+  await page.getByRole('button', { name: 'Add account' }).click()
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  expect(await edge()).toBe('rgb(166, 61, 47)')
+  await expect(page.locator('.problem').first().locator('svg')).toBeVisible()
 })

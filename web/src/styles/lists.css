@@ -4,9 +4,35 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   align-content: start;
-  padding: 16px;
-  border-radius: 16px;
+  padding: var(--pad);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
   background: var(--card);
+}
+.picked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+/* No panel inside a panel. */
+.card .card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+/* A form or a question that opens inside one. */
+.inset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--ground);
+}
+.inset > form {
+  justify-self: stretch;
 }
 .cards {
   display: grid;

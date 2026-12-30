@@ -15,3 +15,9 @@ it('uses three weights only, and says so for what a browser makes bold by itself
   expect([...new Set(weights)].toSorted()).toEqual(['400', '500', '600'])
   expect(css).toMatch(/h1,\s*h2,\s*h3,\s*h4,\s*strong,\s*b \{\s*font-weight: 600;/)
 })
+
+it('loads what is general before what is for one part', () => {
+  const at = (name: string) => cssFiles().indexOf(`./styles/${name}.css`)
+  expect(at('controls')).toBeLessThan(at('lists'))
+  expect(appCss()).not.toMatch(/\.aside\b/)
+})
