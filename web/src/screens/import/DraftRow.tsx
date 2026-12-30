@@ -10,14 +10,12 @@ export function DraftRow({ row, knowsWay = true }: { row: DraftTxn; knowsWay?: b
   const name = row.merchant || row.description || 'No description'
   return (
     <span className="txn">
-      <span>
-        <strong>{name}</strong>
-        <span className="hint">
-          {formatDay(row.date, today)}
-          {row.description !== '' && row.description !== name && `, ${row.description}`}
-        </span>
-      </span>
-      <span className="txn-end">
+      <strong className="txn-name">{name}</strong>{' '}
+      <span className="txn-about">
+        {formatDay(row.date, today)}
+        {row.description !== '' && row.description !== name && `, ${row.description}`}
+      </span>{' '}
+      <span className="txn-amount">
         <span className="amount">{knowsWay ? signed(row.amount) : formatCents(Math.abs(row.amount))}</span>
         {knowsWay && <span className="words plain">Money {row.amount < 0 ? 'out' : 'in'}</span>}
       </span>

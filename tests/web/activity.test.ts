@@ -57,6 +57,16 @@ it('says in words what each row is', () => {
   expect(words(txn('loan', -5))).toEqual(['Net worth only'])
 })
 
+it('marks what is still to look at as a note, never as a problem', () => {
+  const l = base()
+  const part = txn('checking', -5, { splits: [{ jobId: 'dining', amount: -3 }, { jobId: null, amount: -2 }] })
+  expect(txnWords(l, txn('checking', -5))).toEqual([{ text: 'Needs a job', tone: 'note' }])
+  expect(txnWords(l, part)).toEqual([{ text: 'Part needs a job', tone: 'note' }])
+  expect(txnWords(l, jobTxn('checking', 'dining', -5, { confirmed: false }))).toEqual([
+    { text: 'Dining', tone: 'plain' }, { text: 'Not checked yet', tone: 'soon' },
+  ])
+})
+
 describe('readTxnFields', () => {
   const l = base()
   const fields = (over: Partial<TxnFields> = {}): TxnFields => ({

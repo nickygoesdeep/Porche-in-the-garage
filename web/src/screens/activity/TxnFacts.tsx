@@ -21,7 +21,7 @@ export function TxnFacts({ txn }: { txn: Txn }) {
   const isTransfer = txn.transferId !== null
   const withJobs = txn.splits.filter((s) => s.jobId !== null)
   // The jobs are listed with their amounts, so naming them here too would say it twice.
-  const status = txnWords(ledger, txn).filter((said, i) => isTransfer || withJobs.length === 0 || i > 0 || said.tone === 'warning')
+  const status = txnWords(ledger, txn).filter((said, i) => isTransfer || withJobs.length === 0 || i > 0 || said.tone === 'note')
   const account = ledger.accounts.find((a) => a.id === txn.accountId)
   const nameOf = (id: string | null) => ledger.jobs.find((j) => j.id === id)?.name ?? 'No job yet'
   return (

@@ -9,7 +9,7 @@ export const faults = (page: Page) =>
       const wide = [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > screen.width)
       found.push(`the page is wider than the screen: ${wide.at(-1)?.outerHTML.slice(0, 200)}`)
     }
-    for (const box of document.querySelectorAll<HTMLElement>('.job-line, .suggestion, .waiting-link, .bills li, .latest li, .figure, .card, .inset, .box, .notice, .block, .free-money, .txn')) {
+    for (const box of document.querySelectorAll<HTMLElement>('.job-line, .suggestion, .waiting-link, .bills li, .latest li, .figure, .card, .inset, .box, .notice, .block, .free-money, .txn, .txn-head, .to-check, .flow-line, .month')) {
       const outer = box.getBoundingClientRect()
       if (outer.width === 0) continue
       for (const text of box.querySelectorAll<HTMLElement>('span, strong, p, h2, dd, a, button')) {
@@ -92,3 +92,22 @@ export const faint = (page: Page) =>
     }
     return found
   })
+
+/** The text size set in the browser. Set it before the app is opened. */
+export async function setTextSize(page: Page, size: 16 | 32) {
+  const browser = await page.context().newCDPSession(page)
+  await browser.send('Page.setFontSizes', { fontSizes: { standard: size } })
+}
+
+/** What is wrong with the screen as it is now, at each width the design names. Nothing wrong is {}. */
+export async function faultsAtEveryWidth(page: Page) {
+  const all: Record<number, string[]> = {}
+  for (const width of [320, 390, 900, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    // The order can change with the width, a moment after it.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const found = await faults(page)
+    if (found.length > 0) all[width] = found
+  }
+  return all
+}

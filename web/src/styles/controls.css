@@ -115,6 +115,19 @@ legend {
   color: var(--muted);
   pointer-events: none;
 }
+.box > .icon:first-child {
+  flex: none;
+  margin-left: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.box > .icon:first-child + input {
+  padding-left: 8px;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 .box option,
 .box optgroup {
   background: var(--card);

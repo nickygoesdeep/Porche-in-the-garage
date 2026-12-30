@@ -15,6 +15,7 @@ async function world(where: Where): Promise<World> {
   await w.job('Groceries', 'spending', { target: usd(480) }, usd(300))
   await w.job('Emergency fund', 'goal', { target: usd(10000) }, usd(2500))
   await w.spend('Groceries', usd(340))
+  await w.spend(null, usd(12))
   await w.ready()
   return w
 }

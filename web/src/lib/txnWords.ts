@@ -20,7 +20,7 @@ export function txnWords(l: Ledger, t: Txn): Words[] {
   if (l.accounts.some((a) => a.id === t.accountId && isTracked(a.kind))) return [plain('Net worth only')]
   if (!t.counted) return [plain('History')]
   const names = t.splits.flatMap((s) => (s.jobId === null ? [] : (l.jobs.find((j) => j.id === s.jobId)?.name ?? 'A removed job')))
-  if (needsJob(l, t)) return [{ text: names.length > 0 ? 'Part needs a job' : 'Needs a job', tone: 'warning' }]
+  if (needsJob(l, t)) return [{ text: names.length > 0 ? 'Part needs a job' : 'Needs a job', tone: 'note' }]
   const jobs = names.length === 0 ? 'No job yet' : names.length === 1 ? names[0]! : `Split: ${names.join(', ')}`
-  return [plain(jobs), ...(t.confirmed ? [] : [plain('Not checked yet')])]
+  return [plain(jobs), ...(t.confirmed ? [] : [{ text: 'Not checked yet', tone: 'soon' } as const])]
 }

@@ -5,20 +5,6 @@
   .accounts {
     grid-template-columns: minmax(0, 1fr) 20rem;
   }
-  .activity {
-    grid-template-columns: 20rem minmax(0, 1fr);
-    gap: 24px;
-  }
-  .flow-months {
-    display: grid;
-    gap: 14px;
-  }
-  .filters,
-  .filters:not(.wide-only) {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px 14px;
-  }
   .landing {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-content: center;

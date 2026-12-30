@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { Icon } from './Icon.js'
+import { Icon, type IconName } from './Icon.js'
 
 const Problem = ({ id, children }: { id: string; children: string | undefined }) =>
   children ? (
@@ -11,17 +11,22 @@ const Problem = ({ id, children }: { id: string; children: string | undefined })
 
 interface TextFieldProps {
   label: string
+  /** Hides the label on screen when what stands in the box says it already. */
+  hideLabel?: boolean
   value: string
   onChange: (value: string) => void
   hint?: string
   error?: string | undefined
   /** `money` and `percent` bring up the number pad and show their sign. */
   type?: 'text' | 'money' | 'percent' | 'date'
+  /** What the box is for, inside it at the left. */
+  icon?: IconName
+  placeholder?: string
   /** A button inside the box, at the right. */
   end?: ReactNode
 }
 
-export function TextField({ label, value, onChange, hint, error, type = 'text', end }: TextFieldProps) {
+export function TextField({ label, hideLabel, value, onChange, hint, error, type = 'text', icon, placeholder, end }: TextFieldProps) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   // Large text puts the button on a line of its own, and what is beside it there belongs to the field too.
@@ -33,8 +38,11 @@ export function TextField({ label, value, onChange, hint, error, type = 'text', 
   const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ')
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} className={hideLabel ? 'unseen' : undefined}>
+        {label}
+      </label>
       <div className={type === 'money' || type === 'percent' ? `box ${type}-input` : 'box'} onMouseDown={press}>
+        {icon && <Icon name={icon} />}
         <input
           ref={input}
           id={id}
@@ -42,6 +50,7 @@ export function TextField({ label, value, onChange, hint, error, type = 'text', 
           inputMode={type === 'money' || type === 'percent' ? 'decimal' : undefined}
           autoComplete="off"
           maxLength={type === 'text' ? 100 : undefined}
+          placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={error ? true : undefined}
@@ -70,13 +79,15 @@ function cutChoice(select: HTMLSelectElement): string {
 
 interface SelectFieldProps {
   label: string
+  /** Hides the label on screen when the choices say what they are. */
+  hideLabel?: boolean
   value: string
   onChange: (value: string) => void
   error?: string | undefined
   children: ReactNode
 }
 
-export function SelectField({ label, value, onChange, error, children }: SelectFieldProps) {
+export function SelectField({ label, hideLabel, value, onChange, error, children }: SelectFieldProps) {
   const id = useId()
   const select = useRef<HTMLSelectElement>(null)
   const [cut, setCut] = useState('')
@@ -94,7 +105,9 @@ export function SelectField({ label, value, onChange, error, children }: SelectF
   }, [value, children])
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} className={hideLabel ? 'unseen' : undefined}>
+        {label}
+      </label>
       <div className="box">
         <select
           ref={select}

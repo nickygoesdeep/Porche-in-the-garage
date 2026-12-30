@@ -129,17 +129,6 @@ h3:focus {
 .narrow:not(.page) {
   width: 100%;
 }
-/* Two classes, so that no part's own display wins over them. */
-@media (min-width: 56.25em) {
-  .page .phone-only {
-    display: none;
-  }
-}
-@media (max-width: 56.1875em) {
-  .page .wide-only {
-    display: none;
-  }
-}
 .title {
   font-size: 1.25rem;
   font-weight: 600;
@@ -162,8 +151,9 @@ h3:focus {
 .title-row .title {
   flex: 1 1 8.75rem;
 }
-/* One short word, so that Settings stays beside it with large text. */
-.title-row p.title {
+/* One short word, so that what is beside it stays there on a narrow screen or with large text. */
+.title-row p.title,
+.title-row:has(> .actions) > .title {
   flex-basis: 5rem;
 }
 /* On a phone a quiet button beside the title is words only. */
@@ -218,8 +208,7 @@ h3:focus {
   .page > .legal-links {
     padding-inline: 4px;
   }
-  :is(.page, .decide) > .start-line,
-  .column > .links {
+  :is(.page, .decide) > .start-line {
     margin-left: -8px;
   }
   .page > .lead,

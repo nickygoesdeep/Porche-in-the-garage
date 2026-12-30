@@ -7,7 +7,7 @@ import { dismiss, loadDismissals } from '../../data/suggestions.js'
 import { removeJob } from '../../data/jobs.js'
 import { loadRules } from '../../data/rules.js'
 import { addTxns, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
-import { faults } from './faults.js'
+import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
 import { expect, heading, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
 
@@ -57,7 +57,8 @@ test.describe('the list', () => {
     await activity(page)
     await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toBeVisible()
     await expect(page.getByRole('heading', { level: 2, name: 'Yesterday' })).toBeVisible()
-    await expect(row(page, 'Corner Cafe')).toContainText('-$12.50')
+    await expect(row(page, 'Corner Cafe')).toContainText('$12.50')
+    await expect(row(page, 'Corner Cafe')).not.toContainText(/[-−]\$/)
     await expect(row(page, 'Corner Cafe')).toContainText('Dining')
     await expect(row(page, 'Lantern Books')).toContainText('Needs a job')
     await expect(row(page, 'Payroll')).toContainText('No job yet')
@@ -96,7 +97,7 @@ test.describe('the list', () => {
     await openFlow(page)
     const month = page.getByRole('region', { name: 'Money in and out' }).getByRole('listitem').first()
     await expect(month).toContainText('so far')
-    await expect(month).toContainText('In$900')
+    await expect(month).toContainText('In$900.00')
     await expect(month).toContainText('Out$12.50')
     await expect(month).toContainText('Difference+$887.50')
   })
@@ -116,8 +117,8 @@ test.describe('the list', () => {
     await activity(page)
     await openFlow(page)
     const flow = page.getByRole('region', { name: 'Money in and out' })
-    await expect(flow).toContainText('In$500')
-    await expect(flow).toContainText('Out$1,000')
+    await expect(flow).toContainText('In$500.00')
+    await expect(flow).toContainText('Out$1,000.00')
     await expect(flow).toContainText('1 possible transfer between your accounts is counted here')
     await flow.getByRole('link', { name: 'Check it' }).click()
     await button(page, "It's one transfer").click()
@@ -125,8 +126,8 @@ test.describe('the list', () => {
     expect(await figures()).toEqual(before)
     await page.getByRole('link', { name: 'Activity', exact: true }).first().click()
     await openFlow(page)
-    await expect(flow).toContainText('In$0')
-    await expect(flow).toContainText('Out$500')
+    await expect(flow).toContainText('In$0.00')
+    await expect(flow).toContainText('Out$500.00')
     await expect(flow).not.toContainText('possible transfer')
   })
 
@@ -160,6 +161,86 @@ test.describe('the list', () => {
     await network.setOffline(true)
     await expect(button(page, 'Add')).toBeDisabled()
   })
+
+  test('shows what was paid without a sign and money in with a plus, and says which', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
+    await add(w, 'Payroll', 900)
+    await signIn(page)
+    await activity(page)
+    await expect(row(page, 'Corner Cafe').locator('.amount')).toHaveText('$12.50')
+    await expect(row(page, 'Corner Cafe')).toHaveAccessibleName(/paid\s+\$12\.50$/)
+    await expect(row(page, 'Payroll').locator('.amount')).toHaveText('+$900.00')
+    await expect(row(page, 'Payroll')).toHaveAccessibleName(/money in\s+\+\$900\.00$/)
+    // The day is written once, however many rows it has.
+    await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toHaveCount(1)
+    await expect(page.locator('.day')).toHaveCount(1)
+  })
+
+  test('says a purchase with only part of it in a job still needs one, on its own page too', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    const splits = [{ jobId: w.jobs.Dining!, amount: usd(-30) }, { jobId: null, amount: usd(-20) }]
+    await addTxns(w.db, [{ accountId: w.accounts.Everyday!, date: today, amount: usd(-50), description: 'Greenleaf', merchant: 'Greenleaf', confirmed: true, counted: true, splits }], crypto.randomUUID())
+    await signIn(page)
+    await activity(page)
+    await expect(row(page, 'Greenleaf').locator('.words.note')).toHaveText('Part needs a job')
+    await openRow(page, 'Greenleaf')
+    await expect(page.locator('.facts')).toContainText('Part needs a job')
+  })
+
+  test('is a table with a side column on a desktop, and one column on a phone', async ({ page, backend, person }, { project }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    const isWide = project.name === 'desktop'
+    await expect(page.locator('.columns > .column')).toHaveCount(isWide ? 2 : 1)
+    await expect(page.locator('.txn-head')).toBeVisible({ visible: isWide })
+    for (const name of [/^Things to check/, 'Past imports', '"Always do this" rules']) await expect(page.getByRole('link', { name })).toHaveCount(1)
+    // One filled button, also with the form open.
+    const filled = page.locator('main .button:not(.outline, .text)')
+    await expect(filled).toHaveText(['Add'])
+    await button(page, 'Add').click()
+    await expect(filled).toHaveText(['Add it'])
+  })
+
+  test('keeps the search, and the place in it, when the window is made narrow', async ({ page, backend, person }, { project }) => {
+    test.skip(project.name !== 'desktop', 'a phone does not change width like this')
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    await page.getByLabel('Search').fill('cafe')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(button(page, 'Filters')).toBeVisible()
+    await expect(page.getByLabel('Search')).toHaveValue('cafe')
+    await expect(page.getByLabel('Search')).toBeFocused()
+  })
+
+  test('shows the whole focus ring on a row', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    await page.getByLabel('Search').focus()
+    await page.keyboard.press('Tab')
+    await row(page, 'Corner Cafe').focus()
+    expect(await row(page, 'Corner Cafe').evaluate((e) => getComputedStyle(e).outlineOffset)).toBe('-2px')
+  })
+
+  for (const size of [16, 32] as const) {
+    test(`fits every width with text of ${size}px`, async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
+      await add(w, 'Greenleaf Grocery', -1234.56)
+      await add(w, 'Payroll', 2150)
+      await setTextSize(page, size)
+      await signIn(page)
+      await activity(page)
+      await openFlow(page)
+      expect(await faultsAtEveryWidth(page), 'Activity').toEqual({})
+    })
+  }
 })
 
 test.describe('adding by hand', () => {
@@ -218,7 +299,7 @@ test.describe('adding by hand', () => {
     await page.getByLabel('Who was it from?').fill('Payroll')
     await page.getByLabel('Amount', { exact: true }).fill('250')
     await button(page, 'Add it').click()
-    await expect(row(page, 'Payroll')).toContainText('+$250')
+    await expect(row(page, 'Payroll')).toContainText('+$250.00')
     expect(await w.free()).toBe(free + usd(250))
   })
 

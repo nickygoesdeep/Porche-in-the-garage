@@ -1,9 +1,5 @@
 /* Activity */
-.activity,
-.activity-side,
-.activity-main,
 .questions,
-.day,
 .filter-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -13,22 +9,39 @@
 .questions {
   gap: 28px;
 }
-.day {
-  gap: 8px;
+/* The lines above the list: what is waiting, and what came in and went out */
+.line-links {
+  gap: 0;
+  padding-block: 6px;
 }
-.day h2 {
-  font-size: 1rem;
+.line-links:empty {
+  display: none;
 }
-/* A long list is only laid out where it can be seen. */
-.day {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 160px;
+.line-links > * + * {
+  border-top: 1px solid var(--line);
 }
+.line-links > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 50px;
+  padding: 8px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.line-links strong {
+  font-weight: 400;
+}
+.line-links .icon:last-child {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+
+/* Rows of purchases */
 .txns {
   gap: 0;
-}
-.card.txns {
-  padding: 2px var(--pad);
 }
 .txns > li {
   padding: 4px 0;
@@ -36,41 +49,182 @@
 .txns > li + li {
   border-top: 1px solid var(--line);
 }
+/* Rows elsewhere (Things to check, import) fold when narrow too, but only this list becomes a table. */
+.txns:not(.day *) {
+  container-type: inline-size;
+}
+.activity-list {
+  container: list / inline-size;
+  gap: 0;
+  padding-block: 4px;
+}
+.day,
+.txn-head {
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 0 8px;
+}
+/* A long list is only laid out where it can be seen. */
+.day {
+  display: grid;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3.75rem;
+}
+.day + .day {
+  border-top: 1px solid var(--line);
+}
+.day h2 {
+  padding-top: 11px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+/* The rows of one day stand together, with no line between them. */
+.day .txns > li {
+  padding: 0;
+  border: 0;
+}
 .txn {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  min-height: 52px;
-  padding: 8px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  column-gap: 12px;
+  min-height: 56px;
+  padding: 9px 0;
   color: inherit;
   text-decoration: none;
 }
-.txn > * {
+.txn > *,
+.txn-about > * {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.txn strong,
-.txn-end > * {
-  display: block;
+.txn-name {
+  font-weight: 400;
 }
-.txn strong {
-  font-weight: 600;
-}
-.txn-end {
-  flex: none;
-  max-width: 55%;
-  text-align: right;
-}
-.txn-end .words {
-  display: flex;
-  justify-content: flex-end;
+.txn-about,
+.txn-more,
+.txn-amount .words {
+  color: var(--muted);
   font-size: 0.875rem;
 }
-.txn-end .words .icon {
-  width: 1rem;
-  height: 1rem;
-  margin-top: 2px;
+.txn-about .words {
+  display: inline;
+}
+.txn-about .words .icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.txn-about .words .icon,
+.txn-more .words .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.txn-more .words {
+  display: flex;
+  gap: 4px;
+}
+.txn-more .words .icon {
+  margin-top: 0.175rem;
+}
+.txn-amount {
+  grid-area: 1 / 2 / span 3;
+  align-self: center;
+  text-align: right;
+  white-space: nowrap;
+}
+.txn-amount > *:not(.unseen) {
+  display: block;
+}
+.txn .amount {
+  font-weight: 400;
+}
+.txn .dot,
+.txn-head {
+  display: none;
+}
+/* A day cuts off what is outside it. */
+.day .txn:focus-visible {
+  outline-offset: -2px;
+}
+/* With large text the date goes over its rows, and an amount under its name. */
+@container (max-width: 18rem) {
+  .day {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 14rem) {
+  .txn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .txn-amount {
+    grid-area: auto;
+    text-align: left;
+  }
+}
+@container list (min-width: 40rem) {
+  .txn-head {
+    display: grid;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+  .txn-head > div,
+  .day .txn {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2.5fr) minmax(0, 2fr) 8rem;
+    column-gap: 12px;
+  }
+  .txn-head span:last-child {
+    text-align: right;
+  }
+  .day h2 {
+    padding-top: 15px;
+  }
+  .day .txn {
+    align-items: center;
+    min-height: 50px;
+    padding: 4px 0;
+  }
+  .day .txns > li + li {
+    border-top: 1px solid var(--line);
+  }
+  .txn-about {
+    display: contents;
+  }
+  .txn-job {
+    color: var(--ink);
+    font-size: 1rem;
+  }
+  .txn-job .words {
+    color: inherit;
+  }
+  .txn-comma {
+    display: none;
+  }
+  .txn .dot {
+    display: inline-block;
+    margin-right: 6px;
+  }
+  /* What is still to look at stands under the job, and everything else in the middle of the two. */
+  .day .txn > *,
+  .txn-about > * {
+    grid-row: 1 / span 2;
+  }
+  .day .txn > .txn-more {
+    grid-area: 2 / 2;
+    align-self: start;
+  }
+  .txn:has(> .txn-more) .txn-job {
+    grid-row: 1;
+    align-self: end;
+  }
+  .txn:has(.dot) > .txn-more {
+    padding-left: calc(0.625rem + 6px);
+  }
+  .day .txn > .txn-amount {
+    grid-column: 4;
+  }
 }
 .to-check {
   display: flex;
@@ -84,21 +238,22 @@
   overflow-wrap: anywhere;
 }
 .to-check > .icon:first-child {
-  color: var(--warning);
+  color: var(--muted);
 }
+/* Their words are 20px apart, and in line with the title. */
 .links {
-  margin: 0 -12px;
+  gap: 0;
+  margin-left: -6px;
 }
-.filters:not(.wide-only) {
+.links > .button {
+  padding-inline: 9px;
+}
+.filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
-.flow-months:not(.wide-only) {
-  display: grid;
-  gap: 14px;
-}
-.flow-months p > .button.text {
+.cash-flow p > .button.text {
   display: flex;
   width: fit-content;
   margin: 0 0 0 -12px;
@@ -106,13 +261,13 @@
 .flow-line {
   display: flex;
   align-items: center;
+  gap: 10px;
   width: 100%;
-  min-height: 44px;
-  padding: 0;
+  min-height: 50px;
+  padding: 8px 0;
   border: 0;
   background: none;
   color: inherit;
-  font: inherit;
   text-align: left;
   cursor: pointer;
 }
@@ -121,18 +276,26 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.flow-line .hint {
-  display: block;
-}
-/* Points down while there is more to open, and up once it is. */
 .flow-line .icon {
   flex: none;
-  transform: rotate(90deg);
 }
-.flow-line[aria-expanded='true'] .icon {
-  transform: rotate(-90deg);
+.line-links .cash-flow > :last-child:not(.flow-line) {
+  margin-bottom: 14px;
 }
-.flow-months > .button.text,
+/* As a panel it has a line under its heading, and one over its last words. */
+.cash-flow > h2:not(.unseen) + ul {
+  margin-top: -5px;
+  padding-top: 12px;
+}
+.cash-flow > h2:not(.unseen) + ul,
+.card.cash-flow > .hint {
+  border-top: 1px solid var(--line);
+}
+.card.cash-flow > .hint {
+  margin-top: -2px;
+  padding-top: 14px;
+}
+.cash-flow > .button.text,
 .field > .button.text,
 .card > .actions > .button.text:first-child,
 .part > .actions > .button.text:first-child {
@@ -155,7 +318,11 @@ input[type='file']::file-selector-button {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
+}
+/* As tall as the box beside it. */
+.search-row > .button {
+  min-height: 46px;
 }
 .search-row > .field {
   flex: 1 1 11.25rem;
@@ -163,10 +330,16 @@ input[type='file']::file-selector-button {
 .filter-bar > .button.text {
   margin: -8px 0 -8px -12px;
 }
+.month {
+  container-type: inline-size;
+}
 .month + .month {
-  margin-top: 14px;
-  padding-top: 14px;
+  margin-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
+}
+.month h3 {
+  font-weight: 500;
 }
 .month dl {
   margin: 6px 0 0;
@@ -180,6 +353,7 @@ input[type='file']::file-selector-button {
 }
 .month dt {
   color: var(--muted);
+  font-size: 0.875rem;
 }
 .month dd {
   display: flex;
@@ -188,25 +362,48 @@ input[type='file']::file-selector-button {
   justify-content: flex-end;
   gap: 4px 10px;
   margin: 0;
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.month .amount {
+  min-width: 6rem;
+  font-weight: 400;
+  text-align: right;
+}
+/* With large text an amount goes under its name, not over it. */
+@container (max-width: 12rem) {
+  .month dl div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .month dd {
+    justify-content: start;
+  }
+  .month .amount {
+    min-width: 0;
+    text-align: left;
+  }
 }
 .track {
   flex: 1 1 3.75rem;
-  height: 0.875rem;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
 }
 .bar {
   display: block;
   height: 100%;
   min-width: 2px;
-  border: 1.5px solid var(--ink);
-  border-radius: 5px;
+  border-radius: 3px;
+  background: var(--muted);
 }
-.bar.in {
-  background: var(--spending);
-}
-.bar.out {
-  background: var(--bill);
+/* Colours of our own are taken away there. */
+@media (forced-colors: active) {
+  .track {
+    border: 1px solid CanvasText;
+  }
+  .bar {
+    background: CanvasText;
+  }
 }
 .effects,
 .notes {
@@ -282,3 +479,38 @@ input[type='file']::file-selector-button {
   padding: 0;
 }
 
+@media (min-width: 56.25em) {
+  /* Search and what to narrow by, on one line where there is room */
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: -4px;
+  }
+  .search-row {
+    flex: 2 1 11rem;
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 5 1 32rem;
+    gap: 8px;
+  }
+  /* Wide enough for "All accounts" beside its arrow. */
+  .filters > .field {
+    flex: 1 1 0;
+    min-width: 9rem;
+  }
+  .filters > .choice {
+    flex: none;
+    min-height: 46px;
+    padding-block: 12px;
+  }
+  .activity-list + .hint {
+    margin-top: -6px;
+  }
+  .line-links {
+    padding-block: 8px;
+  }
+}
