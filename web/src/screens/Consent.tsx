@@ -32,13 +32,17 @@ export function Consent() {
         {view.kind === 'loading' && <p role="status">Loading...</p>}
         {view.kind === 'error' && (
           <div className="card">
-            <Problem>{view.message}</Problem>
-            {view.canRetry && (
-              <button className="button outline" onClick={load}>
-                Try again
-              </button>
+            {view.canRetry ? (
+              <>
+                <Problem>{view.message}</Problem>
+                <button className="button outline" onClick={load}>
+                  Try again
+                </button>
+                <OpenSettings />
+              </>
+            ) : (
+              <NoWayOn problem={view.message} />
             )}
-            <OpenSettings />
           </div>
         )}
         {view.kind === 'signed-out' && <SignInFirst error={view.error} />}
@@ -79,6 +83,13 @@ const OpenSettings = () => (
   </p>
 )
 
+const NoWayOn = ({ problem }: { problem: string }) => (
+  <div>
+    <Problem>{problem}</Problem>
+    <OpenSettings />
+  </div>
+)
+
 /** The end of it, in place of the question. Focus moves here, because the buttons are gone. */
 function Outcome({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -90,7 +101,8 @@ function Outcome({ children }: { children: ReactNode }) {
   )
 }
 
-function Address({ url }: { url: string }) {
+/** Where the answer goes, what is odd about it, and then anything more to say. */
+function Address({ url, children }: { url: string; children?: ReactNode }) {
   const { where, address, isLookAlike, isShortened } = describeAddress(url)
   return (
     <>
@@ -104,8 +116,13 @@ function Address({ url }: { url: string }) {
           <dd className="address">{address}</dd>
         </div>
       </dl>
-      {isShortened && <p className="hint">This address is very long, so only its start is shown.</p>}
-      {isLookAlike && <Problem isNote>This name uses letters that can pass for others, so it may be made to look like a site you know.</Problem>}
+      {(isShortened || isLookAlike || children) && (
+        <div className="near">
+          {isShortened && <p className="hint">This address is very long, so only its start is shown.</p>}
+          {isLookAlike && <Problem isNote>This name uses letters that can pass for others, so it may be made to look like a site you know.</Problem>}
+          {children}
+        </div>
+      )}
     </>
   )
 }
@@ -140,8 +157,7 @@ function Ask({ request }: { request: ConsentRequest }) {
   if (problem !== null) {
     return (
       <Outcome>
-        <Problem>{problem}</Problem>
-        <OpenSettings />
+        <NoWayOn problem={problem} />
       </Outcome>
     )
   }
@@ -149,35 +165,43 @@ function Ask({ request }: { request: ConsentRequest }) {
     const { name } = request
     return (
       <Outcome>
-        <p>
-          {sent.choice === 'none' ? `You turned ${name} down.` : sent.choice === 'read' ? `You let ${name} look.` : `You let ${name} look and suggest.`} Settings
-          shows what it may do now.
-        </p>
-        <p>
-          <a href={sent.goTo}>Go to the app</a>, if it didn't open by itself.
-        </p>
-        <OpenSettings />
+        <div className="near">
+          <p>
+            {sent.choice === 'none' ? `You turned ${name} down.` : sent.choice === 'read' ? `You let ${name} look.` : `You let ${name} look and suggest.`} Settings
+            shows what it may do now.
+          </p>
+          <div>
+            <p>
+              <a href={sent.goTo}>Go to the app</a>, if it didn't open by itself.
+            </p>
+            <OpenSettings />
+          </div>
+        </div>
       </Outcome>
     )
   }
   return (
     <>
       <div className="card">
-        <p>
-          An app calling itself <strong>{request.name}</strong> wants to connect to the money of <Email>{request.email}</Email>.
-        </p>
-        <p className="hint">That is the name it gave. We can't check that it's true, so connect it only if you started this yourself.</p>
+        <div className="near">
+          <p>
+            An app calling itself <strong>{request.name}</strong> wants to connect to the money of <Email>{request.email}</Email>.
+          </p>
+          <p className="hint">That is the name it gave. We can't check that it's true, so connect it only if you started this yourself.</p>
+        </div>
         <Address url={request.backTo} />
       </div>
       <div className="card">
         <RadioField legend="What may it do?" options={ACCESS_OPTIONS} value={access} onChange={setAccess} />
-        <p>{NEVER}</p>
-        <p>{WHO_YOU_ARE}</p>
-        <p className="hint">What it reads goes to the company that runs it, and is then under that company's terms. You can disconnect it in Settings.</p>
-        <p className="hint">
-          What it suggests is kept here until you delete your account, without its changes if you decline it. Disconnecting it or deleting something here
-          doesn't delete what that company already has.
-        </p>
+        <div className="near">
+          <p>{NEVER}</p>
+          <p>{WHO_YOU_ARE}</p>
+          <p className="hint">What it reads goes to the company that runs it, and is then under that company's terms. You can disconnect it in Settings.</p>
+          <p className="hint">
+            What it suggests is kept here until you delete your account, without its changes if you decline it. Disconnecting it or deleting something here
+            doesn't delete what that company already has.
+          </p>
+        </div>
       </div>
       <div className="actions end">
         <button className="button" disabled={busy} onClick={() => void decide(access)}>
@@ -198,8 +222,10 @@ function Returning({ url }: { url: string }) {
   if (stopped) {
     return (
       <Outcome>
-        <p>You weren't sent on. To end an app's access for good, disconnect it in Settings.</p>
-        <OpenSettings />
+        <div className="near">
+          <p>You weren't sent on. To end an app's access for good, disconnect it in Settings.</p>
+          <OpenSettings />
+        </div>
       </Outcome>
     )
   }
@@ -207,12 +233,13 @@ function Returning({ url }: { url: string }) {
     <>
       <p className="lead">An app you said yes to before wants to sign in again. Continue only if you started this yourself.</p>
       <div className="card">
-        <Address url={url} />
-        <p>Continuing doesn't change what it may do. Settings shows that, under Connected AIs.</p>
-        <p>
-          If the app can't see your money afterwards, look for "Finish disconnecting" beside its name in Settings and press it. Then connect it again from the app.
-        </p>
-        <OpenSettings />
+        <Address url={url}>
+          <p>Continuing doesn't change what it may do. Settings shows that, under Connected AIs.</p>
+          <p>
+            If the app can't see your money afterwards, look for "Finish disconnecting" beside its name in Settings and press it. Then connect it again from the app.
+          </p>
+          <OpenSettings />
+        </Address>
       </div>
       <div className="actions end">
         <button className="button" onClick={() => window.location.assign(url)}>

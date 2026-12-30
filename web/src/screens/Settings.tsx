@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { AccountTools } from '../lib/accountTools.js'
 import { useApp } from '../lib/app.js'
 import { linkTo } from '../lib/useRoute.js'
@@ -29,8 +29,10 @@ export function Settings({ tools }: { tools: AccountTools }) {
           <div className="column">
             <section className="card" aria-labelledby="check-in-day">
               <h2 id="check-in-day">Your check-in day</h2>
-              <CheckinDay />
-              <CheckinReminder />
+              <div className="near">
+                <CheckinDay />
+                <CheckinReminder />
+              </div>
             </section>
             <section className="card" aria-labelledby="timezone">
               <h2 id="timezone">Your timezone</h2>
@@ -53,19 +55,22 @@ export function Settings({ tools }: { tools: AccountTools }) {
 }
 
 /** In place of Settings when the money couldn't be loaded. Nothing here shows or guesses at any of it. */
-export const AccountOnly = ({ tools, problem }: { tools: AccountTools; problem: ReactNode }) => (
-  <>
-    <Title>Your account</Title>
-    <Notices />
-    <div className="column settings">
-      {problem}
-      <ConnectedAis tools={tools} loadedAt={null} waiting={0} />
-      <YourData tools={tools} />
-      <Leaving tools={tools} />
-      <LegalLinks />
-    </div>
-  </>
-)
+export function AccountOnly({ tools, problem }: { tools: AccountTools; problem: (quiet: boolean) => ReactNode }) {
+  const [isFormOpen, setFormOpen] = useState(false)
+  return (
+    <>
+      <Title>Your account</Title>
+      <Notices />
+      <div className="column settings">
+        {problem(isFormOpen)}
+        <ConnectedAis tools={tools} loadedAt={null} waiting={0} onForm={setFormOpen} />
+        <YourData tools={tools} />
+        <Leaving tools={tools} />
+        <LegalLinks />
+      </div>
+    </>
+  )
+}
 
 const YourData = ({ tools }: { tools: AccountTools }) => (
   <section className="card" aria-labelledby="your-data">

@@ -81,6 +81,20 @@ test.describe('how Settings is laid out', () => {
     await expect(parts(page)).toHaveText(['Connected AIs', 'Your data', 'Leaving'])
   })
 
+  test('"Delete your account" starts at the left when it takes two lines', async ({ page }) => {
+    await setTextSize(page, 32)
+    await page.setViewportSize({ width: 320, height: 844 })
+    await signIn(page)
+    await page.getByRole('link', { name: 'Settings' }).click()
+    const lines = await page.getByRole('link', { name: 'Delete your account' }).evaluate((link) => {
+      const words = document.createRange()
+      words.selectNodeContents(link)
+      return [...words.getClientRects()].map((r) => Math.round(r.left))
+    })
+    expect(lines.length).toBeGreaterThan(1)
+    expect(new Set(lines).size).toBe(1)
+  })
+
   for (const text of [16, 32] as const) {
     test(`Settings, connecting an AI and deleting an account fit every width with text of ${text}px`, async ({ page, backend, person }) => {
       await setTextSize(page, text)
@@ -1550,6 +1564,22 @@ test.describe('when the money cannot be loaded', () => {
     expect(backend.consents(person)).toEqual([])
     await button(page, 'Sign out').click()
     await expect(button(page, 'Continue with Google')).toBeVisible()
+  })
+
+  test('"Try again" is filled only while no form is open', async ({ page, backend, person, network }) => {
+    await failing({ page, backend, person, network })
+    await expect(button(page, 'Disconnect Helper')).toBeVisible()
+    expect(await filled(page)).toEqual(['Try again'])
+    await button(page, 'Disconnect Helper').click()
+    expect(await filled(page)).toEqual(['Disconnect'])
+    await button(page, 'Keep it').click()
+    expect(await filled(page)).toEqual(['Try again'])
+    await button(page, 'Change what Helper may do').click()
+    await page.getByRole('radio', { name: /^Can look(?! and)/ }).check()
+    expect(await filled(page)).toEqual([])
+    await button(page, 'Save').click()
+    await expect(ais(page).getByText('Helper can now only look.')).toBeVisible()
+    expect(await filled(page)).toEqual(['Try again'])
   })
 
   /** A save from before the app was closed, that can't be found out about. */

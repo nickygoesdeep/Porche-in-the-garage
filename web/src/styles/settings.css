@@ -4,14 +4,20 @@
   margin: -8px 0 -8px -12px;
   text-align: left;
 }
+/* What belongs together in a panel or a form */
+.near {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
 /* The panels of Settings and of deleting an account. What follows a heading stands close under it. */
-.settings .card > h2 + :is(p, ul, form) {
-  margin-top: -6px;
+.settings .card > h2 {
+  margin-bottom: -6px;
 }
 .settings .card > p + form {
   margin-top: 4px;
 }
-.settings .card > p + .actions {
+.settings .card > p + :is(.actions, .near) {
   margin-top: 2px;
 }
 /* In line with the button above it where it has no room beside it. */
@@ -20,20 +26,11 @@
 }
 .settings .card > .actions:not(.even) > .button.text {
   margin-left: -12px;
-}
-.settings .even + .hint {
-  margin-top: -4px;
-}
-.settings .days + p,
-.settings .field + .hint {
-  margin-top: -8px;
+  text-align: left;
 }
 .settings form > div[aria-live] {
   display: grid;
   gap: 8px;
-}
-.settings .card > form + div > .start-line {
-  margin-top: -12px;
 }
 .settings .words.good {
   font-weight: 400;
@@ -92,9 +89,20 @@
     padding-block: 6px;
   }
 }
-/* What follows brings a line of its own. */
-.go-line + :is(.go-line, .changes) {
-  margin-top: -12px;
+/* The AIs and what follows them. Each brings a line and space of its own. */
+.agent-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.agent-lines > [role='status']:not(:empty) {
+  padding-block: 12px;
+}
+.agent-lines > [role='status']:last-child {
+  padding-bottom: 0;
+}
+/* It stays there for what is said later, but takes no room. */
+.agent-lines:not(:has(> :not(:empty))) {
+  position: absolute;
 }
 .agents {
   display: grid;
@@ -132,10 +140,7 @@
 .agents > li > .panel {
   margin-top: 14px;
 }
-/* The next line, or the end of the panel, brings the space under the last one. */
-.agents:not(:empty) + [role='status']:empty + .go-line {
-  margin-top: -12px;
-}
+/* The end of the panel brings the space under the last one. */
 .agents:has(+ [role='status']:empty:last-child) > li:last-child {
   padding-bottom: 0;
 }
@@ -178,7 +183,7 @@
 .consent .facts:first-child {
   margin-top: -12px;
 }
-.consent .hint + .facts {
+.consent .near + .facts {
   margin-top: 2px;
   border-top: 1px solid var(--line);
 }
@@ -191,30 +196,24 @@
   font-weight: 400;
   text-align: left;
 }
-.consent .card > p + p {
-  margin-top: -4px;
-}
 .consent legend {
   margin-bottom: 0;
   font-size: 1rem;
   font-weight: 600;
 }
-.consent .field + p {
+.consent .field + .near {
   margin-top: 2px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 /* Links on lines of their own, 44 high */
-.consent .card > p > a {
+.consent .card p > a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
   text-decoration: none;
 }
-.consent .card > :is([role='alert'], p:has(> a)) + p:has(> a) {
-  margin-top: -12px;
-}
-.consent .card > p:has(> a):last-child {
+.consent .card p:has(> a):last-child {
   margin-bottom: -12px;
 }
 .was {

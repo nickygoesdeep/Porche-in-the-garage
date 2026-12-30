@@ -140,7 +140,7 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
           {isDeleting ? (
             <DeleteAccount tools={alone} {...deletion} />
           ) : route.startsWith('/settings') ? (
-            <AccountOnly tools={alone} problem={<LoadFailed isOnline={isOnline} onRetry={() => void refresh()} />} />
+            <AccountOnly tools={alone} problem={(quiet) => <LoadFailed isOnline={isOnline} onRetry={() => void refresh()} quiet={quiet} />} />
           ) : (
             <>
               <Title>Something went wrong</Title>
@@ -214,10 +214,10 @@ function SignedIn({ db, userId, deletion }: SignedInProps) {
   )
 }
 
-const LoadFailed = ({ isOnline, onRetry }: { isOnline: boolean; onRetry: () => void }) => (
+const LoadFailed = ({ isOnline, onRetry, quiet }: { isOnline: boolean; onRetry: () => void; quiet?: boolean }) => (
   <section className="card" aria-label="Loading your money">
     <Problem>Your money couldn't be loaded{isOnline ? '' : ", because you're offline"}. That doesn't change or delete anything.</Problem>
-    <button className="button" onClick={onRetry}>
+    <button className={quiet ? 'button outline' : 'button'} onClick={onRetry}>
       Try again
     </button>
   </section>

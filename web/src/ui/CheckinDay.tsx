@@ -33,8 +33,10 @@ export function CheckinDay() {
         })
       }
     >
-      <DayChoice value={day} onChange={(value) => (setChosen(value), clear())} />
-      <p aria-live="polite">{isOpen ? 'Your check-in is ready now.' : `Your next check-in is ${longDay(dueDate, today)}.`}</p>
+      <div className="near">
+        <DayChoice value={day} onChange={(value) => (setChosen(value), clear())} />
+        <p aria-live="polite">{isOpen ? 'Your check-in is ready now.' : `Your next check-in is ${longDay(dueDate, today)}.`}</p>
+      </div>
       <div aria-live="polite">
         <PlaceLost dueDate={dueDate} />
       </div>

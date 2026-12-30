@@ -17,9 +17,11 @@ export function CheckinWait({ onStart }: { onStart: () => void }) {
       <p className="lead">It opens that day and stays open until you've done it.</p>
       <Notices />
       {canStartEarly(due, today) && (
-        <button type="button" className="button" onClick={onStart}>
-          Do it now instead
-        </button>
+        <div className="actions end">
+          <button type="button" className="button" onClick={onStart}>
+            Do it now instead
+          </button>
+        </div>
       )}
       <CheckinReminder />
     </>

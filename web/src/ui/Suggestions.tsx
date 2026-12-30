@@ -4,7 +4,7 @@ import { formatCents } from '../../../core/src/money.js'
 import { suggest, type Suggestion } from '../../../core/src/suggest.js'
 import { exact } from '../lib/amounts.js'
 import { useApp } from '../lib/app.js'
-import { moveSteps } from '../lib/moveSteps.js'
+import { moveSteps, offersAll } from '../lib/moveSteps.js'
 import { withKeys } from '../lib/suggestionKeys.js'
 import type { SaidState } from '../lib/useSaid.js'
 import { useSave } from '../lib/useSave.js'
@@ -39,7 +39,7 @@ export function Suggestions({ say }: Pick<SaidState, 'say'>) {
               <SuggestionRow key={key} suggestion={suggestion} locked={placeAll.busy} onPlaced={(text) => placed(text, i)} />
             ))}
           </ul>
-          {suggestions.length > 1 && (
+          {offersAll(suggestions) && (
             <button
               className={isTakingBack ? 'button' : 'button outline'}
               disabled={readOnly || placeAll.busy}

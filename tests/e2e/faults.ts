@@ -59,20 +59,20 @@ export const faults = (page: Page) =>
     }
     // Where letters can be, line by line: from the top of a capital to the foot of a g. Boxes may touch or overlap a little where lines stand close.
     const pen = document.createElement('canvas').getContext('2d')!
-    const lines: { text: Text; left: number; right: number; top: number; bottom: number }[] = []
+    const lines: { text: Text; isTab: boolean; left: number; right: number; top: number; bottom: number }[] = []
     const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     while (all.nextNode()) {
       const text = all.currentNode as Text
       const element = text.parentElement!
-      // The tabs stand over the page, which scrolls under them.
-      if (!text.data.trim() || element.closest('.unseen, nav, option, script, style') || !element.checkVisibility({ contentVisibilityAuto: true })) continue
+      if (!text.data.trim() || element.closest('.unseen, option, script, style') || !element.checkVisibility({ contentVisibilityAuto: true })) continue
       const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(element)
+      const isTab = element.closest('nav') !== null
       pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`
       const ink = pen.measureText('Hg')
       const range = document.createRange()
       range.selectNodeContents(text)
       for (const r of range.getClientRects()) {
-        const line = { text, left: r.left, right: r.right, top: r.top + ink.fontBoundingBoxAscent - ink.actualBoundingBoxAscent, bottom: r.top + ink.fontBoundingBoxAscent + ink.actualBoundingBoxDescent }
+        const line = { text, isTab, left: r.left, right: r.right, top: r.top + ink.fontBoundingBoxAscent - ink.actualBoundingBoxAscent, bottom: r.top + ink.fontBoundingBoxAscent + ink.actualBoundingBoxDescent }
         // What a box cuts off isn't drawn.
         for (let e: Element | null = element; e && e !== document.body; e = e.parentElement) {
           if (getComputedStyle(e).overflowX === 'visible') continue
@@ -89,6 +89,8 @@ export const faults = (page: Page) =>
     lines.forEach((a, i) => {
       for (const b of lines.slice(i + 1)) {
         if (b.top > a.bottom - 1) break
+        // The page scrolls under the tabs, so its words may be where theirs are. Two of the tabs' own words may not.
+        if (a.isTab !== b.isTab) continue
         if (a.text !== b.text && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1) found.push(`lies on other text: ${b.text.data} on ${a.text.data}`)
       }
     })

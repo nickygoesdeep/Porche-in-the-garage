@@ -110,7 +110,10 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
         <h2 id="confirm">Delete it</h2>
         <p className="hint">If it's more than ten minutes since you signed in, you'll be asked to sign in with Google again first.</p>
         <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
-          <TextField label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} error={error} />
+          <div className="near">
+            <TextField label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} error={error} />
+            {isOffline && <p className="hint">You're offline, so this can't be done now.</p>}
+          </div>
           {outcome === 'sign_in_again' && <Problem isNote>This needs a more recent sign-in. To go on, sign in with Google again, then finish here.</Problem>}
           {isNotRenewed && !tried && !failure && <Problem>That sign-in with Google didn't finish. To go on, sign in with Google again, then finish here.</Problem>}
           {outcome === 'not_deleted' && <Problem>That was refused, so your account was not deleted. You can try again.</Problem>}
@@ -118,7 +121,6 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
             <Problem>We couldn't confirm that your account was deleted. It may or may not be gone. It's safe to press the button again to find out.</Problem>
           )}
           {failure && <Problem>{failure}</Problem>}
-          {isOffline && <p className="hint">You're offline, so this can't be done now.</p>}
           <div className="actions">
             {mustSignIn ? (
               <button type="button" className="button" onClick={() => void signInAgain()}>

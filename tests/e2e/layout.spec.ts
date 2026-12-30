@@ -29,6 +29,15 @@ test('the checks see text lying on other text, and not lines that stand close', 
   expect(await faults(page)).toEqual(['lies on other text: Since the first day on Net worth'])
 })
 
+test('the checks see tabs whose words lie on each other, and not the page going under the tabs', async ({ page }) => {
+  const tabs = (space: number) => `<nav style="position: fixed; inset: 0 0 auto; font: 16px/1.4 Arial"><a href="/" style="display: block; height: 44px">Accounts</a><a href="/" style="display: block; height: 44px; margin-top: ${space}px">Settings</a></nav>`
+  const under = '<main style="font: 16px/1.4 Arial"><p style="margin: 0">Net worth</p></main>'
+  await page.setContent(PHONE + under + tabs(0))
+  expect(await faults(page)).toEqual([])
+  await page.setContent(PHONE + under + tabs(-40))
+  expect(await faults(page)).toEqual(['lies on other text: Settings on Accounts'])
+})
+
 test('nothing spills and every target is big enough, with long names and uneven amounts', async ({ page }) => {
   await signIn(page)
   await addAccount(page, 'Checking', `Everyday ${'account '.repeat(8)}`.trim(), '1,234,567.89')

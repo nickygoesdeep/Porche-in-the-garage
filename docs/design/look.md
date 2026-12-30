@@ -78,7 +78,7 @@ Amounts in lists sit at the right and never wrap. A minus there is a real minus 
 - **Notice** (`.notice`): a panel under the title with an icon, words, and its actions as teal words.
 - **Question in place** (`.inset`): opens under what it is about, in the same panel. No pop-up windows.
 - **Icons** (`.icon`): one thin line style, sized in `rem`, all in `web/src/ui/Icon.tsx`.
-- **Focus** (`:focus-visible`): a 2px `--action-text` outline, 2px away; on a field it is around the whole `.box`, and on a row of the job lists it touches the row, so that it never crosses the heading above.
+- **Focus** (`:focus-visible`): a 2px `--action-text` outline, 2px away; on a field it is around the whole `.box`, on a row of the job lists it touches the row, and on a line of the accounts list it is drawn just inside the line, so that it never crosses the heading above.
 - **Movement** (`.block`): only the map settling, and off when the device asks for reduced motion.
 
 ## Money map

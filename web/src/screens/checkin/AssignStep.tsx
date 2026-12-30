@@ -2,7 +2,9 @@ import { shortBills } from '../../../../core/src/checkin.js'
 import { formatDay } from '../../../../core/src/dates.js'
 import { summary } from '../../../../core/src/ledger.js'
 import { formatCents } from '../../../../core/src/money.js'
+import { suggest } from '../../../../core/src/suggest.js'
 import { useApp } from '../../lib/app.js'
+import { offersAll } from '../../lib/moveSteps.js'
 import { GiveMoney } from '../../ui/GiveMoney.js'
 import { NoJobs } from '../../ui/NoJobs.js'
 import { Notices } from '../../ui/Notices.js'
@@ -17,6 +19,8 @@ export function AssignStep({ nav }: { nav: Nav }) {
   const { noJobYet } = summary(ledger)
   const bills = shortBills(ledger, today)
   const leave = noJobYet > 0 ? `Leave ${formatCents(noJobYet)} for later` : noJobYet < 0 ? 'Sort this out later' : undefined
+  // "Take it all back" is the filled button while it shows.
+  const isTakingAllBack = noJobYet < 0 && offersAll(suggest(ledger, today))
   return (
     <>
       <Title>Give your money jobs</Title>
@@ -45,7 +49,7 @@ export function AssignStep({ nav }: { nav: Nav }) {
           )
         }
       />
-      <StepActions nav={nav} leave={leave} quiet={noJobYet < 0} />
+      <StepActions nav={nav} leave={leave} quiet={isTakingAllBack} />
     </>
   )
 }

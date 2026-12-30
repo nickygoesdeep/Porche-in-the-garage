@@ -707,6 +707,28 @@ test('an amount being typed keeps its place when the idea it is under goes', asy
   await expect(page.getByLabel('Spend no more than')).toHaveValue('75')
 })
 
+test('it keeps its place too when another idea stood after that one', async ({ page, backend, person, clock }) => {
+  const w = await world({ backend, person })
+  await clock.to('2027-01-10T18:00:00Z', w)
+  await spend(w, 79)
+  await w.job('Trip', 'goal', { target: usd(500) })
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  const ideas = page.getByRole('radio')
+  await reaches(page, TITLES.promise)
+  await expect(ideas).toHaveCount(4)
+  await expect(ideas.nth(1)).toHaveAccessibleName(/Trip/)
+  await page.getByRole('radio', { name: /^Dining under/ }).check()
+  await page.getByLabel('Spend no more than').fill('75')
+  await spend(w, 321)
+  await comeBack(page)
+  await expect(page.getByRole('radio', { name: 'Something else' })).toBeChecked()
+  await expect(ideas).toHaveCount(3)
+  await expect(page.getByLabel('Spend no more than')).toBeFocused()
+  await expect(page.getByLabel('Spend no more than')).toHaveValue('75')
+})
+
 test('every step there is something for, in order, with the work done in each', async ({ page, backend, person, clock }, info) => {
   const w = await promised({ backend, person }, DINING_80)
   await clock.to('2027-01-10T18:00:00Z', w)
@@ -857,6 +879,19 @@ test('"Take it all back" on the last step is the only filled button', async ({ p
   await reaches(page, TITLES.assign)
   await expect(progress(page)).toHaveText('Step 3 of 3')
   expect(await filled(page)).toEqual(['Take it all back'])
+})
+
+test('with one job to take money back from, the last step ends with the filled button', async ({ page, backend, person, clock }) => {
+  const w = await carriedOn({ backend, person }, clock)
+  await w.spend(null, usd(100))
+  await signIn(page)
+  await openCheckin(page)
+  await next(page)
+  await button(page, 'Leave 1 thing for later').click()
+  await reaches(page, TITLES.assign)
+  await expect(page.locator('.suggestion')).toHaveCount(1)
+  await expect(button(page, 'Take it all back')).toHaveCount(0)
+  expect(await filled(page)).toEqual(['Finish check-in'])
 })
 
 for (const text of [16, 32] as const) {
@@ -1080,7 +1115,7 @@ test('one with nothing to do is two screens, and no promise is fine', async ({ p
   expect(await promises(w)).toEqual([])
 })
 
-test('it can be done early, but never weeks ahead', async ({ page, backend, person, clock }) => {
+test('it can be done early, but never weeks ahead', async ({ page, backend, person, clock }, info) => {
   const w = await world({ backend, person })
   await signIn(page)
   await page.getByRole('link', { name: /^Next check-in/ }).click()
@@ -1088,6 +1123,11 @@ test('it can be done early, but never weeks ahead', async ({ page, backend, pers
   await expect(button(page, 'Do it now instead')).toHaveCount(0)
   await clock.to('2027-01-08T18:00:00Z', w)
   await page.reload()
+  const now = (await button(page, 'Do it now instead').boundingBox())!
+  const whole = (await page.locator('main .setup-top').boundingBox())!
+  // As wide as the page on a phone, like every other button that ends one.
+  if (info.project.name === 'phone') expect(now.width).toBe(whole.width)
+  else expect(now.width).toBeLessThan(whole.width / 2)
   await button(page, 'Do it now instead').click()
   await reaches(page, TITLES.catchUp)
   await next(page)
