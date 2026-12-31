@@ -5,7 +5,7 @@ the live site. Passing automated tests don't count here. No new features until e
 
 | | Done means | Live result |
 | --- | --- | --- |
-| 1 | Sign in on a phone, add accounts, give every dollar a job | Open. Signing in and adding one account worked; not the whole of it on a phone |
+| 1 | Sign in on a phone, add accounts, give every dollar a job | Setup finished 2026-12-30, meant to be done on a phone. Open: the owner confirming the phone, and that no money was left without a job |
 | 2 | A CSV imports, and importing it again adds nothing | **Done** 2026-12-30 with an invented file, on a computer. A file from a real bank is still open |
 | 3 | A full check-in finishes, and the next one judges its promise | Open. Needs two check-ins a week apart |
 | 4 | Claude and ChatGPT report the same free amount as the app, and one that may only look can't write | Claude: **done**. ChatGPT: open, no way to connect it was found on the plan in use |
@@ -35,3 +35,6 @@ registration with Supabase stays, as it belongs to no person.
 
 **Export.** "Download everything" gave the owner a JSON file on their phone, before the deletion. They saw it arrive; its contents
 weren't compared with the account.
+
+**A fresh start.** The owner signed in again after the deletion and finished setup within eight minutes, with several kinds of
+account, and jobs that all hold money. Checked by counts only; no names or amounts were read. No request failed during it.
