@@ -34,7 +34,7 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | 10. Return addresses | Done, checked from outside |
 | 11. Google | Done, in Google's testing mode |
 | 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Deleting an empty account works. Not tried: deleting one with money in it, and a real Google account that isn't on the list |
-| 13. AIs | The OAuth server is on. The developer's safety test passed on `0015` on 30 December 2026. Claude connects, reads the right figures, and has left a suggestion that was approved and undone. Not tried: a group of suggestions with a part changed, and ChatGPT |
+| 13. AIs | The OAuth server is on. The developer's safety test passed on `0015` on 30 December 2026. Claude connects, reads the right figures, and has left a suggestion that was approved and undone. ChatGPT connects too, on a Plus plan, and brought in a statement that was approved. Not tried: a group of suggestions with a part changed |
 | 14. Before other people | Not done |
 
 What to do next: a group of suggestions from a real AI, with one part changed (step 13, the connection test, point 5). Before other people join, the rest of step 12.
