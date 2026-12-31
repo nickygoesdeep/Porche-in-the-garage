@@ -20,16 +20,21 @@ or decline it. What they approve is saved with their own rights and logged, and 
 
 ### The live result
 
-**Not yet run.** `0012` to `0015` have been on the live project since 30 December 2026. Fill this in once each is done, with no amounts, names or addresses.
+`0012` to `0015` have been on the live project since 30 December 2026. Fill in the rest once each is done, with no amounts, names or addresses.
 
 | | Date | What happened |
 | --- | --- | --- |
-| The safety test, set to "Can look and suggest" | Not yet run | |
-| The safety test, set to "Can look" | Not yet run | |
-| The safety test, disconnected | Not yet run | |
+| Claude suggests one move of money, the owner approves it, then undoes it | 30 December 2026 | Claude said that it was waiting. Nothing moved until the owner approved. The figures, the log and the undone state were right in the app and in the database |
+| The safety test, set to "Can look and suggest" | 30 December 2026 | Everything that no AI may do was refused or changed nothing, seeing another AI's suggestions among it, with one of Claude's there to see |
+| The safety test, set to "Can look" | 30 December 2026 | The same, and suggesting was refused too |
+| The safety test, disconnected | 30 December 2026 | It saw nothing, couldn't change anything or get back in, and couldn't renew |
 | Claude suggests a purchase, a new job and money for it, as one group | Not yet run | |
 | One part changed, the group approved, and the figures are those shown before | Not yet run | |
 | The whole group undone, and the figures are back | Not yet run | |
+
+The safety test made 249 checks, on the owner's own account, which holds only invented money. What was there before, and the login, were the same afterwards, seen from the
+database. One check was marked as failed, wrongly: "and that adds no job" looked for a job by its name, and an earlier run had left one with that name. No job had been
+added. The script now compares the jobs themselves.
 
 ## What the test found, before that change
 
