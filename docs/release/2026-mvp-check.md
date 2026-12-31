@@ -9,7 +9,7 @@ the live site. Passing automated tests don't count here. No new features until e
 | 2 | A CSV imports, and importing it again adds nothing | **Done** 2026-12-30 with an invented file, on a computer. A file from a real bank is still open |
 | 3 | A full check-in finishes, and the next one judges its promise | Open. Needs two check-ins a week apart |
 | 4 | Claude and ChatGPT report the same free amount as the app, and one that may only look can't write | Claude: **done**. ChatGPT: open, no way to connect it was found on the plan in use |
-| 5 | Export and account deletion | Deletion: **done** 2026-12-30, with data in the account. Export: open |
+| 5 | Export and account deletion | Deletion: **done** 2026-12-30, with data in the account. Export: the full file arrived on a phone. Open: the spreadsheet file, once there are transactions |
 | 6 | Tests pass, and access rules hold on the live database | Tests pass. Reading: **done** 2026-12-30. Open: a second real person |
 
 ## 2026-12-30
@@ -32,3 +32,6 @@ off, but nobody signs in with a password.
 suggestions and 22 rows of AI history. Afterwards no login, no identity and no row of theirs was left in any table counted, and
 the sign-in service's own log was empty. The service answered 200 to the deletion and 404 to the lookup after it. The AI app's
 registration with Supabase stays, as it belongs to no person.
+
+**Export.** "Download everything" gave the owner a JSON file on their phone, before the deletion. They saw it arrive; its contents
+weren't compared with the account.
