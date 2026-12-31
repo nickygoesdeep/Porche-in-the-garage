@@ -1,0 +1,734 @@
+/* Home */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.row > * {
+  min-width: 0;
+}
+.row > strong {
+  text-align: right;
+}
+.row > .amount {
+  flex: none;
+  max-width: 60%;
+  text-align: right;
+}
+.row > .button {
+  flex: none;
+  margin-right: -8px;
+}
+a.button {
+  text-decoration: none;
+}
+.parts {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin: 8px 0 6px;
+}
+.parts span {
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--todo);
+  box-shadow: inset 0 0 0 1px var(--field);
+}
+.parts .done {
+  background: var(--progress);
+  box-shadow: none;
+}
+/* Shadows and colours of our own are taken away there. */
+@media (forced-colors: active) {
+  .parts span {
+    border: 1px solid CanvasText;
+  }
+  .parts .done {
+    background: CanvasText;
+  }
+}
+/* Net worth */
+.net {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.net > .amount {
+  max-width: 100%;
+  margin-left: auto;
+}
+/* An icon beside a title */
+.marked {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.marked > .icon {
+  margin-top: 0.1875rem;
+}
+.marked.bad > .icon,
+.standing.bad > .icon {
+  color: var(--warning);
+}
+@media (min-width: 56.25em) {
+  .marked > .icon {
+    margin-top: 0.375rem;
+  }
+}
+.free-panel {
+  gap: 16px;
+}
+.free-panel > .free-money {
+  gap: 12px;
+}
+.too-much > p {
+  margin-top: -4px;
+}
+.too-much > .card {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* What is waiting: one panel with a line between its parts */
+.waiting {
+  gap: 0;
+  padding-block: 6px;
+}
+.waiting > * + * {
+  border-top: 1px solid var(--line);
+}
+/* A line that opens something. With large text what is at the right goes under the words, so that no amount is cut. */
+.waiting-link,
+.bills a,
+.latest a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  color: inherit;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.waiting-link > span,
+.bills a > span,
+.latest-what > span {
+  min-width: 0;
+}
+.waiting-link .hint,
+.bills .hint,
+.latest .hint {
+  margin-top: 2px;
+}
+.waiting-link > .icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+.waiting > .hint,
+.promise {
+  padding: 12px 0;
+}
+.promise {
+  gap: 0;
+}
+.promise h2 {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.promise .words,
+.bills .words,
+.latest .words {
+  gap: 4px;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.promise .words.warning,
+.bills .words.warning {
+  font-weight: 500;
+}
+.promise .words .icon,
+.bills .words .icon,
+.latest .words .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: 0.175rem;
+}
+
+/* A panel with a heading, a way to all of them, and a list */
+.listed {
+  gap: 0;
+  padding-bottom: 6px;
+}
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 44px;
+  margin-top: -11px;
+  border-bottom: 1px solid var(--line);
+}
+/* Its own space, so that large text keeps clear of the panel's edge. */
+.list-head > h2 {
+  padding: 11px 0;
+}
+.list-head > .button {
+  justify-content: flex-end;
+  margin-left: auto;
+  padding-inline: 0;
+  font-size: 0.875rem;
+}
+.bills li + li,
+.latest li + li {
+  border-top: 1px solid var(--line);
+}
+.bills a,
+.latest a {
+  flex-wrap: wrap;
+}
+.bills a > :first-child,
+.latest-what {
+  flex: 1 1 7rem;
+}
+.bills .words,
+.latest-paid {
+  flex: none;
+  max-width: 100%;
+  margin-left: auto;
+}
+.latest-what {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.latest .amount {
+  font-weight: 400;
+}
+@media (min-width: 56.25em) {
+  .waiting {
+    padding-block: 8px;
+  }
+  .listed {
+    padding-bottom: 8px;
+  }
+  .waiting-link,
+  .bills a,
+  .latest a {
+    min-height: 50px;
+    padding: 6px 0;
+  }
+}
+
+/* Jobs */
+.free-money {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.free-money.card {
+  gap: 14px;
+}
+.free-money > p {
+  flex: 1 1 8.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.free-money > .words {
+  font-weight: 400;
+}
+/* In a panel the button goes under the words. */
+.free-money.card > p {
+  flex-basis: 100%;
+}
+.free-money > p:not(.figure) > .amount {
+  font-size: 1.25rem;
+  letter-spacing: -0.01em;
+}
+/* One panel, with a line between the groups */
+.job-groups {
+  gap: 0;
+  padding-block: 6px;
+}
+.job-groups > section {
+  gap: 0;
+  padding: 14px 0 6px;
+}
+.job-groups > section + section {
+  border-top: 1px solid var(--edge);
+}
+.card > h2:has(> .dot),
+.job-groups h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.archived-jobs li + li {
+  border-top: 1px solid var(--line);
+}
+.archived-jobs a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.archived-jobs a > :first-child {
+  flex: 1 1 6rem;
+  min-width: 0;
+}
+/* Close to the row, so that it never crosses the heading above. */
+.archived-jobs a,
+.job-line > a:first-child {
+  outline-offset: 0;
+}
+/* A job in a list. Its two links share one cell, so the one to cover it lies on the row that opens it. */
+.job-lines {
+  container-type: inline-size;
+}
+.job-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.job-line + .job-line {
+  border-top: 1px solid var(--line);
+}
+.job-line > a {
+  grid-area: 1 / 1;
+}
+.job-line > a:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: none;
+}
+/* With large text the amount goes under the name, so that neither is cut. */
+.job-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.job-line .amount {
+  flex: none;
+  margin-left: auto;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.job-line .meter,
+.job-line .words {
+  flex: 0 0 100%;
+}
+.job-line .words,
+.archived-jobs .words,
+.job-status .words {
+  gap: 4px;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.job-line .words.warning,
+.archived-jobs .words.warning,
+.job-status .words.warning {
+  font-weight: 500;
+}
+.job-line .words .icon,
+.archived-jobs .words .icon,
+.job-status .words .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: 0.175rem;
+}
+.job-line > .cover {
+  align-self: end;
+  justify-self: end;
+  padding-right: 0;
+  font-size: 0.875rem;
+}
+/* Room for the link that lies beside it. */
+.job-line > a:not(:last-child) .words {
+  padding-right: 5.5rem;
+}
+@container (max-width: 13.99rem) {
+  .job-line > .cover {
+    grid-area: 2 / 1;
+  }
+  .job-line > a:not(:last-child) .words {
+    padding-right: 0;
+  }
+}
+@container (min-width: 36rem) {
+  .job-line > a:first-child {
+    display: grid;
+    grid-template-columns: minmax(0, 11.875rem) minmax(0, 1fr) minmax(6.25rem, max-content) 13.75rem;
+    align-items: center;
+    gap: 4px 20px;
+    min-height: 44px;
+    padding: 8px 0;
+  }
+  .job-line > .cover {
+    align-self: center;
+  }
+  /* Each has its own column, so a job without a bar lines up with the rest. */
+  .job-name {
+    grid-area: 1 / 1;
+  }
+  .job-line .meter {
+    grid-area: 1 / 2;
+    margin: 0;
+  }
+  .job-line .amount {
+    grid-area: 1 / 3;
+  }
+  .job-line .words {
+    grid-area: 1 / 4;
+  }
+}
+@media (min-width: 56.25em) {
+  .job-groups {
+    padding-block: 8px;
+  }
+  .archived-jobs a {
+    min-height: 50px;
+    padding: 6px 0;
+  }
+  .card.rows,
+  .card.facts {
+    padding-block: 8px;
+  }
+}
+.rows {
+  padding: 6px var(--pad);
+  gap: 0;
+}
+/* Under a heading in a panel, its lines bring their own space. */
+.card > .rows {
+  margin-top: -12px;
+  padding: 0;
+}
+.card > .rows:last-child {
+  margin-bottom: -12px;
+}
+/* The part that has no space of its own takes it from the panel around it. */
+.too-much > .card > .rows:last-child {
+  margin-bottom: 0;
+}
+.too-much > .card:last-child:has(> .rows:last-child) {
+  margin-bottom: -12px;
+}
+/* With large text what is at the right goes under the words, so that no amount is cut. */
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rows li > :first-child {
+  flex: 1 1 6rem;
+}
+.rows .hint {
+  margin-top: 2px;
+}
+@media (min-width: 56.25em) {
+  .rows li {
+    min-height: 50px;
+    padding-block: 7px;
+  }
+}
+.rows li + li {
+  border-top: 1px solid var(--line);
+}
+.rows li > * {
+  min-width: 0;
+}
+.rows li > .amount {
+  flex: none;
+  max-width: 100%;
+  margin-left: auto;
+  font-weight: 400;
+}
+p > a {
+  color: var(--action-text);
+  font-weight: 600;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -12px 0 -16px -6px;
+  padding-right: 8px;
+  color: var(--action-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+@media (max-width: 56.1875em) {
+  .back {
+    margin: -6px 0 -12px -2px;
+  }
+}
+/* The way back to a check-in stands over the screen's own. */
+.back + .back,
+.back + .column > .back {
+  margin-top: 0;
+}
+.job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.card > .job-actions {
+  margin-top: 4px;
+}
+/* On a phone those of a purchase fill the panel: two short ones share a row, and a long one has the next. */
+@media (max-width: 56.1875em) {
+  .txn-actions {
+    gap: 10px;
+  }
+  .txn-actions > .button {
+    flex: 1 1 40%;
+  }
+  .txn-actions > .whole {
+    flex-basis: 100%;
+  }
+}
+
+/* A job: where it stands, under what it holds */
+.job-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.job-status .meter {
+  margin: 1px 0 3px;
+}
+.bill-dates,
+.bill-dates > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.bill-dates > div {
+  margin-top: -2px;
+}
+.bill-dates > .button.outline {
+  margin-top: 6px;
+}
+.bill-dates > .button.text {
+  margin: -4px 0 -2px -12px;
+}
+.facts {
+  gap: 0;
+  margin: 0;
+  padding: 6px var(--pad);
+}
+/* With large text the value goes under its name, so that no amount is cut. */
+.facts div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  padding: 12px 0;
+}
+.facts div + div {
+  border-top: 1px solid var(--line);
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  min-width: 0;
+  margin: 0 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+/* The one large amount of a screen, and the words after it */
+.figure {
+  margin: 0;
+}
+.figure .amount {
+  display: block;
+  font-size: min(2.125rem, 12vw);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+/* As the page's heading it is no larger than elsewhere. */
+.title.figure {
+  font-size: 1rem;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+.figure span {
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+/* Accounts: one panel for each group, with a line for each */
+.account-rows {
+  margin-block: -12px;
+}
+.account-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+.account-line {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  min-height: 56px;
+  padding: 8px 0;
+}
+.account-line > :first-child {
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.account-line :is(h3, .amount) {
+  font-weight: 400;
+}
+/* An archived one: its button, and what went wrong, go under a name that needs the room. */
+.account-line > h3:first-child {
+  flex: 1 1 6.5rem;
+}
+.account-line > [role='alert'] {
+  flex-basis: 100%;
+}
+.account-line > .button {
+  margin: 0 -12px 0 auto;
+}
+/* 44 to press, with the arrow itself at the edge of the panel's words and 12px from the amount. */
+.account-open {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0 calc((1rem - 44px) / 2) 0 calc((1rem - 44px) / 2 + 12px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.account-open .icon {
+  width: 1rem;
+  height: 1rem;
+}
+/* The whole line opens it, with a little room at its ends for the ring around it. */
+.account-open::after {
+  content: '';
+  position: absolute;
+  inset: 0 -6px;
+}
+.account-open:focus-visible {
+  outline: none;
+}
+/* Just inside the line, so that it never touches the heading above. */
+.account-open:focus-visible::after {
+  outline: 2px solid var(--action-text);
+  outline-offset: -2px;
+}
+/* Its place is kept, so that nothing moves. */
+.account-open:disabled .icon {
+  visibility: hidden;
+}
+.account-rows [role='status']:not(:empty) {
+  padding-bottom: 10px;
+}
+.account-rows .changes {
+  margin-bottom: 14px;
+  padding: 14px;
+  border-top: 0;
+}
+@media (min-width: 56.25em) {
+  .account-line {
+    min-height: 50px;
+    padding-block: 6px;
+  }
+}
+
+/* Net worth, now and over time */
+.net-worth > .figure {
+  margin-top: -6px;
+}
+/* Room for a whole house owed, with the largest text on the narrowest phone. */
+.net-worth .figure .amount {
+  font-size: min(2.125rem, 10.5vw);
+  white-space: nowrap;
+}
+.net-worth .figure span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.net-worth-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+/* With large text an amount goes under its date, as among facts, so the table has its roles written out. */
+.over-time,
+.over-time tbody,
+.over-time caption {
+  display: block;
+  width: 100%;
+}
+.over-time {
+  margin-block: -5px -12px;
+  font-variant-numeric: tabular-nums;
+}
+.over-time caption {
+  padding-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: left;
+}
+.over-time tr {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  padding: 12px 0;
+}
+.over-time tr + tr {
+  border-top: 1px solid var(--line);
+}
+.over-time th,
+.over-time td {
+  padding: 0;
+  font-weight: 400;
+}
+.over-time th {
+  color: var(--muted);
+  text-align: left;
+}
+.over-time td {
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+}

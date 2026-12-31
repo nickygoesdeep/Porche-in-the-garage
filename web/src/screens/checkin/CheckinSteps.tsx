@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { neighboursOf, placeIn, STEP_ORDER, steps, type StepName } from '../../../../core/src/checkin.js'
 import { settlement } from '../../../../core/src/promises.js'
 import type { PromiseIdea } from '../../../../core/src/suggestPromise.js'
@@ -8,7 +8,7 @@ import { finishCheckin, type FinishCheckin } from '../../../../data/writes.js'
 import { useApp } from '../../lib/app.js'
 import { draftFrom, noDraft } from '../../lib/promiseDraft.js'
 import { useCheckinPlace } from '../../lib/useCheckinPlace.js'
-import { useSave } from '../../lib/useSave.js'
+import { useLatestSave } from '../../lib/useLatestSave.js'
 import { useTitleFocus } from '../../lib/useTitleFocus.js'
 import { useToCheck } from '../../lib/useToCheck.js'
 import { AssignStep } from './AssignStep.js'
@@ -25,7 +25,6 @@ const OF_PROMISES: readonly StepName[] = ['review_promise', 'make_promise']
 
 interface Props {
   dueDate: string
-  notice: ReactNode
   /** The balances the person said match their bank, by account. Kept by the app, since adding what's new can take them elsewhere. */
   matched: Record<string, Cents>
   onMatched: (matched: Record<string, Cents>) => void
@@ -33,13 +32,13 @@ interface Props {
 }
 
 /** One screen for each step that has something to do. Finishing saves the promises and the check-in together. */
-export function CheckinSteps({ dueDate, notice, matched, onMatched, onFinished }: Props) {
+export function CheckinSteps({ dueDate, matched, onMatched, onFinished }: Props) {
   const { db, data, today } = useApp()
   const { ledger, promises, checkins } = data
   const open = promises.find((p) => p.result === 'open') ?? null
   const before = open && neighboursOf(open, promises, checkins).before
   const place = useCheckinPlace(dueDate, checkins.find((c) => c.dueDate === dueDate))
-  const save = useSave()
+  const save = useLatestSave()
   const [draft, setDraft] = useState(noDraft)
   // A step visited here stays, even with nothing left to do in it, so that nothing goes from under the person.
   const [visited, setVisited] = useState<StepName[]>([])
@@ -81,7 +80,7 @@ export function CheckinSteps({ dueDate, notice, matched, onMatched, onFinished }
 
   return (
     <>
-      <CheckinTop step={index + 1} of={shown.length} notice={notice} />
+      <CheckinTop step={index + 1} of={shown.length} />
       {place.step === 'make_promise' && at !== 'make_promise' && at !== 'review_promise' && (
         <p className="lead">There is already a promise for this week, so there is none to make.</p>
       )}

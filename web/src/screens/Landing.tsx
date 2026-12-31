@@ -3,8 +3,10 @@ import { useCallback, useState } from 'react'
 import { APP_NAME } from '../../../core/src/config.js'
 import type { BlockItem } from '../lib/blockLayout.js'
 import { continueWithGoogle } from '../lib/signIn.js'
+import { useIsWide } from '../lib/useIsWide.js'
 import { routeNow } from '../lib/useRoute.js'
 import { usePageReturn } from '../lib/usePageReturn.js'
+import { BrandTop } from '../ui/BrandTop.js'
 import { Icon } from '../ui/Icon.js'
 import { LegalLinks } from '../ui/LegalLinks.js'
 import { MoneyMap } from '../ui/MoneyMap.js'
@@ -31,6 +33,7 @@ const THIS_DEVICE: Record<Deleted, string> = {
 export function Landing({ db, error, deleted = null, isUnsure = false }: { db: SupabaseClient | null; error: string | null; deleted?: Deleted | null; isUnsure?: boolean }) {
   const [failure, setFailure] = useState(error)
   const [leaving, setLeaving] = useState(false)
+  const isWide = useIsWide()
   usePageReturn(useCallback(() => setLeaving(false), []))
 
   async function signIn() {
@@ -45,51 +48,52 @@ export function Landing({ db, error, deleted = null, isUnsure = false }: { db: S
   }
 
   return (
-    <main className="page landing">
-      <div>
-        <p className="brand">{APP_NAME}</p>
-        {deleted && (
-          <p role="alert" className="notice words good">
-            <Icon name="check" />
-            <span>
-              Your account is deleted, with everything in it.
-              {THIS_DEVICE[deleted]}
-            </span>
-          </p>
-        )}
-        {isUnsure && !deleted && (
-          <p role="alert" className="notice words warning">
-            <Icon name="warning" />
-            <span>We couldn't confirm that your account was deleted. If you sign in again and your money is still here, it wasn't.</span>
-          </p>
-        )}
-        <Title>Give every dollar a job</Title>
-        <p className="lead">
-          See what your money is for, find what's still free, and check in once a week for about three minutes.
-        </p>
-        {db ? (
-          <button className="button" disabled={leaving} onClick={() => void signIn()}>
-            Continue with Google
-          </button>
-        ) : (
-          <p role="alert" className="warning">
-            <Icon name="warning" />
-            <span>Sign-in is not set up on this site yet.</span>
-          </p>
-        )}
-        {failure && (
-          <p role="alert" className="warning">
-            <Icon name="warning" />
-            <span>{failure}</span>
-          </p>
-        )}
-        <p className="hint">You type in your balances. {APP_NAME} never connects to your bank or moves your money.</p>
-        <LegalLinks />
-      </div>
-      <figure>
-        <MoneyMap items={EXAMPLE} />
-        <figcaption className="hint">An example. The bigger the amount, the bigger the block.</figcaption>
-      </figure>
-    </main>
+    <>
+      <BrandTop />
+      <main className="page landing">
+        <div>
+          {deleted && (
+            <p role="alert" className="notice">
+              <Icon name="check" />
+              <span>
+                Your account is deleted, with everything in it.
+                {THIS_DEVICE[deleted]}
+              </span>
+            </p>
+          )}
+          {isUnsure && !deleted && (
+            <p role="alert" className="notice warning">
+              <Icon name="warning" />
+              <span>We couldn't confirm that your account was deleted. If you sign in again and your money is still here, it wasn't.</span>
+            </p>
+          )}
+          <Title>Know what your money is for</Title>
+          <p className="lead">Find what's still free, and check in once a week for about three minutes.</p>
+          {db ? (
+            <button className="button" disabled={leaving} onClick={() => void signIn()}>
+              Continue with Google
+            </button>
+          ) : (
+            <p role="alert" className="warning">
+              <Icon name="warning" />
+              <span>Sign-in is not set up on this site yet.</span>
+            </p>
+          )}
+          {failure && (
+            <p role="alert" className="warning">
+              <Icon name="warning" />
+              <span>{failure}</span>
+            </p>
+          )}
+          <p className="hint">You type in your balances. {APP_NAME} never connects to your bank or moves your money.</p>
+          {isWide && <LegalLinks />}
+        </div>
+        <figure>
+          <MoneyMap items={EXAMPLE} place="front" />
+          <figcaption className="hint">An example. The bigger the amount, the bigger the block.</figcaption>
+        </figure>
+        {!isWide && <LegalLinks />}
+      </main>
+    </>
   )
 }

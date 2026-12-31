@@ -29,15 +29,17 @@ export function ExportMoney({ tools: { db, isOffline, today } }: { tools: Accoun
   return (
     <>
       <p>Download a copy to keep. One file has everything the app stores about your money. The other has just your transactions, for a spreadsheet.</p>
-      <div className="actions">
-        <button className="button outline" disabled={isOff} onClick={() => void make('everything')}>
-          Download everything
-        </button>
-        <button className="button outline" disabled={isOff} onClick={() => void make('transactions')}>
-          Download transactions
-        </button>
+      <div className="near">
+        <div className="actions even">
+          <button className="button outline" disabled={isOff} onClick={() => void make('everything')}>
+            Download everything
+          </button>
+          <button className="button outline" disabled={isOff} onClick={() => void make('transactions')}>
+            Download transactions
+          </button>
+        </div>
+        <p className="hint">Anyone who opens these files can read them, so keep them somewhere safe.</p>
       </div>
-      <p className="hint">Anyone who opens these files can read them, so keep them somewhere safe.</p>
       {isOffline && <p className="hint">You're offline, so there's nothing to download from.</p>}
       <p role="status" className={state === 'done' ? 'words good' : undefined}>
         {state === 'busy' && 'Putting your file together...'}

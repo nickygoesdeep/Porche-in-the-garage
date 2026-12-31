@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { faults } from './faults.js'
 import { expect, finishSetup, heading, notices, signIn, test } from './fixtures.js'
 
 /** The database client tries a failed read three more times, waiting longer each time, before giving up. */
@@ -28,7 +29,7 @@ test('offline shows the last data with its time, and nothing can be changed', as
   await finishSetup(page)
   await network.setOffline(true)
   await expect(notices(page)).toContainText(/You're offline.*Last loaded .*\d:\d\d/)
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
 
   await page.getByRole('link', { name: 'Accounts' }).click()
   await expect(page.getByRole('button', { name: 'Add an account' })).toBeDisabled()
@@ -39,15 +40,33 @@ test('offline shows the last data with its time, and nothing can be changed', as
   await expect(page.getByText("You're offline")).toHaveCount(0)
 })
 
+test('the action in a notice is on its own line, under the first of its words', async ({ page, network }) => {
+  await finishSetup(page)
+  // Coming back online loads once more. Coming back to the app would try that twice.
+  await network.setOffline(true)
+  network.fail('GET', '/accounts', 'refused', TRIES)
+  await network.setOffline(false)
+  await expect(notices(page)).toContainText("Your money couldn't be loaded again.", GIVES_UP)
+  const words = (await notices(page).locator('p').boundingBox())!
+  const again = notices(page).getByRole('button', { name: 'Try again' })
+  const action = (await again.boundingBox())!
+  expect(action.y).toBeGreaterThanOrEqual(words.y + words.height - 1)
+  // The button's own border and padding, 13 in all, hang to the left of its words.
+  expect(Math.abs(action.x + 13 - words.x)).toBeLessThan(2)
+  expect(await faults(page)).toEqual([])
+  await again.click()
+  await expect(notices(page)).toHaveText('')
+})
+
 test('opening the app with no connection shows the saved copy', async ({ page, network }) => {
   await finishSetup(page)
   // The first visit installs the offline copy of the app itself.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
   await page.reload()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await network.setOffline(true)
   await page.reload()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await expect(notices(page)).toContainText('Last loaded')
 })
 
@@ -56,7 +75,9 @@ test('the app opens without a connection after a single visit', async ({ page, n
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
   await network.setOffline(true)
   await page.reload()
-  await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+  await expect(heading(page, 'Know what your money is for')).toBeVisible()
+  const hasFont = () => document.fonts.load('1rem "Hanken Grotesk"').then((faces) => faces.length > 0, () => false)
+  expect(await page.evaluate(hasFont)).toBe(true)
 })
 
 test('an expired session with no connection still opens the saved copy', async ({ page, network }) => {
@@ -68,11 +89,11 @@ test('an expired session with no connection still opens the saved copy', async (
   })
   await network.setOffline(true)
   await page.reload()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await expect(notices(page)).toContainText("You're offline")
   await network.setOffline(false)
   await expect(page.getByText("You're offline")).toHaveCount(0)
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
 })
 
 test('a form being filled in survives losing the connection', async ({ page, network }) => {
@@ -115,7 +136,7 @@ test("one person's copy is never shown to the next", async ({ page, backend, net
   network.fail('GET', '/accounts', 'refused', TRIES)
   await signIn(page)
   await expect(page.getByRole('alert')).toContainText("Your money couldn't be loaded", GIVES_UP)
-  await expect(page.getByText('Every dollar has a job')).toHaveCount(0)
+  await expect(page.getByText('All your money has a job')).toHaveCount(0)
   expect(await savedCopy(page)).toHaveLength(0)
 })
 

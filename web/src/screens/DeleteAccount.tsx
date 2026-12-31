@@ -6,6 +6,7 @@ import { continueWithGoogle } from '../lib/signIn.js'
 import { signInReturn } from '../lib/signInReturn.js'
 import { BackLink } from '../ui/BackLink.js'
 import { TextField } from '../ui/fields.js'
+import { Notices } from '../ui/Notices.js'
 import { Problem } from '../ui/Problem.js'
 import { Title } from '../ui/Title.js'
 import { ExportMoney } from './settings/ExportMoney.js'
@@ -74,12 +75,13 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
   const outcome = tried?.outcome
   const mustSignIn = outcome === 'sign_in_again' || (isNotRenewed && !tried)
   return (
-    <>
+    <div className="column narrow settings">
       <BackLink to="/settings">Settings</BackLink>
       <Title>Delete your account</Title>
       <p className="lead">
         This deletes the {APP_NAME} account{email ? ` of ${email}` : ''} for good. You can't undo it.
       </p>
+      <Notices />
       <section className="card" aria-labelledby="what-goes">
         <h2 id="what-goes">What happens</h2>
         <ul className="points">
@@ -104,19 +106,21 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
         <h2 id="copy-first">Keep a copy first</h2>
         <ExportMoney tools={tools} />
       </section>
-      <section className="card" aria-labelledby="confirm">
+      <section className="card delete-it" aria-labelledby="confirm">
         <h2 id="confirm">Delete it</h2>
         <p className="hint">If it's more than ten minutes since you signed in, you'll be asked to sign in with Google again first.</p>
         <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
-          <TextField label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} error={error} />
-          {outcome === 'sign_in_again' && <Problem>This needs a more recent sign-in. To go on, sign in with Google again, then finish here.</Problem>}
+          <div className="near">
+            <TextField label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} error={error} />
+            {isOffline && <p className="hint">You're offline, so this can't be done now.</p>}
+          </div>
+          {outcome === 'sign_in_again' && <Problem isNote>This needs a more recent sign-in. To go on, sign in with Google again, then finish here.</Problem>}
           {isNotRenewed && !tried && !failure && <Problem>That sign-in with Google didn't finish. To go on, sign in with Google again, then finish here.</Problem>}
           {outcome === 'not_deleted' && <Problem>That was refused, so your account was not deleted. You can try again.</Problem>}
           {outcome === 'unknown' && (
             <Problem>We couldn't confirm that your account was deleted. It may or may not be gone. It's safe to press the button again to find out.</Problem>
           )}
           {failure && <Problem>{failure}</Problem>}
-          {isOffline && <p className="hint">You're offline, so this can't be done now.</p>}
           <div className="actions">
             {mustSignIn ? (
               <button type="button" className="button" onClick={() => void signInAgain()}>
@@ -131,6 +135,6 @@ export function DeleteAccount({ tools, tried, onTry, onNotDeleted, onDeleted }: 
           <p role="status">{isBusy && 'Deleting your account. Keep this open.'}</p>
         </form>
       </section>
-    </>
+    </div>
   )
 }

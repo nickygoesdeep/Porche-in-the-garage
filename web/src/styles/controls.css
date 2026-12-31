@@ -1,0 +1,294 @@
+/* Buttons and links */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--action);
+  border-radius: 8px;
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+.button.outline {
+  border-color: var(--field);
+  background: var(--card);
+  color: var(--ink);
+}
+.button.text {
+  min-width: 44px;
+  padding: 8px 12px;
+  border-color: transparent;
+  background: none;
+  color: var(--action-text);
+}
+button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.button:disabled {
+  border-color: var(--track);
+  background: var(--track);
+  color: var(--muted);
+}
+.button.text:disabled {
+  border-color: transparent;
+  background: none;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.icon-link {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  color: var(--ink);
+}
+
+/* Forms */
+form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+/* It stays there to be read out when something comes into it, but takes no room. */
+form > [aria-live]:empty {
+  position: absolute;
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  align-content: start;
+}
+.field > label:not(.choice),
+legend {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+/* The outline is around the field and what stands beside it: a sign, an arrow or a button.
+   The space inside it belongs to the field, so that a press anywhere in it counts.
+   What is layered in it stays in it, so that no sign is drawn over the bar. */
+.box {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 46px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: var(--card);
+}
+.box input,
+.box select {
+  flex: 1 1 6rem;
+  align-self: stretch;
+  box-sizing: content-box;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  appearance: none;
+  background: none;
+  text-overflow: ellipsis;
+}
+/* Safari draws an empty date as today's, and only pales it when the field has a background of its own. Its corners stay inside the outline. */
+.box input[type='date'] {
+  border-radius: 8px;
+  background: var(--card);
+}
+/* An iPhone would put it in the middle. */
+.box input::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: left;
+}
+/* Room for the arrow, which grows with the text. */
+.box select {
+  padding-right: calc(1.25rem + 20px);
+}
+.box select + .icon {
+  position: absolute;
+  right: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.box > .icon:first-child {
+  flex: none;
+  margin-left: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.box > .icon:first-child + input {
+  padding-left: 8px;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.box option,
+.box optgroup {
+  background: var(--card);
+}
+.box input:has(+ .button) {
+  padding-right: 6px;
+}
+/* At the right too when large text puts it on a line of its own. */
+.box .button.text {
+  margin-left: auto;
+  white-space: nowrap;
+}
+/* The mark of focus is around the whole box. A browser too old for that keeps the one around the field itself. */
+@supports selector(:has(*)) {
+  .box input,
+  .box select {
+    outline: 0;
+  }
+  .box:has(input:focus-visible, select:focus-visible) {
+    outline: 2px solid var(--action-text);
+    outline-offset: 2px;
+  }
+}
+.box:has([aria-invalid]) {
+  border-color: var(--warning);
+  box-shadow: 0 0 0 1px var(--warning);
+}
+/* A sign lies over the space kept for it in the field, and takes no room or presses of its own. */
+.money-input {
+  --sign: 0.56em;
+}
+.percent-input {
+  --sign: 0.747em;
+}
+/* With no button to make room for, the sign and its field stay on one line. */
+:is(.money-input, .percent-input):not(:has(.button)) {
+  flex-wrap: nowrap;
+}
+.money-input::before,
+.percent-input::after {
+  z-index: 1;
+  width: var(--sign);
+  color: var(--muted);
+  pointer-events: none;
+}
+.money-input::before {
+  content: '$';
+  margin: 0 calc(-12px - var(--sign)) 0 12px;
+}
+.percent-input::after {
+  content: '%';
+  margin: 0 12px 0 calc(-12px - var(--sign));
+}
+.money-input input {
+  padding-left: calc(18px + var(--sign));
+}
+.percent-input input {
+  padding-right: calc(18px + var(--sign));
+}
+.money-input input,
+.percent-input input {
+  font-variant-numeric: tabular-nums;
+}
+.problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--warning);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.problem .icon {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.0625rem;
+}
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.125rem), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 11px 0;
+  cursor: pointer;
+}
+/* A line between the answers to one question */
+.field:has(> .choice) {
+  gap: 0;
+}
+.field > .choice ~ .choice {
+  border-top: 1px solid var(--line);
+}
+.field > legend:has(+ .choice) {
+  margin-bottom: 2px;
+}
+.choice .hint {
+  margin-top: 2px;
+}
+.field:has(> .hint) + .choice {
+  margin-top: -9px;
+}
+.choice input {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.0625rem 0;
+  border: 1px solid var(--field);
+  border-radius: 4px;
+  appearance: none;
+  background: var(--card);
+}
+.choice input[type='radio'] {
+  border-radius: 50%;
+}
+.choice input:checked {
+  border: 2px solid var(--action);
+}
+.choice input[type='radio']:checked::after {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--action);
+}
+.choice input[type='checkbox']:checked {
+  background: var(--action);
+}
+.choice input[type='checkbox']:checked::after {
+  content: '';
+  width: 0.375rem;
+  height: 0.6875rem;
+  border: solid var(--on-action);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+/* These colours are taken away there, so the browser draws its own marks instead of ours. */
+@media (forced-colors: active) {
+  .choice input {
+    appearance: auto;
+  }
+  .choice input[type]:checked::after {
+    content: none;
+  }
+}

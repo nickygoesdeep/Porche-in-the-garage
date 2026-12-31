@@ -24,7 +24,7 @@ test('setup finishes with no money, and the map draws once there is some', async
   await addTxns(db, [{ accountId, date, amount: 5_000, description: 'Pay', merchant: 'Pay', confirmed: true, counted: true, debtPortion: 0 }], 'pay')
   await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
   await expect(heading(page, '$50 has no job yet')).toBeVisible()
-  await expect(page.locator('.block')).toHaveText('No job yet$50')
+  await expect(page.locator('.block')).toHaveText('No job yet')
 })
 
 for (const paying of ['paying it all now', 'over time']) {
@@ -33,7 +33,7 @@ for (const paying of ['paying it all now', 'over time']) {
     await addAccount(page, 'Credit card', 'Visa', '500', paying)
     await page.getByRole('button', { name: next }).click()
     await page.getByRole('button', { name: next }).click()
-    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+    await expect(heading(page, 'Give your money jobs')).toBeVisible()
     await page.getByRole('button', { name: /^(Continue|Sort this out later)$/ }).click()
     await page.getByRole('button', { name: 'Finish setup' }).click()
     await expect(page.getByRole('link', { name: 'Accounts' })).toBeVisible()
@@ -47,6 +47,7 @@ test('a screen that breaks says so and offers to reload', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('alert')).toContainText('Something went wrong showing this page. Reload to see where things stand.')
   await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
+  await expect(page.locator('main .card').getByRole('button')).toHaveCount(1)
 })
 
 test('continuing with an account still in the form asks first', async ({ page }) => {

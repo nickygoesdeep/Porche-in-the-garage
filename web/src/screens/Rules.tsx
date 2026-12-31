@@ -5,6 +5,7 @@ import { useSaid } from '../lib/useSaid.js'
 import { useSave } from '../lib/useSave.js'
 import { BackLink } from '../ui/BackLink.js'
 import { SaveError } from '../ui/Form.js'
+import { Notices } from '../ui/Notices.js'
 import { Said } from '../ui/Said.js'
 import { Title } from '../ui/Title.js'
 
@@ -14,7 +15,7 @@ export function Rules() {
   const { said, say } = useSaid()
   const inOrder = rules.toSorted((a, b) => a.merchant.localeCompare(b.merchant))
   return (
-    <>
+    <div className="column narrow">
       <BackLink to="/activity">Activity</BackLink>
       <Title>"Always do this" rules</Title>
       <p className="lead">
@@ -22,13 +23,16 @@ export function Rules() {
           ? "You have none. When you give something a job, you can choose to always do the same for that merchant."
           : 'Imports from these start with the job beside them. You still check each one.'}
       </p>
+      <Notices />
       <Said said={said} />
-      <ul className="cards">
-        {inOrder.map((rule) => (
-          <RuleRow key={rule.id} rule={rule} onRemoved={() => say(`The rule for ${rule.merchant} is removed.`)} />
-        ))}
-      </ul>
-    </>
+      {inOrder.length > 0 && (
+        <ul className="card asks">
+          {inOrder.map((rule) => (
+            <RuleRow key={rule.id} rule={rule} onRemoved={() => say(`The rule for ${rule.merchant} is removed.`)} />
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -37,7 +41,7 @@ function RuleRow({ rule, onRemoved }: { rule: Rule; onRemoved: () => void }) {
   const save = useSave()
   const job = data.ledger.jobs.find((j) => j.id === rule.jobId)
   return (
-    <li className="card">
+    <li>
       <div className="row">
         <span>
           <h3>{rule.merchant}</h3>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { availableIn, canAssign, jobAvailable, mostToMove, summary } from '../../../core/src/ledger.js'
 import { jobsInOrder } from '../../../core/src/listOrder.js'
 import { formatCents } from '../../../core/src/money.js'
+import { held } from '../lib/amounts.js'
 import { useApp } from '../lib/app.js'
 import { moveSteps } from '../lib/moveSteps.js'
 import { moneyText, readMoney } from '../lib/typedMoney.js'
@@ -63,46 +64,42 @@ export function MoveMoney({ start = {}, onSaved, onCancel, quiet }: Props) {
     return true
   }
 
-  const buttons = (
-    <>
-      <button type="button" className="button text" onClick={() => setAmount(moneyText(most))}>
-        All of it
-      </button>
-      {onCancel && (
-        <button type="button" className="button text" onClick={onCancel}>
-          Cancel
-        </button>
-      )}
-    </>
+  const all = (
+    <button type="button" className="button text" onClick={() => setAmount(moneyText(most))}>
+      All of it
+    </button>
+  )
+  const cancel = onCancel && (
+    <button type="button" className="button text" onClick={onCancel}>
+      Cancel
+    </button>
   )
   return (
-    <Form save={save} submit="Move money" onSubmit={submit} quiet={quiet} actions={buttons}>
-      <div className="field-row">
-        <SelectField label="From" value={from} onChange={setFrom} error={emptied}>
-          <option value={FREE}>No job yet ({formatCents(summary(ledger).noJobYet)})</option>
-          {holding.map((j) => (
-            <option key={j.id} value={j.id}>
-              {j.name} ({formatCents(availableIn(ledger, j.id))})
-            </option>
-          ))}
-          {isEmptied && (
-            <option value={from}>
-              {nameOf(from) === undefined ? 'A job that was removed' : `${nameOf(from)} (${formatCents(availableIn(ledger, from))})`}
-            </option>
-          )}
-        </SelectField>
-        <SelectField label="To" value={to} onChange={setTo} error={errors.to}>
-          <option value="">Choose a job</option>
-          {(from !== FREE || to === FREE) && <option value={FREE}>No job yet</option>}
-          {jobs.map((j) => (
-            <option key={j.id} value={j.id}>
-              {j.name}
-            </option>
-          ))}
-          {isGone && <option value={to}>{nameOf(to) ?? 'A job that was removed'}</option>}
-        </SelectField>
-      </div>
-      <TextField label="Amount" type="money" value={amount} onChange={setAmount} error={errors.amount} />
+    <Form save={save} submit="Move money" onSubmit={submit} quiet={quiet} actions={cancel}>
+      <SelectField label="From" value={from} onChange={setFrom} error={emptied}>
+        <option value={FREE}>No job yet ({held(summary(ledger).noJobYet)})</option>
+        {holding.map((j) => (
+          <option key={j.id} value={j.id}>
+            {j.name} ({held(availableIn(ledger, j.id))})
+          </option>
+        ))}
+        {isEmptied && (
+          <option value={from}>
+            {nameOf(from) === undefined ? 'A job that was removed' : `${nameOf(from)} (${held(availableIn(ledger, from))})`}
+          </option>
+        )}
+      </SelectField>
+      <SelectField label="To" value={to} onChange={setTo} error={errors.to}>
+        <option value="">Choose a job</option>
+        {(from !== FREE || to === FREE) && <option value={FREE}>No job yet</option>}
+        {jobs.map((j) => (
+          <option key={j.id} value={j.id}>
+            {j.name}
+          </option>
+        ))}
+        {isGone && <option value={to}>{nameOf(to) ?? 'A job that was removed'}</option>}
+      </SelectField>
+      <TextField label="Amount" type="money" value={amount} onChange={setAmount} error={errors.amount} end={all} />
     </Form>
   )
 }

@@ -30,7 +30,7 @@ export function TimezoneForm() {
         Your days follow {timezoneName(timezone)} time, where it's {longDay(today, today)}, {clockIn(timezone, new Date())}.
       </p>
       {isElsewhere && (
-        <div className="aside">
+        <div className="inset">
           <p>This device is on {timezoneName(device)} time.</p>
           {chosen === null && <ThereNow timezone={device} />}
           <button type="button" className="button outline" disabled={readOnly || save.busy} onClick={() => submit(device)}>
@@ -39,18 +39,20 @@ export function TimezoneForm() {
         </div>
       )}
       <Form save={save} submit="Save timezone" quiet disabled={wanted === timezone} onSubmit={() => submit(wanted)}>
-        <SelectField label="Timezone" value={wanted} onChange={(value) => (setChosen(value === timezone ? null : value), clear())}>
-          {groups.map(({ region, timezones }) => (
-            <optgroup key={region} label={region}>
-              {timezones.map((t) => (
-                <option key={t} value={t}>
-                  {timezoneName(t)}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </SelectField>
-        <p className="hint">This only changes when a new day starts for you, from now on. Dates you've already saved stay as they are.</p>
+        <div className="near">
+          <SelectField label="Timezone" value={wanted} onChange={(value) => (setChosen(value === timezone ? null : value), clear())}>
+            {groups.map(({ region, timezones }) => (
+              <optgroup key={region} label={region}>
+                {timezones.map((t) => (
+                  <option key={t} value={t}>
+                    {timezoneName(t)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </SelectField>
+          <p className="hint">This only changes when a new day starts for you, from now on. Dates you've already saved stay as they are.</p>
+        </div>
         <div aria-live="polite">{chosen !== null && <ThereNow timezone={chosen} />}</div>
         <Said said={said} />
       </Form>

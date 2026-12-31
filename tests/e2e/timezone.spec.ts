@@ -12,8 +12,20 @@ import { usd, World, type Where } from './world.js'
 const TOKYO = 'Asia/Tokyo'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const card = (page: Page) => page.getByRole('region', { name: 'Your timezone' })
-const notice = (page: Page) => page.getByText('Your days here follow')
+const notice = (page: Page) => notices(page).getByText('Your days here follow')
 const USE = "Use this device's timezone"
+
+const home = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home' })
+
+/** This device has no room to note which timezone they chose to keep. */
+const refuseToKeep = (page: Page) =>
+  page.addInitScript(() => {
+    const keep = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'kept-timezone') throw new DOMException('no room', 'QuotaExceededError')
+      keep.call(this, key, value)
+    }
+  })
 
 async function open(page: Page, path: string) {
   await signIn(page)
@@ -48,13 +60,77 @@ test.describe('a device where the days differ from the ones they follow', () => 
     await expect(notice(page)).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
     await page.reload()
-    await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+    await expect(heading(page, 'All your money has a job')).toBeVisible()
     await expect(notice(page)).toHaveCount(0)
     // It can still be changed.
     await page.goto('/settings')
     await expect(card(page)).toContainText('Your days follow Tokyo time')
     await expect(button(page, USE)).toBeVisible()
     expect((await loadProfile(w.db))!.timezone).toBe(TOKYO)
+  })
+
+  test('is asked about in one run of words, with both answers in a row under it', async ({ page, backend, person, clock }) => {
+    await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await signIn(page)
+    await expect(notices(page).locator('.notice p')).toHaveText(["Your days here follow Tokyo time, but this device is on Chicago time. On Chicago time it's Monday, Jan 4."])
+    const wordsOf = (name: string) =>
+      button(page, name).evaluate((e) => {
+        const range = document.createRange()
+        range.selectNodeContents(e)
+        const { left, right, top } = range.getBoundingClientRect()
+        return { left, right, top }
+      })
+    const [use, keep] = [await wordsOf(USE), await wordsOf('Keep Tokyo')]
+    expect(keep.top).toBe(use.top)
+    expect(keep.left - use.right).toBeCloseTo(16, 0)
+    // They start under the words, and end inside the panel's own space.
+    const box = (await notices(page).locator('.notice p').boundingBox())!
+    expect(use.left).toBeCloseTo(box.x, 0)
+    expect(keep.right).toBeLessThanOrEqual(box.x + box.width + 1)
+    // There is room for both even on a device that gives every letter a whole number of pixels.
+    const row = await notices(page).locator('.notice-actions').evaluate((e) => {
+      const buttons = [...e.children].map((b) => b.getBoundingClientRect())
+      const whole = [...e.children].map((b) => {
+        const pen = document.createElement('canvas').getContext('2d')!
+        const { fontWeight, fontSize, fontFamily } = getComputedStyle(b)
+        pen.font = `${fontWeight} ${fontSize} ${fontFamily}`
+        const words = b.textContent!
+        return Math.max(0, [...words].reduce((sum, letter) => sum + Math.round(pen.measureText(letter).width), 0) - pen.measureText(words).width)
+      })
+      return { room: e.getBoundingClientRect().width, needed: [...buttons.map((b) => b.width), ...whole].reduce((sum, n) => sum + n, 0) }
+    })
+    expect(row.needed).toBeLessThanOrEqual(row.room)
+  })
+
+  test('is not asked about on the next screen when this device refuses to note the answer', async ({ page, backend, person, clock }) => {
+    await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await refuseToKeep(page)
+    await signIn(page)
+    await button(page, 'Keep Tokyo').click()
+    await expect(notice(page)).toHaveCount(0)
+    const go = async (name: string) => {
+      await page.getByRole('navigation').getByRole('link', { name }).click()
+      await expect(page.getByRole('navigation').getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
+    }
+    await go('Jobs')
+    await expect(notice(page)).toHaveCount(0)
+    await go('Home')
+    await expect(notice(page)).toHaveCount(0)
+  })
+
+  test('is not asked about after choosing in Settings, when this device refuses to note that', async ({ page, backend, person, clock }) => {
+    await living({ backend, person }, TOKYO)
+    await clock.to('2027-01-04T18:00:00Z')
+    await refuseToKeep(page)
+    await open(page, '/settings')
+    await page.getByLabel('Timezone', { exact: true }).selectOption({ label: 'Honolulu' })
+    await button(page, 'Save timezone').click()
+    await expect(card(page).getByRole('status')).toHaveText('Your days now follow Honolulu time.')
+    await home(page).click()
+    await expect(heading(page, 'All your money has a job')).toBeVisible()
+    await expect(notice(page)).toHaveCount(0)
   })
 
   test('is forgotten at sign-out', async ({ page, backend, person, clock }) => {
@@ -64,7 +140,7 @@ test.describe('a device where the days differ from the ones they follow', () => 
     await button(page, 'Keep Tokyo').click()
     await page.goto('/settings')
     await button(page, 'Sign out').click()
-    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+    await expect(heading(page, 'Know what your money is for')).toBeVisible()
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
   })
 
@@ -85,7 +161,7 @@ test.describe('a device where the days differ from the ones they follow', () => 
     const other = await page.context().newPage()
     await other.goto('/settings')
     await button(other, 'Sign out').click()
-    await expect(heading(page, 'Give every dollar a job')).toBeVisible()
+    await expect(heading(page, 'Know what your money is for')).toBeVisible()
     release('sent')
     await expect.poll(async () => (await loadProfile(w.db))!.timezone).toBe('America/Chicago')
     // Long enough for the page to hear that, and to act on it if it was going to.
@@ -100,7 +176,7 @@ test.describe('a device where the days differ from the ones they follow', () => 
     await clock.to('2027-01-03T23:00:00Z')
     await signIn(page)
     await button(page, USE).click()
-    await expect(page.getByText('Your days now follow Chicago time.')).toBeVisible()
+    await expect(notices(page).getByText('Your days now follow Chicago time.')).toBeVisible()
     await expect(notice(page)).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
     expect(await loadProfile(w.db)).toMatchObject({ timezone: 'America/Chicago', checkinDay: 0 })
@@ -123,7 +199,7 @@ test('a timezone with the same clock is not worth asking about', async ({ page, 
   await living({ backend, person }, 'America/Menominee')
   await clock.to('2027-01-04T18:00:00Z')
   await signIn(page)
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await expect(notice(page)).toHaveCount(0)
 })
 
@@ -142,8 +218,8 @@ test('today going back a day leaves everything done "tomorrow" as it was, and ba
   expect(await loadProfile(w.db)).toMatchObject({ timezone: 'Pacific/Honolulu' })
   expect(await stored(w)).toEqual(before)
   // They have just chosen, so nothing asks about this device's.
-  await page.getByRole('link', { name: 'Back to Home' }).or(page.getByRole('link', { name: 'Home' })).first().click()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await home(page).click()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await expect(notice(page)).toHaveCount(0)
 
   // The check-in finished "tomorrow" stays done, its promise is still open, and the bill due then isn't late.

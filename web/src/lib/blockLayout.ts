@@ -16,94 +16,106 @@ interface Rect {
   height: number
 }
 
+/** `said` is how its words are set, or null when they don't fit: then it is drawn plain. `cut` is a name on one line, cut short with dots. */
 export interface Block extends BlockItem, Rect {
-  labelSize: number
-  amountSize: number
-  padding: number
-  /** The label has no room even on several lines, so it is shown on one and cut short with dots. */
-  cut: boolean
+  said: { padding: number; cut: boolean } | null
+  radius: number
 }
 
-interface TextSize {
-  labelSize: number
-  amountSize: number
-  padding: number
-  minWidth: number
-}
+type Weighed = BlockItem & { weight: number }
 
-/** Largest first. A label never goes below 13. */
-const SIZES: TextSize[] = [
-  { labelSize: 19, amountSize: 36, padding: 12, minWidth: 230 },
-  { labelSize: 15, amountSize: 28, padding: 12, minWidth: 0 },
-  { labelSize: 15, amountSize: 22, padding: 10, minWidth: 0 },
-  { labelSize: 13, amountSize: 17, padding: 9, minWidth: 0 },
-  { labelSize: 13, amountSize: 15, padding: 8, minWidth: 0 },
-]
-export const LABEL_LINE = 1.2
-const AMOUNT_LINE = 1.15
+/** One size of text for name and amount, the same as `.block` in map.css. Only the padding gives. */
+const LABEL = 14
+const LINE = 1.3
+const PADDINGS = [10, 6]
+/** Space between blocks. Each block gives up half of it on every side. */
+export const GAP = 3
+const RADIUS = 5
+/** A block narrower or lower than this can't be made out. */
+const LEAST_SIDE = 4
+/** No block is drawn smaller than this share of the map, so the smallest can still be seen. */
+const LEAST_SHARE = 0.004
+/** Room for about six letters and the dots. */
+const LEAST_CUT_WIDTH = 56
 
-/** A little wider than the font really is at its heaviest, so what fits here fits on screen. */
-function textWidth(text: string, size: number): number {
+/** Measured from Hanken Grotesk at 500, a little over, so what fits here fits on screen. */
+export function textWidth(text: string): number {
   let ems = 0
   for (const char of text) {
-    if (/[ .,:;'!|iIjl]/.test(char)) ems += 0.36
-    else if (/[mwMW@%]/.test(char)) ems += 1.02
-    else if (/[A-Z&]/.test(char)) ems += 0.78
-    else if (/[\x20-\x7e]/.test(char)) ems += 0.66
+    if (/[ .,:;'!|iIjl]/.test(char)) ems += 0.29
+    else if (/[frt()/-]/.test(char)) ems += 0.44
+    else if (/[MW]/.test(char)) ems += 0.98
+    else if (/[mw@%]/.test(char)) ems += 0.88
+    else if (char === 'Q') ems += 0.8
+    else if (char === '#') ems += 0.72
+    else if (/[A-Z&]/.test(char)) ems += 0.76
+    else if (/[\x20-\x7e]/.test(char)) ems += 0.6
     else ems += 1.2
   }
-  return ems * size
+  return ems * LABEL
 }
 
 /** Lines the label takes when wrapped at spaces, or null when one word is wider than the space. */
-function linesNeeded(label: string, size: number, width: number): number | null {
+function linesNeeded(label: string, width: number): number | null {
   let lines = 1
   let used = 0
   for (const word of label.trim().split(/\s+/)) {
-    const wide = textWidth(word, size)
+    const wide = textWidth(word)
     if (wide > width) return null
-    const joined = used === 0 ? wide : used + textWidth(' ', size) + wide
+    const joined = used === 0 ? wide : used + textWidth(' ') + wide
     if (joined > width) lines++
     used = joined > width ? wide : joined
   }
   return lines
 }
 
-/** Room for a few letters and the dots. */
-const LEAST_CUT_WIDTH = 44
-
-function sizeFor({ label, amount }: BlockItem, { width, height }: Rect, mayCut: boolean): (TextSize & { cut: boolean }) | null {
-  for (const size of SIZES) {
-    const { labelSize, amountSize, padding, minWidth } = size
-    const inner = width - GAP - 2 * padding
-    const wrapped = linesNeeded(label, labelSize, inner)
-    const lines = wrapped ?? (mayCut && inner >= LEAST_CUT_WIDTH ? 1 : null)
-    const fits =
-      width >= minWidth &&
-      lines !== null &&
-      textWidth(formatCents(amount), amountSize) <= inner &&
-      lines * labelSize * LABEL_LINE + amountSize * AMOUNT_LINE + 2 * padding + GAP <= height
-    if (fits) return { ...size, cut: wrapped === null }
+/** The whole name if there is room, then the name cut on one line, then nothing. An amount is never cut, and neither is "No job yet". */
+function wordsFor({ label, amount, kind }: BlockItem, { width, height }: Rect, freeAmount: boolean): Block['said'] {
+  const isFree = kind === 'free'
+  const hasAmount = !isFree || freeAmount
+  for (const cut of isFree ? [false] : [false, true]) {
+    for (const padding of PADDINGS) {
+      const inner = width - GAP - 2 * padding
+      const oneLine = inner >= LEAST_CUT_WIDTH ? 1 : null
+      const lines = cut ? oneLine : linesNeeded(label, inner)
+      if (lines === null || (hasAmount && textWidth(formatCents(amount)) > inner)) continue
+      if ((lines + (hasAmount ? 1 : 0)) * LABEL * LINE + 2 * padding + GAP <= height) return { padding, cut }
+    }
   }
   return null
 }
 
-/** Space between blocks. Each block gives up half of it on every side. */
-export const GAP = 6
+/**
+ * Largest first, in and out. The smallest are raised until each has its least share of the whole, with what was
+ * added counted in. Never so many are raised that they take more than half the map: this matters from 126 amounts.
+ */
+function weigh(items: BlockItem[]): Weighed[] {
+  const least = Math.min(LEAST_SHARE, 0.5 / items.length)
+  let own = items.reduce((sum, i) => sum + i.amount, 0)
+  let raised = 0
+  while (raised < items.length - 1) {
+    const { amount } = items[items.length - 1 - raised]!
+    if (amount >= (least * own) / (1 - raised * least)) break
+    own -= amount
+    raised++
+  }
+  const floor = (least * own) / (1 - raised * least)
+  return items.map((item, i) => ({ ...item, weight: i < items.length - raised ? item.amount : floor }))
+}
 
-const total = (items: BlockItem[]): Cents => items.reduce((sum, i) => sum + i.amount, 0)
+const total = (items: Weighed[]): number => items.reduce((sum, i) => sum + i.weight, 0)
 
 /** How far from square the worst block would be if these filled a strip along the shorter side. */
-function worstShape(row: BlockItem[], side: number, areaPerCent: number): number {
+function worstShape(row: Weighed[], side: number, areaPerCent: number): number {
   const depth = (total(row) * areaPerCent) / side
   return Math.max(...row.map((i) => {
-    const length = (i.amount * areaPerCent) / depth
+    const length = (i.weight * areaPerCent) / depth
     return Math.max(length / depth, depth / length)
   }))
 }
 
 /** Fills the space with one rectangle per item, as near to square as it can. Items come largest first. */
-function squarify(items: BlockItem[], space: Rect): Rect[] {
+function squarify(items: Weighed[], space: Rect): Rect[] {
   if (items.length === 0) return []
   const { x, y, width, height } = space
   const areaPerCent = (width * height) / total(items)
@@ -121,7 +133,7 @@ function squarify(items: BlockItem[], space: Rect): Rect[] {
   const depth = isLast ? (tall ? width : height) : (total(row) * areaPerCent) / side
   let at = 0
   const rects = row.map((i): Rect => {
-    const length = (i.amount / total(row)) * side
+    const length = (i.weight / total(row)) * side
     const rect = tall
       ? { x, y: y + at, width: depth, height: length }
       : { x: x + at, y, width: length, height: depth }
@@ -132,45 +144,43 @@ function squarify(items: BlockItem[], space: Rect): Rect[] {
   return [...rects, ...squarify(items.slice(count), rest)]
 }
 
-function draw(items: BlockItem[], space: Rect, mayCut: boolean): Block[] | null {
-  const rects = squarify(items, space)
-  const blocks: Block[] = []
-  for (const [i, item] of items.entries()) {
-    const size = sizeFor(item, rects[i]!, mayCut)
-    if (!size) return null
-    const { labelSize, amountSize, padding, cut } = size
-    blocks.push({ ...item, ...rects[i]!, labelSize, amountSize, padding, cut })
-  }
-  return blocks
-}
-
-/** Every item, folding as few of the smallest jobs together as will make all the labels fit. */
-function drawAll(items: BlockItem[], space: Rect, mayCut: boolean): Block[] | null {
-  const jobs = items.filter((i) => i.kind !== 'free')
-  const whole = draw(items, space, mayCut)
-  if (whole) return whole
-  // At least two are folded together, and the largest job always stands on its own.
-  for (let folded = 2; folded < jobs.length; folded++) {
-    const small = jobs.slice(-folded)
-    const others: BlockItem = { id: 'others', label: `${folded} others`, amount: total(small), kind: small[0]!.kind }
-    const blocks = draw([...items.filter((i) => !small.includes(i)), others], space, mayCut)
-    if (blocks) return blocks
-  }
-  return null
-}
+const leastSide = ({ width, height }: Rect): number => Math.min(width, height) - GAP
 
 /**
- * Blocks sized by amount. A job too small for its label joins "N others", and if that isn't enough long
- * names are cut short. When even the others are too small, the smallest amounts are left out and returned
- * as `undrawn`, to be listed in words. The free money is never folded into the others.
+ * Blocks sized by amount, filling the whole space. Every amount is drawn, unless its block would be too thin to
+ * see: then the smallest go first. `unsaid` are the jobs without words, drawn or not, largest first, to be named
+ * beside the map. The free money is never among them. `freeAmount` is whether its block shows its amount.
  */
-export function layoutBlocks(given: BlockItem[], size: { width: number; height: number }): { blocks: Block[]; undrawn: BlockItem[] } {
+export function layoutBlocks(
+  given: BlockItem[],
+  size: { width: number; height: number },
+  freeAmount = false,
+): { blocks: Block[]; unsaid: BlockItem[] } {
   const items = given.toSorted((a, b) => b.amount - a.amount)
-  const space = { x: 0, y: 0, ...size }
+  let blocks: Block[] = []
   for (let kept = items.length; kept > 0; kept--) {
     const shown = items.slice(0, kept)
-    const blocks = drawAll(shown, space, false) ?? drawAll(shown, space, true)
-    if (blocks) return { blocks, undrawn: items.slice(kept) }
+    const rects = squarify(weigh(shown), { x: 0, y: 0, ...size })
+    if (rects.some((rect) => leastSide(rect) < LEAST_SIDE)) continue
+    blocks = shown.map((item, i) => {
+      const rect = rects[i]!
+      return { ...item, ...rect, said: wordsFor(item, rect, freeAmount), radius: Math.min(RADIUS, leastSide(rect) / 4) }
+    })
+    break
   }
-  return { blocks: [], undrawn: items }
+  const said = new Set(blocks.filter((b) => b.said).map((b) => b.id))
+  return { blocks, unsaid: items.filter((i) => i.kind !== 'free' && !said.has(i.id)) }
+}
+
+/** Where a map is: on Home, above the form that gives money jobs, or on the front page. */
+export type MapPlace = 'home' | 'give' | 'front'
+
+const MANY = 10
+
+/** In sixteenths of a rem, like the width. `isWide` is the whole screen, and counts only on the front page. */
+export function mapHeight(place: MapPlace, width: number, count: number, isWide: boolean): number {
+  if (place === 'front' && isWide) return 380
+  if (width > 600) return count > MANY ? 264 : 216
+  if (place === 'give') return 192
+  return count > MANY ? 300 : 230
 }

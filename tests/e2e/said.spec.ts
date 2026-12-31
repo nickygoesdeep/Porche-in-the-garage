@@ -86,7 +86,7 @@ test('Give says where the money went, and focus goes to the next suggestion', as
     await suggestions.first().click()
     await expect(suggestions).toHaveCount(left - 1)
   }
-  await expect(heading(page, 'Give every dollar a job')).toBeFocused()
+  await expect(heading(page, 'Give your money jobs')).toBeFocused()
 })
 
 test('Home says that money was taken back, though its suggestions go with it', async ({ page, backend, person }) => {
@@ -174,5 +174,5 @@ test('money owed is said as "You owe" wherever a balance is', async ({ page, bac
   await page.goto(`/jobs/${debt}`)
   await expect(page.getByText('Card balance')).toBeVisible()
   await expect(page.getByText('You owe $500', { exact: true })).toBeVisible()
-  await expect(page.getByText('-$500')).toHaveCount(0)
+  await expect(page.locator('dd [aria-hidden=true]').filter({ hasText: '\u2212$500.00' })).toHaveCount(1)
 })

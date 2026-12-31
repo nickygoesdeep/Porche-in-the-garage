@@ -1,0 +1,298 @@
+/* Setup and the check-in */
+.setup-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+/* Its words end where the panels' own do, and its space to press starts right after the icon's. */
+.setup-top > .icon-link + .button {
+  margin-left: -14px;
+  padding-inline: 6px 0;
+}
+.progress-top {
+  display: grid;
+  flex: 1;
+  gap: 7px;
+}
+.progress {
+  display: flex;
+  flex: 1;
+  gap: 5px;
+}
+.progress span {
+  flex: 1;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--todo);
+  box-shadow: inset 0 0 0 1px var(--field);
+}
+.progress .done {
+  background: var(--progress);
+  box-shadow: none;
+}
+/* Shadows and colours of our own are taken away there. */
+@media (forced-colors: active) {
+  .progress span {
+    border: 1px solid CanvasText;
+  }
+  .progress .done {
+    background: CanvasText;
+  }
+}
+/* A page's last buttons, under its panels */
+.end {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+.end > .button {
+  width: 100%;
+}
+.end > .button.text {
+  justify-self: center;
+  width: auto;
+}
+@media (min-width: 56.25em) {
+  .end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+  }
+  .end > .button {
+    width: auto;
+    min-width: 11.25rem;
+  }
+  .end > .button.text {
+    min-width: 2.75rem;
+  }
+}
+@media (max-width: 56.1875em) {
+  .setup-top {
+    padding-block: 9px 3px;
+  }
+  .new-account .actions > .button {
+    flex: 1;
+  }
+}
+/* A list whose lines hold several things, one under another */
+.rows.stacked > * {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 14px 0;
+  line-height: inherit;
+}
+.rows.stacked > * + * {
+  border-top: 1px solid var(--line);
+}
+.stacked :is(h3, .amount) {
+  font-weight: 400;
+}
+/* These bring their own space. */
+.rows.stacked > li:has(> .job-row) {
+  padding: 8px 0;
+}
+.stacked .job-row > .button {
+  margin-right: -12px;
+}
+.rows.stacked > li:has(> .choice) {
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+}
+.card > .rows.stacked:has(> li > .choice) {
+  margin-top: -7px;
+}
+/* With large text the button goes under the words, so that no word is cut in two. */
+.stacked > li > .row {
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-block: -8px;
+}
+.stacked > li > .row > :first-child {
+  flex: 1 1 8rem;
+}
+.stacked > li > .row > .button {
+  margin: 0 -12px 0 auto;
+}
+.stacked > li > .row + .inset {
+  margin-top: 8px;
+}
+.stacked > li > .account-summary + .row:last-child {
+  margin-bottom: -12px;
+}
+.rows.stacked > section {
+  gap: 2px;
+}
+/* What comes after them in the same panel */
+.card > .stacked:not(:last-child) {
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--line);
+}
+.card > .stacked + .button {
+  margin-bottom: -4px;
+}
+/* Two buttons that share a row evenly, or have one each with large text */
+.even {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
+  gap: 10px;
+}
+.even > .button {
+  width: 100%;
+}
+/* Fields under a tick or a chosen radio */
+.under {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 2px 0 16px 2rem;
+}
+.promising {
+  display: grid;
+  gap: 8px;
+  margin-top: -4px;
+}
+/* With very large text the indent would cost whole words. */
+@media (max-width: 15em) {
+  .under {
+    padding-left: 0;
+  }
+}
+/* The days of the week, in two columns where there is room, and so with no lines */
+.days .field {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7.5rem, 50% - 6px)), 1fr));
+  gap: 0 12px;
+}
+.days .field > .choice {
+  border: 0;
+}
+/* Where the free money stands: the large figure, or an icon and words */
+.standing {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.standing > span {
+  min-width: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.standing > .icon {
+  margin-top: 0.1875rem;
+}
+.card:has(> .suggestions) > .hint {
+  margin-top: -6px;
+}
+/* Each line is one button, as wide as the panel. */
+.suggestions li {
+  display: block;
+  min-height: 0;
+  padding: 0;
+}
+.suggestions li > .warning {
+  padding-bottom: 12px;
+}
+/* With large text the amount goes under the words, so that neither is cut. */
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.suggestion > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.suggestion-why {
+  flex: 1 1 8.5rem;
+  min-width: 0;
+}
+.suggestion-why > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.suggestion-amount {
+  flex: none;
+  margin-left: auto;
+}
+.suggestion-amount > .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.suggestion:enabled > .suggestion-amount {
+  color: var(--action-text);
+}
+.suggestions + .button {
+  margin-top: -4px;
+}
+@media (min-width: 56.25em) {
+  .suggestion {
+    min-height: 50px;
+    padding: 6px 0;
+  }
+}
+@media (max-width: 56.1875em) {
+  .suggestions + .button {
+    justify-self: stretch;
+  }
+}
+
+/* How last week's promise went, straight on the page */
+.last-week {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 0.875rem;
+}
+/* The same in a panel, where it is the news */
+.ended .words.plain {
+  color: inherit;
+}
+.ended > h2 + .hint {
+  margin-top: -10px;
+}
+/* The choices bring their own space, and what is wrong with them doesn't. */
+.rows > .field > .problem {
+  margin-bottom: 12px;
+}
+/* The next check-in, after what this one left */
+.next-day {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+/* Two in a row, with no space to press shared between them */
+.next-day ~ .start-line {
+  margin-top: -4px;
+}
+.next-day ~ .start-line:last-child {
+  margin-bottom: -12px;
+}
+
+/* The check-in: the whole screen, with no tabs */
+.checkin .setup-top .icon-link {
+  margin-right: -12px;
+}
+/* Words and links on the page itself stand in line with the title. */
+@media (max-width: 56.1875em) {
+  .last-week {
+    padding-inline: 4px;
+  }
+  .checkin > div > .start-line {
+    margin-left: -8px;
+  }
+}

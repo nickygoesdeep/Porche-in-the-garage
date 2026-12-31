@@ -21,10 +21,10 @@ export function HowToConnect() {
         ChatGPT needs a plan that allows custom connectors.
       </p>
       <p className="address">{address}</p>
-      <button className="button outline" onClick={() => void copy()}>
+      <button className="button text start-line" onClick={() => void copy()}>
         Copy the address
       </button>
-      <p role="status">{said}</p>
+      <p role="status" className="hint">{said}</p>
     </div>
   )
 }

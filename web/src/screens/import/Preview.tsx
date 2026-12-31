@@ -8,6 +8,7 @@ import { chooseColumns, hasOneSign, isDateUnclear, missingColumns, swapDirection
 import { planImport } from '../../lib/importPlan.js'
 import { count } from '../../lib/signed.js'
 import type { ImportData } from '../../lib/useImportData.js'
+import { usePanel } from '../../lib/usePanel.js'
 import { useSave } from '../../lib/useSave.js'
 import { RadioField } from '../../ui/fields.js'
 import { Form } from '../../ui/Form.js'
@@ -16,7 +17,7 @@ import { ColumnChoices, DateFormat } from './ColumnChoices.js'
 import { FileSummary } from './FileSummary.js'
 import { Imported } from './Imported.js'
 import { PlanSummary } from './PlanSummary.js'
-import { RefusedRows } from './RefusedRows.js'
+import { lineName, RefusedRows } from './RefusedRows.js'
 import { RowChoices } from './RowChoices.js'
 
 interface Props {
@@ -35,6 +36,7 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
   const { db, data, today } = useApp()
   const { ledger } = data
   const save = useSave()
+  const byHand = usePanel<string>()
   const [columns, setColumns] = useState<Columns>(() => chooseColumns(text, ready.map))
   /** What all-positive amounts are. Last time's answer stands if it was that they are purchases. */
   const [oneSign, setOneSign] = useState<'purchases' | 'deposits' | null>(() => (columns.flipSign ? 'purchases' : null))
@@ -79,8 +81,20 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
     return true
   }
 
+  /** A refused row is being added by hand. Its button is the filled one then. */
+  const isByHand = read.errors.some(({ line }) => byHand.open === lineName(line))
+
   const refused = (
-    <RefusedRows errors={read.errors} text={text} accountId={account.id} added={added} onAdded={(line) => setAdded((now) => new Set(now).add(line))} />
+    <RefusedRows
+      // So that it is the same one before and after the import, with what was typed in it.
+      key="refused"
+      errors={read.errors}
+      text={text}
+      accountId={account.id}
+      panel={byHand}
+      added={added}
+      onAdded={(line) => setAdded((now) => new Set(now).add(line))}
+    />
   )
   if (done) {
     return (
@@ -90,6 +104,7 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
           account={account}
           batchKey={done.key}
           before={done.before}
+          quiet={isByHand}
           onUndone={() => {
             setDone(null)
             setUndone(true)
@@ -111,23 +126,28 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
         )}
       </p>
       {guessedEncoding && (
-        <p className="warning">
-          <Icon name="warning" />
-          <span>This file is in an older format. Check that names with accents or symbols look right below.</span>
-        </p>
+        <div className="card">
+          <p className="words note">
+            <Icon name="note" />
+            <span>This file is in an older format. Check that names with accents or symbols look right below.</span>
+          </p>
+        </div>
       )}
       <ColumnChoices headers={headers} columns={columns} missing={missing} onChange={changeColumns} />
       {map && read.rows.length === 0 && (
-        <p role="alert" className="warning">
-          <Icon name="warning" />
-          <span>No transactions could be read with these columns. Try choosing others.</span>
-        </p>
+        <div className="card">
+          <p role="alert" className="warning">
+            <Icon name="warning" />
+            <span>No transactions could be read with these columns. Try choosing others.</span>
+          </p>
+        </div>
       )}
       {map && totals && (
         <Form
           save={save}
           submit={plan.rows.length === 0 ? 'Nothing new to import' : `Import ${count(plan.rows.length, 'transaction')}`}
           onSubmit={submit}
+          quiet={isByHand}
           disabled={blocked || plan.rows.length === 0}
         >
           <FileSummary rows={read.rows} totals={totals} knowsWay={knowsWay}>
@@ -148,8 +168,8 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
             ) : (
               <>
                 {looksSwapped(read.rows, account.kind) && (
-                  <p className="warning">
-                    <Icon name="warning" />
+                  <p className="words note">
+                    <Icon name="note" />
                     <span>Most of this is money in, which is unusual for a card. In and out may be the wrong way round.</span>
                   </p>
                 )}
@@ -164,8 +184,8 @@ export function Preview({ account, text, guessedEncoding, ready, blocked }: Prop
             )}
             <DateFormat value={map.dateFormat} onChange={(dateFormat) => change({ ...columns, dateFormat })} />
             {isUnclear && (
-              <p className="warning">
-                <Icon name="warning" />
+              <p className="words note">
+                <Icon name="note" />
                 <span>These dates would fit with the day first or the month first. Check one above against your bank.</span>
               </p>
             )}

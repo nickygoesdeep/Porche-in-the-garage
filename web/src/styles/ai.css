@@ -1,0 +1,206 @@
+/* What AIs suggest */
+.decide,
+.from,
+.only,
+.edit-parts,
+.edit-parts > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.decide {
+  gap: 16px;
+}
+@media (max-width: 56.1875em) {
+  .decide {
+    gap: 12px;
+  }
+  /* On the page itself, so it stands in line with the title. */
+  .decide > section > .from {
+    padding-inline: 4px;
+  }
+}
+.decide > section + section {
+  margin-top: 16px;
+}
+.from > *,
+.says,
+.decide h4,
+.decide p,
+.decide dd {
+  overflow-wrap: anywhere;
+}
+.only {
+  gap: 12px;
+}
+.only:empty {
+  display: none;
+}
+.only > .facts:first-child {
+  margin-top: -10px;
+}
+.decide > section {
+  gap: 12px;
+}
+.decide .cards {
+  gap: inherit;
+}
+.decide li.card > [data-decide] {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+.decide .card > h3 + p {
+  margin-top: -6px;
+}
+/* Who says it, on the line of what they say */
+.says {
+  color: var(--muted);
+}
+.says .hint {
+  display: inline;
+  font-size: inherit;
+}
+.decide > [role='alert'] + .button {
+  justify-self: start;
+}
+/* What AIs have changed: one panel for a piece of work, with its changes as lines */
+.log > .card > section {
+  gap: 14px;
+}
+.log .words.good {
+  font-weight: 400;
+}
+.work-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.work-head > .from {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.work-head > .button {
+  flex: none;
+  max-width: 100%;
+}
+.call {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+/* Undo stands close under the last change, but not over a button that shows more of them. */
+.call > .change + [role='status']:empty + .start-line {
+  margin-top: -13px;
+}
+/* Who it was, and when, on one line where there is room */
+.card.call > :first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  margin-bottom: 2px;
+}
+.card.call > :first-child > p {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.calls > .call {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.calls > .call:last-child {
+  padding-bottom: 0;
+}
+.calls h3 {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.calls > .call > .change:not(.change + .change) {
+  padding-top: 0;
+  border-top: 0;
+}
+.choice .hint > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.panel .change:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.edit-parts > li {
+  gap: 10px;
+  padding: 12px 0;
+}
+.edit-parts > li:first-child {
+  padding-top: 0;
+}
+.edit-parts > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.decide .change {
+  gap: 8px;
+  padding-block: 14px 2px;
+}
+.decide .change :is(h3, h4) {
+  font-weight: 500;
+}
+.decide .change > :is(h3, h4) + :is(.facts, .hint) {
+  margin-top: -8px;
+}
+.decide .figures {
+  margin-bottom: 8px;
+  padding-top: 14px;
+}
+/* What several changes say of themselves, small and close together. */
+.decide .change .facts {
+  font-size: 0.875rem;
+}
+.decide .change .facts div {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0 12px;
+  padding: 2px 0;
+  border: 0;
+}
+.decide .change .facts dt {
+  min-width: 5.5rem;
+}
+.decide .change .facts dd {
+  margin-left: 0;
+  font-weight: 400;
+  text-align: left;
+}
+@media (min-width: 56.25em) {
+  /* It follows as far as its group goes. The bar at the top stays in view, so it stops below that. */
+  .together {
+    align-self: start;
+    position: sticky;
+    top: 4.75rem;
+  }
+  .together > .card {
+    max-height: calc(100vh - 5.75rem);
+    overflow-y: auto;
+  }
+}
+.decide .actions {
+  margin-top: 4px;
+}
+/* It stays there to be read out when something comes into it. */
+.decide .card > [aria-live]:empty {
+  position: absolute;
+}
+/* All three choices fit beside each other on a phone. */
+@media (max-width: 480px) {
+  .decide .card .actions .button.text {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 389px) {
+  .decide .card .actions .button:not(.text) {
+    padding-inline: 16px;
+  }
+}

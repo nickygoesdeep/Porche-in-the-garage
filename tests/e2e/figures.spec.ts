@@ -92,7 +92,7 @@ test('coming back to the app loads new figures and keeps what was being typed', 
   await card.getByLabel('What is the balance now?').fill('2900')
   await recordElsewhere(backend, person, -5_000)
   await comeBack(page)
-  await expect(card.getByText('$2,950', { exact: true })).toBeVisible()
+  await expect(card.getByText('$2,950.00', { exact: true })).toBeVisible()
   await expect(card.getByLabel('What is the balance now?')).toHaveValue('2900')
 })
 
@@ -102,7 +102,7 @@ test('a correction is worked out from fresh figures, not the ones on screen', as
   await recordElsewhere(backend, person, -5_000)
   await card.getByLabel('What is the balance now?').fill('2900')
   await card.getByRole('button', { name: 'Save balance' }).click()
-  await expect(card.getByText('$2,900', { exact: true })).toBeVisible()
+  await expect(card.getByText('$2,900.00', { exact: true })).toBeVisible()
   const l = await loadLedger(backend.db.client(person))
   expect(accountBalance(l, l.accounts[0]!.id)).toBe(290_000)
 })
@@ -116,7 +116,7 @@ test('an app reopened the next morning dates a save as today', async ({ page, ba
   await comeBack(page)
   await card.getByLabel('What is the balance now?').fill('2900')
   await card.getByRole('button', { name: 'Save balance' }).click()
-  await expect(card.getByText('$2,900', { exact: true })).toBeVisible()
+  await expect(card.getByText('$2,900.00', { exact: true })).toBeVisible()
   expect((await loadLedger(backend.db.client(person))).txns).toMatchObject([{ date: today() }])
 })
 
@@ -127,7 +127,7 @@ test('an app left open past midnight loads again by itself', async ({ page, back
   while (todayIn(TIMEZONE, new Date(midnight - 1)) !== addDays(today(), -1)) midnight -= minute
   await page.clock.install({ time: midnight - minute / 2 })
   await page.reload()
-  await expect(heading(page, 'Every dollar has a job')).toBeVisible()
+  await expect(heading(page, 'All your money has a job')).toBeVisible()
   await recordElsewhere(backend, person, 5_000)
   await page.clock.fastForward(2 * minute)
   await expect(heading(page, '$50 has no job yet')).toBeVisible()

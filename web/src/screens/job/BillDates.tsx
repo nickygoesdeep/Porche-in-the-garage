@@ -30,12 +30,12 @@ export function BillDates({ job, onSaving }: { job: Job; onSaving: () => void })
   }
 
   return (
-    <section className="card" aria-labelledby="bill-dates">
+    <section className="card bill-dates" aria-labelledby="bill-dates">
       <h2 id="bill-dates">{nextDue === null ? 'Paid' : nextDue < today ? 'Overdue' : 'Next due'}</h2>
       <div aria-live="polite">
         {nextDue !== null && (
           <p>
-            <strong className="due">{day(nextDue)}</strong>
+            <strong>{day(nextDue)}</strong>
             {then && `, then ${day(then)}`}
           </p>
         )}
@@ -44,18 +44,16 @@ export function BillDates({ job, onSaving }: { job: Job; onSaving: () => void })
         {stillPaid && <p className="hint">It still counts as paid, because the payments from this job cover it.</p>}
       </div>
       <SaveError save={save} />
-      <div className="job-actions">
-        {nextDue !== null && (
-          <button className="button outline" disabled={readOnly || save.busy} onClick={() => mark(nextDue, true)}>
-            Mark {day(nextDue)} as paid
-          </button>
-        )}
-        {saidPaid !== null && (
-          <button className="button outline" disabled={readOnly || save.busy} onClick={() => mark(saidPaid, false)}>
-            Mark {day(saidPaid)} as not paid
-          </button>
-        )}
-      </div>
+      {nextDue !== null && (
+        <button className="button outline" disabled={readOnly || save.busy} onClick={() => mark(nextDue, true)}>
+          Mark {day(nextDue)} as paid
+        </button>
+      )}
+      {saidPaid !== null && (
+        <button className="button text" disabled={readOnly || save.busy} onClick={() => mark(saidPaid, false)}>
+          Mark {day(saidPaid)} as not paid
+        </button>
+      )}
       <p className="hint">This only changes the dates. No money moves.</p>
     </section>
   )

@@ -18,12 +18,12 @@ what it describes.
 
 Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it in and press **Run**.
 
-## Where the live project stands (29 December 2026)
+## Where the live project stands (30 December 2026)
 
 | Step | |
 | --- | --- |
 | 1. Sign-up closed while you set up | Past: step 3 is proven |
-| 2. Database changes | `0001` to `0011` done. `0012` to `0015` are written and not applied: they wait for the owner's yes |
+| 2. Database changes | `0001` to `0015` done. What the database stored for `0012` to `0015` is the same as the files |
 | 3. Sign-up check | Done and proven |
 | 4. Only Google | Done: Google is the only way in |
 | 5. Who may join | The owner's address is on the list |
@@ -34,11 +34,10 @@ Where a step has a block of SQL, open the **SQL Editor** in Supabase, paste it i
 | 10. Return addresses | Done, checked from outside |
 | 11. Google | Done, in Google's testing mode |
 | 12. First sign-in | The owner is in. The sign-up check ran on that sign-in, and refuses a made-up Google sign-up from an address off the list. Deleting an empty account works. Not tried: deleting one with money in it, and a real Google account that isn't on the list |
-| 13. AIs | The OAuth server is on. The developer's safety test passed on `0011`, when an AI could still change things itself, and has to be run again once `0015` is in. Claude connects and reads the right figures. ChatGPT not tried yet |
+| 13. AIs | The OAuth server is on. The developer's safety test passed on `0011`, when an AI could still change things itself, and has not been run again since `0015`. No real AI has left a suggestion on the live site yet. Claude connects and reads the right figures. ChatGPT not tried yet |
 | 14. Before other people | Not done |
 
-What to do next: `0012` to `0014`, the new version of the site, and `0015`, in the order step 2 gives. Then a suggestion from Claude and the safety test
-(step 13). Before other people join, the rest of step 12.
+What to do next: a suggestion from a real AI on the live site, then the safety test again (both in step 13). Before other people join, the rest of step 12.
 
 Change this part when a step is done.
 
@@ -65,9 +64,13 @@ job, marking a bill paid and keeping your place will fail. `0012` to `0015` make
 - **How:** each file whole, as one migration, unchanged. Then check that what the database stored is the same as the file, and that Supabase's security
   advisor says nothing but what is listed below. Not with `supabase db push`: the live project numbered the earlier ones itself, so that command would not know them
   and would try to run them again.
+- **A change that drops something:** Supabase asks for confirmation before it applies one. The confirmation expires after 10 minutes, so have someone there to answer.
 - **How you can tell:** in Supabase, look for **Database > Migrations**. The newest is `ai_only_suggests`.
 
-**`0012` to `0015` on the live project** go in two parts, with the new version of the site in between, so that nothing stops working on the way:
+**`0012` to `0015` on the live project** went in on 30 December 2026, in two parts with the new version of the site in between, so that nothing would stop
+working on the way. `0012`, `0013` and `0014` were applied, pull request 3 was merged and deployed, and then `0015` was applied. Settings and the list of what AIs have changed
+were loaded signed in, and the security advisor was run. Still to do, in step 13: a suggestion from a real AI, and the safety test again. If a device still has the app
+open from before, do point 5 there. The order was:
 
 1. The pull request is reviewed and its checks have passed, but it is not merged yet.
 2. With the owner's yes, apply `0012`, `0013` and `0014`, in that order, one after the other.
@@ -84,18 +87,19 @@ job, marking a bill paid and keeping your place will fail. `0012` to `0015` make
 | With the new site, before `0015` | Everything new: suggesting, approving, undoing. An AI connected before with "Can look and make changes" is shown as "Can look and suggest" and its tools only suggest, but the database would still take a change from it. One connected now can only suggest |
 | After `0015` | The same, and the database refuses every change by an AI itself |
 
-**What the security advisor will say.** It warns that signed-in users can run three functions with their owner's rights (`SECURITY DEFINER`): `suggest`,
+**What the security advisor says.** It gives four warnings. Three are expected: signed-in users can run three functions with their owner's
+rights (`SECURITY DEFINER`), `suggest`,
 `withdraw_suggestion` and `decline_suggestion`. That is on purpose. Nobody may write to the table of suggestions directly, so these do it for them. Each checks
-who is calling before it does anything, has an empty `search_path`, so that it can't be led to another table, and can't be run by anyone who isn't signed in. Any
-other new warning is a reason to stop and ask whoever looks after the code.
+who is calling before it does anything, has an empty `search_path`, so that it can't be led to another table, and can't be run by anyone who isn't signed in. The
+fourth was there before, and is about leaked passwords. Any other warning is a reason to stop and ask whoever looks after the code.
 
 **If something goes wrong.** Never reverse a database change, and never edit the database by hand. What is in it stays, and the repair is a new change.
 
 - **A database change fails.** Each one is all or nothing, so the one that failed did nothing. Stop there: don't apply the next one, and don't merge if you haven't
   yet. The site goes on working as it did. Give the error to whoever looks after the code.
 - **The deployment fails, or the new site is wrong.** If it failed, the old site is still up. If the new one is wrong, open **Deployments** in Vercel, find the
-  one before it, open its menu and choose **Instant Rollback**. The old site works with `0012` to `0014`, so leave those, and don't apply `0015`. If `0015`
-  is already in, the old site still works for you, but don't connect an AI with it. The repair is a new version. Vercel may then need to be told to use it: look for
+  one before it, open its menu and choose **Instant Rollback**. The site from before pull request 3 still works for you with
+  `0012` to `0015` in, so leave those, but don't connect an AI with it. The repair is a new version. Vercel may then need to be told to use it: look for
   **Undo Rollback** or **Promote**.
 - **A safety check fails.** In the site's Settings, disconnect every AI, on your own account too, and connect none. Your money and the site stay as they
   are. Give the report file to whoever looks after the code. It holds no amounts.

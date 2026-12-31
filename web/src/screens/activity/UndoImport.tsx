@@ -9,7 +9,7 @@ import { WillDo } from '../../ui/EffectList.js'
 import { Form } from '../../ui/Form.js'
 
 /** Asks before undoing an import, and says what has been done with its rows since. */
-export function UndoImport({ batch, onUndone, onCancel }: { batch: ImportBatch; onUndone: (before: Ledger) => void; onCancel: () => void }) {
+export function UndoImport({ batch, quiet, onUndone, onCancel }: { batch: ImportBatch; quiet?: boolean; onUndone: (before: Ledger) => void; onCancel: () => void }) {
   const { db, data } = useApp()
   const { ledger } = data
   const save = useSave()
@@ -20,6 +20,7 @@ export function UndoImport({ batch, onUndone, onCancel }: { batch: ImportBatch; 
     <Form
       save={save}
       submit="Undo this import"
+      quiet={quiet}
       onSubmit={() => void save.run({ set: () => undoImport(db, batch.id, rows) }).then((saved) => saved && onUndone(ledger))}
       actions={
         <button type="button" className="button text" onClick={onCancel}>

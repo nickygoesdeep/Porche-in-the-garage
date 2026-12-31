@@ -6,13 +6,15 @@ import { useApp } from '../../lib/app.js'
 import { agentName, plainText } from '../../lib/plainText.js'
 import { count } from '../../lib/signed.js'
 import { answered, type Around, type Item, type Look, type Part } from '../../lib/suggestionGroups.js'
-import { doubleWords, headline, inLine, isAllShown, suggestionWords, type SuggestedWords } from '../../lib/suggestionWords.js'
+import { changeWords, doubleWords, headline, inLine, isAllShown, movedFigures, suggestionWords } from '../../lib/suggestionWords.js'
 import type { Approving } from '../../lib/useApprove.js'
 import type { PanelState } from '../../lib/usePanel.js'
 import { WillDo } from '../../ui/EffectList.js'
 import { Facts } from '../../ui/Facts.js'
 import { RadioField } from '../../ui/fields.js'
+import { FigureTable } from '../../ui/FigureTable.js'
 import { Icon } from '../../ui/Icon.js'
+import { Words } from '../../ui/Words.js'
 import { EditSuggestion } from './EditSuggestion.js'
 import type { Decide } from './Group.js'
 
@@ -26,6 +28,8 @@ interface Props {
   panel: PanelState<string>
   /** This one or another has its form open. */
   isAnyChanging: boolean
+  /** Its Approve is the one filled button on the screen. */
+  isFilled: boolean
   decide: Decide
   trouble: ReactNode
   onEdit: (parts: Part[]) => void
@@ -34,7 +38,7 @@ interface Props {
 export const FINISH_FIRST = "Finish the one you're changing first."
 
 /** One suggestion: what it would change, what is in the way, and what to do with it. */
-export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving, panel, isAnyChanging, decide, trouble, onEdit }: Props) {
+export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving, panel, isAnyChanging, isFilled, decide, trouble, onEdit }: Props) {
   const { readOnly } = useApp()
   const words = look && suggestionWords(look.changes, look.worked, look.on, today, ctx.newJobs)
   const title = look && words ? headline(look.changes, words) : "This version of the app can't show this one."
@@ -64,7 +68,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
         <>
           {reason && (
             <p className="says">
-              <span className="hint">{agentName(s.agent)} says</span>“{reason}”
+              <span className="hint">{agentName(s.agent)} says</span> “{reason}”
             </p>
           )}
           {isChanging ? (
@@ -79,7 +83,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
               onCancel={() => panel.show(null)}
             />
           ) : (
-            <Changes look={look} words={words} parts={parts} doubles={ctx.doubles.get(s.id)} agent={agentName(s.agent)} today={today} onEdit={onEdit} />
+            <Changes look={look} ctx={ctx} parts={parts} doubles={ctx.doubles.get(s.id)} agent={agentName(s.agent)} today={today} onEdit={onEdit} />
           )}
         </>
       )}
@@ -95,7 +99,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
         <div className="actions">
           {isSound && isShown && (
             <button
-              className="button"
+              className={isFilled ? 'button' : 'button outline'}
               disabled={readOnly}
               aria-label={`Approve: ${title}`}
               onClick={() => void decide({ ...press, verb: 'saved', done: `Saved: ${title}.` }, () => approving.approve(s, look.changes, look.worked))}
@@ -117,7 +121,7 @@ export function SuggestionCard({ item: { s, parts }, look, today, ctx, approving
 
 interface ChangesProps {
   look: Look
-  words: SuggestedWords[]
+  ctx: Around
   parts: Part[]
   doubles: Map<number, Double> | undefined
   agent: string
@@ -126,11 +130,11 @@ interface ChangesProps {
 }
 
 /** Every change with what is wrong with it, and what all of them come to. None is folded away: approving saves them all. */
-function Changes({ look, words, parts, doubles, agent, today, onEdit }: ChangesProps) {
-  const { changes, worked } = look
+function Changes({ look, ctx, parts, doubles, agent, today, onEdit }: ChangesProps) {
+  const { changes, worked, on } = look
+  const words = changeWords(changes, worked, on, today, ctx.newJobs)
   const kept = parts.flatMap((part, at) => (part.out ? [] : [{ part, at }]))
   const isOne = changes.length === 1
-  const total = words[changes.length]
   const answer = (at: number, inStart: boolean) => onEdit(parts.map((p, i) => (i === at ? answered(p, inStart) : p)))
 
   return (
@@ -144,15 +148,14 @@ function Changes({ look, words, parts, doubles, agent, today, onEdit }: ChangesP
           <>
             {quote && (
               <p className="says">
-                <span className="hint">{part.isMine ? 'In your words' : `In ${agent}'s words`}</span>“{quote}”
+                <span className="hint">{part.isMine ? 'In your words' : `In ${agent}'s words`}</span> “{quote}”
               </p>
             )}
             {!isOne && isPurchase ? <p className="hint">{inLine(facts)}</p> : <Facts facts={facts} />}
             {part.isMine && <p className="hint">You changed this.</p>}
             {double && (
-              <p className="warning">
-                <Icon name="warning" />
-                <span>{doubleWords(double, today)}</span>
+              <p>
+                <Words said={{ tone: 'note', text: doubleWords(double, today) }} />
               </p>
             )}
             {worked.problems.filter((p) => p.index === i).map((p, n) => (
@@ -172,12 +175,7 @@ function Changes({ look, words, parts, doubles, agent, today, onEdit }: ChangesP
           </div>
         )
       })}
-      {total && (
-        <div className="change">
-          <h4>{total.title}</h4>
-          <Facts facts={total.facts} />
-        </div>
-      )}
+      <FigureTable title={isOne ? 'If you approve' : 'Altogether'} figures={movedFigures(worked)} />
       {kept.length < parts.length && <p className="hint">You left out {count(parts.length - kept.length, 'other change')}.</p>}
       <WillDo after={worked.after} />
     </>

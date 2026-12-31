@@ -41,15 +41,16 @@ export function DidDo({ done, isUndo = false }: { done: Done | null; isUndo?: bo
   /** Undoing one can take money that jobs already hold. */
   const isTooMuch = isUndo && summary(data.ledger).noJobYet < 0
   const lines = done ? effectWords(data.ledger, effects(done.before, data.ledger), today, 'did') : []
+  const hasMore = lines.length > 0 || isTooMuch
   return (
     <div role="status">
       {done && (
-        <div className="card">
+        <div className={hasMore ? 'card' : 'did'}>
           <p className="words good">
             <Icon name="check" />
             <span>{done.text}</span>
           </p>
-          {(lines.length > 0 || isTooMuch) && (
+          {hasMore && (
             <ul className="effects">
               {isTooMuch && <Line line={{ tone: 'warning', text: `${missingWords(data.ledger)}.` }} />}
               {lines.map((line) => (

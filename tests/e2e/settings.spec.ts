@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { connectAgent, loadAgents, type Access } from '../../data/agents.js'
+import { loadAgents } from '../../data/agents.js'
 import { EXPORTED } from '../../data/exportRows.js'
 import { summary } from '../../core/src/ledger.js'
 import { loadLedger } from '../../data/loadLedger.js'
@@ -12,10 +12,10 @@ import { aiKey, approve, approved } from '../db/approved.js'
 import type { Caller } from '../db/harness.js'
 import { APP_NAME as APP } from '../../core/src/config.js'
 import { setRowCap } from '../db/harness.js'
-import { faint, faults } from './faults.js'
+import { faint, faults, faultsAtEveryWidth, filled, panelWidths, setTextSize } from './faults.js'
 import { SERVICE_KEY, type FakeClient } from './fakeBackend.js'
 import { CLIENT_URL, expect, heading, notices, signIn, test, type Network } from './fixtures.js'
-import { usd, World, type Where } from './world.js'
+import { connected, usd, World, type Where } from './world.js'
 
 /** Reading is tried again by supabase-js itself, three more times, waiting longer each time. */
 const TRIES = 4
@@ -32,18 +32,6 @@ async function world(where: Where): Promise<World> {
   await w.ready()
   return w
 }
-/** An AI this person said yes to before, here and with Supabase. */
-async function connected({ backend, person }: Where, name: string, access: Access = 'suggest'): Promise<{ who: Caller; clientId: string }> {
-  const client: FakeClient = { id: randomUUID(), name, backTo: `${CLIENT_URL}/cb` }
-  await connectAgent(backend.db.client(person), { clientId: client.id, name, access })
-  const id = backend.askToConnect(client)
-  const { access_token } = await backend.sessionFor(person)
-  const request = new Request(`https://backend.test/auth/v1/oauth/authorizations/${id}/consent`, {
-    method: 'POST', body: '{"action":"approve"}', headers: { authorization: `Bearer ${access_token}` },
-  })
-  expect((await backend.handle(request)).status).toBe(200)
-  return { who: { ...person, client_id: client.id }, clientId: client.id }
-}
 async function open(page: Page, path = '/settings') {
   await signIn(page)
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
@@ -57,6 +45,61 @@ const suggest = (backend: Where['backend'], ai: Caller, w: World) =>
 const spend = (backend: Where['backend'], ai: Caller, w: World, description?: string) => approved(backend.db, { me: { sub: ai.sub } }, [purchase(w, description)], ai)
 const rename = (backend: Where['backend'], ai: Caller, w: World) =>
   approved(backend.db, { me: { sub: ai.sub } }, [{ type: 'change_job', job_id: w.jobs.Rent!, fields: ['name'], name: 'Rent and water' }], ai)
+
+test.describe('how Settings is laid out', () => {
+  const parts = (page: Page) => page.getByRole('main').getByRole('heading', { level: 2 })
+
+  test('has one order at every size, and two columns only when wide', async ({ page, backend, person }, info) => {
+    await world({ backend, person })
+    await connected({ backend, person }, 'Helper')
+    await open(page)
+    await expect(row(page, 'Helper')).toBeVisible()
+    await expect(parts(page)).toHaveText(['Connected AIs', 'Your data', 'Your check-in day', 'Your timezone', 'Leaving'])
+    const left = async (name: string) => Math.round((await page.getByRole('region', { name, exact: true }).boundingBox())!.x)
+    expect(await left('Your data')).toBe(await left('Connected AIs'))
+    expect(await left('Leaving')).toBe(await left('Your check-in day'))
+    expect((await left('Your check-in day')) > (await left('Connected AIs'))).toBe(info.project.name === 'desktop')
+    expect(await filled(page)).toEqual([])
+    expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+  })
+
+  test('shows only what there is before setup is finished', async ({ page }) => {
+    await signIn(page)
+    await page.getByRole('link', { name: 'Settings' }).click()
+    await expect(parts(page)).toHaveText(['Connected AIs', 'Your data', 'Leaving'])
+  })
+
+  test('"Delete your account" starts at the left when it takes two lines', async ({ page }) => {
+    await setTextSize(page, 32)
+    await page.setViewportSize({ width: 320, height: 844 })
+    await signIn(page)
+    await page.getByRole('link', { name: 'Settings' }).click()
+    const lines = await page.getByRole('link', { name: 'Delete your account' }).evaluate((link) => {
+      const words = document.createRange()
+      words.selectNodeContents(link)
+      return [...words.getClientRects()].map((r) => Math.round(r.left))
+    })
+    expect(lines.length).toBeGreaterThan(1)
+    expect(new Set(lines).size).toBe(1)
+  })
+
+  for (const text of [16, 32] as const) {
+    test(`Settings, connecting an AI and deleting an account fit every width with text of ${text}px`, async ({ page, backend, person }) => {
+      await setTextSize(page, text)
+      await world({ backend, person })
+      await connected({ backend, person }, 'Helper')
+      await open(page)
+      await button(page, 'Disconnect Helper').click()
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+      await page.goto('/settings/delete-account')
+      await expect(page.getByText('sam@example.test')).toBeVisible()
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+      await page.goto(`/oauth/consent?authorization_id=${backend.askToConnect({ id: randomUUID(), name: 'Other', backTo: `${CLIENT_URL}/cb` })}`)
+      await expect(button(page, "Don't connect")).toBeVisible()
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+    })
+  }
+})
 
 test.describe('connected AIs', () => {
   test('says none are connected only when that is so', async ({ page, backend, person, network }) => {
@@ -165,6 +208,10 @@ test.describe('connected AIs', () => {
     await network.setOffline(true)
     await expect(button(page, 'Disconnect Helper')).toBeDisabled()
     await expect(button(page, 'Download everything')).toBeDisabled()
+    await page.getByRole('link', { name: 'Home' }).click()
+    await page.goBack()
+    // Nothing is wrong, so it isn't red.
+    await expect(ais(page).getByRole('alert')).toHaveClass(/\bnote\b/, SLOW)
     await page.getByRole('link', { name: 'Delete your account' }).click()
     await expect(button(page, 'Delete my account for good')).toBeDisabled()
   })
@@ -261,6 +308,47 @@ test.describe('undoing from the log', () => {
   }
   const undone = async ({ backend, person }: Where) =>
     (await backend.db.owner("select id from ai_suggestions where user_id = $1 and state = 'undone'", [person.sub])).map((r) => r.id as string)
+
+  test('a piece of work is one panel, and a question opens under what it is about', async ({ page, backend, person }) => {
+    const where = { backend, person }
+    const w = await world(where)
+    await plan(where, w, [move(w.jobs.Dining!, 5), change(w.jobs.Dining!, { name: 'Eating out' })])
+    await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+    await open(page, LOG)
+    await expect(page.locator('.cards > li.card')).toHaveCount(1)
+    const group = page.getByRole('region', { name: 'From Claude' })
+    await expect(group.locator('li.call')).toHaveCount(2)
+    await expect(page.locator('.card .card')).toHaveCount(0)
+    await expect(group.locator('.work-head').getByRole('button', { name: 'Undo all 2' })).toBeVisible()
+
+    await button(page, 'Undo: Changed the job "Dining"').click()
+    await expect(group.locator('li.call', { hasText: 'Changed the job "Dining"' }).locator('.inset')).toBeVisible()
+    await expect(question(page)).toHaveClass(/inset/)
+    await button(page, 'Cancel').click()
+
+    await button(page, 'Undo all 2').click()
+    await expect(question(page)).toHaveClass(/inset/)
+    await expect(group.locator('li.call .inset')).toHaveCount(0)
+    const [asked, first] = [await question(page).boundingBox(), await group.locator('li.call').first().boundingBox()]
+    expect(asked!.y + asked!.height).toBeLessThanOrEqual(first!.y)
+  })
+
+  for (const text of [16, 32] as const) {
+    test(`the log and its question fit every width with text of ${text}px`, async ({ page, backend, person }) => {
+      const where = { backend, person }
+      const w = await world(where)
+      await plan(where, w, [move(w.jobs.Dining!, 5), change(w.jobs.Dining!, { name: 'Eating out' })])
+      await updateJob(w.db, w.jobs.Dining!, { name: 'Food' }, { today: w.today })
+      await setTextSize(page, text)
+      await open(page, LOG)
+      await button(page, 'Undo all 2').click()
+      await expect(question(page)).toBeVisible()
+      for (const width of [320, 390, 900, 1280]) {
+        await page.setViewportSize({ width, height: 844 })
+        expect([...(await faults(page)), ...(await faint(page))], `${width}`).toEqual([])
+      }
+    })
+  }
 
   test('undoing something untouched takes one press', async ({ page, backend, person }) => {
     const w = await world({ backend, person })
@@ -391,6 +479,8 @@ test.describe('undoing from the log', () => {
     const asked = shortBy(page, '$100')
     await expect(asked.getByRole('heading')).toBeFocused()
     await expect(asked.getByRole('button')).toHaveText(['Undo anyway', 'Cancel'])
+    await expect(button(page, 'Undo anyway')).toHaveClass('button outline')
+    await expect(page.locator('.decide button.button:not(.outline):not(.text)')).toHaveCount(0)
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
@@ -610,7 +700,7 @@ test.describe('undoing from the log', () => {
     const group = page.getByRole('region', { name: 'From Claude' })
     await expect(group).toContainText('3 approved')
     await expect(group).toContainText('“Pay off the card by June”')
-    await expect(group.locator('li.card')).toHaveCount(3)
+    await expect(group.locator('li.call')).toHaveCount(3)
     await button(page, 'Undo all 3').click()
     await expect(said(page, 'All 3 undone.')).toBeVisible()
     await expect(page.getByText('You have changed these since')).toHaveCount(0)
@@ -632,8 +722,8 @@ test.describe('undoing from the log', () => {
     expect((await undone(where)).toSorted()).toEqual([ids[0], ids[1]].toSorted())
     const group = page.getByRole('region', { name: 'From Claude' })
     await expect(group).toContainText('1 approved')
-    await expect(group.locator('li.card')).toHaveCount(3)
-    await expect(group.locator('li.card').first()).toContainText('Moved $11')
+    await expect(group.locator('li.call')).toHaveCount(3)
+    await expect(group.locator('li.call').first()).toContainText('Moved $11')
     await expect(page.getByText(/shown here|changed nothing/)).toHaveCount(0)
   })
 
@@ -651,7 +741,7 @@ test.describe('undoing from the log', () => {
     await expect(button(page, 'Undo all 2')).toBeVisible()
     release('sent')
     await expect(button(page, 'Undo all 3')).toBeVisible()
-    await expect(page.getByRole('region', { name: 'From Claude' }).locator('li.card')).toHaveCount(3)
+    await expect(page.getByRole('region', { name: 'From Claude' }).locator('li.call')).toHaveCount(3)
   })
 
   const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
@@ -1311,6 +1401,7 @@ test.describe('deleting the account', () => {
     await type(page)
     await press(page)
     await expect(page.getByRole('alert')).toContainText('sign in with Google again')
+    await expect(page.getByRole('alert')).toHaveClass(/\bnote\b/)
     expect(await rowsOf(backend, person)).toBeGreaterThan(1)
     backend.signedInAgo(0)
     await button(page, 'Sign in with Google again').click()
@@ -1348,7 +1439,7 @@ test.describe('deleting the account', () => {
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
     await expect(page.getByRole('alert')).toContainText("couldn't confirm")
     await page.getByRole('link', { name: 'Settings', exact: true }).click()
-    await expect(page.getByText("We couldn't confirm that your account was deleted.")).toBeVisible()
+    await expect(notices(page).getByText("We couldn't confirm that your account was deleted.")).toBeVisible()
     await page.getByRole('link', { name: 'Find out' }).click()
     await type(page)
     await press(page)
@@ -1445,7 +1536,7 @@ test.describe('when the money cannot be loaded', () => {
   test('an export, disconnecting and signing out still work', async ({ page, backend, person, network }) => {
     const { who } = await failing({ page, backend, person, network })
     await expect(page.getByRole('alert')).toContainText("Your money couldn't be loaded")
-    await expect(page.getByText(/\$0|Every dollar|Add your accounts/)).toHaveCount(0)
+    await expect(page.getByText(/\$0|All your money|Add your accounts/)).toHaveCount(0)
     await expect(page.getByText('Can look and suggest')).toBeVisible()
     expect(await faults(page)).toEqual([])
     const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Download everything').click()])
@@ -1461,6 +1552,22 @@ test.describe('when the money cannot be loaded', () => {
     expect(backend.consents(person)).toEqual([])
     await button(page, 'Sign out').click()
     await expect(button(page, 'Continue with Google')).toBeVisible()
+  })
+
+  test('"Try again" is filled only while no form is open', async ({ page, backend, person, network }) => {
+    await failing({ page, backend, person, network })
+    await expect(button(page, 'Disconnect Helper')).toBeVisible()
+    expect(await filled(page)).toEqual(['Try again'])
+    await button(page, 'Disconnect Helper').click()
+    expect(await filled(page)).toEqual(['Disconnect'])
+    await button(page, 'Keep it').click()
+    expect(await filled(page)).toEqual(['Try again'])
+    await button(page, 'Change what Helper may do').click()
+    await page.getByRole('radio', { name: /^Can look(?! and)/ }).check()
+    expect(await filled(page)).toEqual([])
+    await button(page, 'Save').click()
+    await expect(ais(page).getByText('Helper can now only look.')).toBeVisible()
+    expect(await filled(page)).toEqual(['Try again'])
   })
 
   /** A save from before the app was closed, that can't be found out about. */
@@ -1482,7 +1589,7 @@ test.describe('when the money cannot be loaded', () => {
         await failing({ page, backend, person, network })
         await page.reload()
       }
-      await expect(page.getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible(SLOW)
+      await expect(notices(page).getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible(SLOW)
       const access = async () => (await loadAgents(backend.db.client(person))).map((a) => a.access)
       await button(page, 'Change what Helper may do').click()
       await page.getByRole('radio', { name: /^Can look(?! and)/ }).check()
@@ -1498,7 +1605,7 @@ test.describe('when the money cannot be loaded', () => {
       await expect(ais(page).getByText('Helper is disconnected.')).toBeVisible()
       expect(await access()).toEqual([])
       // The doubt itself is untouched.
-      await expect(page.getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible()
+      await expect(notices(page).getByText("We couldn't confirm that was saved. Most changes have to wait until we know.")).toBeVisible()
     })
   }
 
@@ -1524,7 +1631,7 @@ test.describe('the consent page', () => {
   const back = (page: Page) => expect(page.getByRole('heading', { name: 'Back at the app' })).toBeVisible()
   const access = async ({ backend, person }: Where) => (await loadAgents(backend.db.client(person))).map((a) => [a.name, a.access])
 
-  test('only lets an app look, unless more is chosen', async ({ page, backend, person }) => {
+  test('only lets an app look, unless more is chosen', async ({ page, backend, person }, info) => {
     const id = backend.askToConnect(app())
     await visit(page, id)
     await expect(page.getByText('An app calling itself Helper')).toBeVisible()
@@ -1538,6 +1645,9 @@ test.describe('the consent page', () => {
     await expect(page.getByText(/changes to jobs that are there.*you can undo it afterwards, though something you have used or changed since may have to stay/)).toBeVisible()
     await expect(page.getByRole('radio', { name: /^Can look/ }).first()).toBeChecked()
     expect(await faults(page)).toEqual([])
+    await expect(page.locator('main .card')).toHaveCount(2)
+    expect(await filled(page)).toEqual(['Let it look'])
+    expect(await panelWidths(page)).toEqual([info.project.name === 'desktop' ? 720 : 362])
     await page.reload()
     await expect(page.getByRole('radio', { name: /^Can look/ }).first()).toBeChecked()
     expect(backend.answerTo(id)).toBeNull()
@@ -1673,7 +1783,7 @@ test.describe('signing up', () => {
   })
 })
 
-test('privacy and terms are public, marked as drafts, and linked from everywhere', async ({ page, backend, person }) => {
+test('privacy and terms are public, marked as drafts, and linked from everywhere', async ({ page, backend, person }, info) => {
   await page.goto('/')
   for (const [link, title] of [['Privacy policy', 'Privacy policy'], ['Terms', 'Terms']] as const) {
     await page.goto('/')
@@ -1681,6 +1791,8 @@ test('privacy and terms are public, marked as drafts, and linked from everywhere
     await expect(heading(page, title)).toBeVisible()
     await expect(page.getByText('Draft, not yet reviewed')).toBeVisible()
     expect(await faults(page)).toEqual([])
+    const { width } = (await page.locator('main.legal').boundingBox())!
+    expect(Math.round(width)).toBe(info.project.name === 'desktop' ? 720 : 390)
   }
   await page.goto('/oauth/consent')
   await expect(page.getByRole('link', { name: 'Privacy policy' })).toBeVisible()

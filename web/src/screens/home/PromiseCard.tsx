@@ -18,11 +18,8 @@ export function PromiseCard({ now }: { now: Overview['promise'] }) {
   // Whole parts only, so it never looks finished before it is.
   const filled = amount === null ? 0 : Math.min(PARTS, Math.max(0, Math.floor((progress.actual * PARTS) / amount)))
   return (
-    <section className="card promise" aria-label="This week's promise">
-      <div className="row">
-        <h2>Promise: {promiseTitle(promise, data.ledger)}</h2>
-        <Words said={said} />
-      </div>
+    <section className="promise" aria-label="This week's promise">
+      <h2>Promise: {promiseTitle(promise, data.ledger)}</h2>
       {amount !== null && (
         <div className="parts" aria-hidden="true" title={`${formatCents(progress.actual)} of ${formatCents(amount)}`}>
           {Array.from({ length: PARTS }, (_, i) => (
@@ -30,6 +27,7 @@ export function PromiseCard({ now }: { now: Overview['promise'] }) {
           ))}
         </div>
       )}
+      <Words said={said} />
       {payTold !== null && progress.result === 'open' && (
         <p className="hint">
           Pay {formatCents(payTold)} in all by {formatDay(period.to, today)}.

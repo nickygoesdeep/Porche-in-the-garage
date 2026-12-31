@@ -21,8 +21,8 @@ export function CheckinReminder() {
   }
 
   return (
-    <div className="reminder">
-      <button type="button" className="button outline" onClick={makeFile}>
+    <div>
+      <button type="button" className="button text start-line" onClick={makeFile}>
         Add a {DAY_NAMES[checkinDay]} reminder to your calendar
       </button>
       <p role="status" className="hint">

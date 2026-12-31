@@ -39,7 +39,7 @@ export function CallCard({ call, inGroup, pressing }: { call: AgentCall; inGroup
   const group = plainText(call.group?.title, 100)
 
   return (
-    <li ref={card} className="card">
+    <li ref={card} className={inGroup ? 'call' : 'card call'}>
       <div>
         <Heading tabIndex={-1} data-call={call.id}>
           {inGroup ? approved : agentName(call.agent)}

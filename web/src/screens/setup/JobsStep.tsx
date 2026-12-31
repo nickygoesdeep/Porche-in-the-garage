@@ -18,6 +18,8 @@ import { Form, SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
 import { JobForm } from '../../ui/JobForm.js'
 import { JobFormFields } from '../../ui/JobFormFields.js'
+import { KindDot } from '../../ui/KindDot.js'
+import { Notices } from '../../ui/Notices.js'
 import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
@@ -77,35 +79,41 @@ export function JobsStep({ onNext, onBack, draft: { picked, own }, onDraft }: St
     <>
       <Title>Pick some jobs</Title>
       <p className="lead">A job is what a bit of your money is for. Pick a few to start. You can add more any time.</p>
+      <Notices />
       <Said said={said} />
-      {jobs.length > 0 && (
-        <ul className="cards">
-          {jobs.map((job) => (
-            <JobRow key={job.id} job={job} onRemoved={() => say(`${job.name} is removed.`)} />
-          ))}
-        </ul>
-      )}
-      {own ? (
-        <section className="card" aria-label="Your own job">
-          <JobForm
-            start={own}
-            onFields={(fields) => onDraft({ own: fields })}
-            onClose={() => onDraft({ own: null })}
-            onAdded={(name) => say(`${name} is added.`)}
-            onTyped={(isTyped) => {
-              setAsked(false)
-              setOwnTyped(isTyped)
-            }}
-          />
-        </section>
-      ) : (
-        <button className="button outline" onClick={() => onDraft({ own: emptyJobFields() })}>
-          Add your own
-        </button>
-      )}
+      <div className="card">
+        {jobs.length > 0 && (
+          <ul className="rows stacked">
+            {jobs.map((job) => (
+              <JobRow key={job.id} job={job} onRemoved={() => say(`${job.name} is removed.`)} />
+            ))}
+          </ul>
+        )}
+        {/* Always the second child, so that a job arriving from elsewhere never takes away what is typed. */}
+        {own ? (
+          <section aria-label="Your own job">
+            <JobForm
+              start={own}
+              onFields={(fields) => onDraft({ own: fields })}
+              onClose={() => onDraft({ own: null })}
+              onAdded={(name) => say(`${name} is added.`)}
+              onTyped={(isTyped) => {
+                setAsked(false)
+                setOwnTyped(isTyped)
+              }}
+            />
+          </section>
+        ) : (
+          <button className="button outline" onClick={() => onDraft({ own: emptyJobFields() })}>
+            Add your own
+          </button>
+        )}
+      </div>
       <Form
         save={save}
         submit="Continue"
+        end
+        quiet={own !== null}
         onSubmit={submit}
         actions={
           <>
@@ -120,18 +128,21 @@ export function JobsStep({ onNext, onBack, draft: { picked, own }, onDraft }: St
           </>
         }
       >
-        {JOB_GROUPS.map(({ name, kinds }) => {
+        {JOB_GROUPS.map(({ name, kinds }, i) => {
           const offered = starters.filter((s) => kinds.includes(s.kind))
           if (offered.length === 0) return null
+          const id = `starters-${i}`
           return (
-            <section key={name} className="starters">
-              <h2>{name}</h2>
-              <ul className="cards">
+            <section key={name} className="card" aria-labelledby={id}>
+              <h2 id={id}>
+                <KindDot kind={kinds[0]!} /> {name}
+              </h2>
+              <ul className="rows stacked">
                 {offered.map((s) => (
-                  <li key={s.slug} className="card">
+                  <li key={s.slug}>
                     <CheckField label={s.name} checked={!!picked[s.slug]} onChange={(on) => toggle(s, on)} />
                     {picked[s.slug] && (
-                      <fieldset className="picked">
+                      <fieldset className="under">
                         <legend className="unseen">{s.name}</legend>
                         <JobFormFields
                           fields={picked[s.slug]!}
@@ -169,7 +180,7 @@ function JobRow({ job, onRemoved }: { job: Job; onRemoved: () => void }) {
   const { db, today, readOnly } = useApp()
   const save = useSave()
   return (
-    <li className="card">
+    <li>
       <div className="job-row">
         <div>
           <h3>{job.name}</h3>

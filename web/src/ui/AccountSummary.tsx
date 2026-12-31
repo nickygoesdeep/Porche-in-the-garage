@@ -1,10 +1,11 @@
 import { accountBalance, carriedDebt } from '../../../core/src/ledger.js'
-import { formatCents } from '../../../core/src/money.js'
 import type { Account } from '../../../core/src/types.js'
-import { balanceWords, KIND_NAMES } from '../lib/accountFields.js'
+import { KIND_NAMES } from '../lib/accountFields.js'
+import { exact } from '../lib/amounts.js'
 import { useApp } from '../lib/app.js'
+import { Balance } from './Balance.js'
 
-/** An account's name, kind and balance, with money owed said in words. */
+/** An account's name, kind and balance, with money owed as a minus to see and in words to hear. */
 export function AccountSummary({ account }: { account: Account }) {
   const { ledger } = useApp().data
   const { id, kind } = account
@@ -17,8 +18,10 @@ export function AccountSummary({ account }: { account: Account }) {
         <p className="hint">{KIND_NAMES[kind]}</p>
       </div>
       <div>
-        <p className="amount">{balanceWords(kind, balance)}</p>
-        {overTime > 0 && <p className="hint">{formatCents(overTime)} of it over time</p>}
+        <p className="amount">
+          <Balance kind={kind} balance={balance} />
+        </p>
+        {overTime > 0 && <p className="hint">{exact(overTime)} of it over time</p>}
       </div>
     </div>
   )

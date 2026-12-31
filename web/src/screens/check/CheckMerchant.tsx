@@ -10,9 +10,9 @@ import { useApp } from '../../lib/app.js'
 import type { CheckGroup } from '../../lib/checkGroups.js'
 import { confirmJobs, giveJob, inSteps, withJobs } from '../../lib/giveJob.js'
 import { CHOOSE_JOB, jobStillThere } from '../../lib/txnFields.js'
-import { count, signed } from '../../lib/signed.js'
+import { count } from '../../lib/signed.js'
 import { nameOf } from '../../lib/txnWords.js'
-import { useSave } from '../../lib/useSave.js'
+import { useLatestSave } from '../../lib/useLatestSave.js'
 import type { Step } from '../../lib/useWriter.js'
 import { linkTo } from '../../lib/useRoute.js'
 import { WillDo } from '../../ui/EffectList.js'
@@ -20,19 +20,22 @@ import { CheckField } from '../../ui/fields.js'
 import { SaveError } from '../../ui/Form.js'
 import { JobSelect } from '../../ui/JobSelect.js'
 import { OldBalanceNote } from '../../ui/OldBalanceNote.js'
+import { Paid } from '../../ui/Paid.js'
 import { TxnRow } from '../../ui/TxnRow.js'
 
 interface Props {
   group: CheckGroup
+  /** The only purchase with a job already chosen, confirmed here. Otherwise what confirming does is said above the list. */
+  isOnlyPicked: boolean
   onDone: (text: string, before: Ledger) => void
 }
 
 /** Rows from one merchant, to give one job. A job a rule chose is filled in already. */
-export function CheckMerchant({ group, onDone }: Props) {
+export function CheckMerchant({ group, isOnlyPicked, onDone }: Props) {
   const { db, data, today, readOnly } = useApp()
   const { ledger, rules } = data
   const { rows, bankName, total, isSplit } = group
-  const save = useSave()
+  const save = useLatestSave()
   const [typed, setTyped] = useState<string | null>(null)
   const [always, setAlways] = useState(false)
   const [tried, setTried] = useState(false)
@@ -60,12 +63,12 @@ export function CheckMerchant({ group, onDone }: Props) {
 
   const when = formatDay(newest.date, today)
   return (
-    <li className="card">
+    <li>
       <div className="row">
         <h3 data-question tabIndex={-1}>
           {nameOf(newest)}
         </h3>
-        <span className="amount">{signed(total)}</span>
+        <Paid cents={total} />
       </div>
       <p className="hint">
         {rows.length === 1 ? when : `${count(rows.length, isOut ? 'purchase' : 'payment in', isOut ? 'purchases' : 'payments in')}, the last on ${when}`}
@@ -96,7 +99,7 @@ export function CheckMerchant({ group, onDone }: Props) {
         <p className="hint">Did you pay this from another account? Then open {rows.length === 1 ? 'it' : 'each one'} and say it's a move between your accounts.</p>
       )}
       {canRule && <CheckField label={`Always do this for ${bankName}`} checked={always} onChange={setAlways} />}
-      {typed !== null && <WillDo after={withJobs(ledger, given)} />}
+      {(typed !== null || isOnlyPicked) && <WillDo after={withJobs(ledger, given)} />}
       <SaveError save={save} />
       <div className="actions">
         {!isUnfinished && (

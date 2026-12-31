@@ -11,6 +11,7 @@ import { usePanel } from '../lib/usePanel.js'
 import { linkTo } from '../lib/useRoute.js'
 import { BackLink } from '../ui/BackLink.js'
 import { DidDo } from '../ui/EffectList.js'
+import { Notices } from '../ui/Notices.js'
 import { Panel } from '../ui/Panel.js'
 import { Title } from '../ui/Title.js'
 import { UndoImport } from './activity/UndoImport.js'
@@ -22,7 +23,7 @@ export function Imports() {
   const [done, setDone] = useState<Done | null>(null)
   const inOrder = imports.toSorted((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
   return (
-    <>
+    <div className="column narrow">
       <BackLink to="/activity">Activity</BackLink>
       <div className="title-row">
         <Title>Past imports</Title>
@@ -30,22 +31,25 @@ export function Imports() {
           Import a bank file
         </a>
       </div>
+      <Notices />
       <DidDo done={done} />
       {imports.length === 0 && <p className="lead">You haven't imported a bank file yet.</p>}
-      <ul className="cards">
-        {inOrder.map((batch) => (
-          <ImportRow
-            key={batch.id}
-            batch={batch}
-            panel={panel}
-            onUndone={(before) => {
-              setDone({ text: 'The import was undone.', before })
-              panel.show(null)
-            }}
-          />
-        ))}
-      </ul>
-    </>
+      {inOrder.length > 0 && (
+        <ul className="card asks">
+          {inOrder.map((batch) => (
+            <ImportRow
+              key={batch.id}
+              batch={batch}
+              panel={panel}
+              onUndone={(before) => {
+                setDone({ text: 'The import was undone.', before })
+                panel.show(null)
+              }}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -57,7 +61,7 @@ function ImportRow({ batch, panel, onUndone }: { batch: ImportBatch; panel: Retu
   const name = ledger.accounts.find((a) => a.id === batch.accountId)?.name ?? 'An account'
   const day = formatDay(todayIn(timezone, new Date(batch.createdAt)), today)
   return (
-    <li className="card">
+    <li>
       <div className="row">
         <span>
           <h2>{name}</h2>
@@ -71,7 +75,7 @@ function ImportRow({ batch, panel, onUndone }: { batch: ImportBatch; panel: Retu
         </button>
       </div>
       {panel.open === batch.id && (
-        <Panel title="Undo this import?">
+        <Panel inset title="Undo this import?">
           <UndoImport batch={batch} onUndone={onUndone} onCancel={() => panel.show(null)} />
         </Panel>
       )}

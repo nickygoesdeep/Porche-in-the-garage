@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { DraftTxn } from '../../../../core/src/csv.js'
 import { formatDay } from '../../../../core/src/dates.js'
 import type { Totals } from '../../../../core/src/importRows.js'
-import { formatCents } from '../../../../core/src/money.js'
+import { exact } from '../../lib/amounts.js'
 import { useApp } from '../../lib/app.js'
 import { count } from '../../lib/signed.js'
 import { DraftRow } from './DraftRow.js'
@@ -37,17 +37,17 @@ export function FileSummary({ rows, totals, knowsWay, children }: Props) {
           <>
             <div>
               <dt>Money in</dt>
-              <dd>{formatCents(totals.moneyIn)}</dd>
+              <dd>{exact(totals.moneyIn)}</dd>
             </div>
             <div>
               <dt>Money out</dt>
-              <dd>{formatCents(totals.moneyOut)}</dd>
+              <dd>{exact(totals.moneyOut)}</dd>
             </div>
           </>
         ) : (
           <div>
             <dt>Total</dt>
-            <dd>{formatCents(totals.moneyIn + totals.moneyOut)}</dd>
+            <dd>{exact(totals.moneyIn + totals.moneyOut)}</dd>
           </div>
         )}
       </dl>

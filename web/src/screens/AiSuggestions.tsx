@@ -7,6 +7,7 @@ import { usePanel } from '../lib/usePanel.js'
 import { linkTo } from '../lib/useRoute.js'
 import { useSaid } from '../lib/useSaid.js'
 import { BackLink } from '../ui/BackLink.js'
+import { Notices } from '../ui/Notices.js'
 import { Said } from '../ui/Said.js'
 import { Title } from '../ui/Title.js'
 import { Group, type Decide } from './suggestions/Group.js'
@@ -68,12 +69,21 @@ export function AiSuggestions() {
   }, [isLostGone, lost])
 
   const isChanging = groups.some((g) => g.isOpen && g.shown.some(({ s, parts }) => parts !== null && s.id === panel.open))
+  // Closed groups count, so that opening one doesn't widen the page. Once wide it stays so, and never jumps while they decide.
+  const [isWide, setIsWide] = useState(false)
+  if (!isWide && groups.some((g) => g.items.length > 1)) setIsWide(true)
+  /** The group asked about, one at a time. Opening a form ends the question, and so does having nothing left to ask about. */
+  const [asking, setAsking] = useState<string | null>(null)
+  const isAsking = groups.some((g) => g.isOpen && g.shown.length > 1 && g.id === asking)
+  if (asking !== null && (isChanging || !isAsking)) setAsking(null)
+  /** One filled button on the screen: the first group's, or that of the form or question that is open. */
+  const filledAt = isChanging || isAsking ? null : groups.find((g) => g.isOpen)?.id
   const isOnPage = wrong && groups.some((g) => g.isOpen && (g.id === wrong.at ? g.shown.length > 1 : g.shown.some((i) => i.s.id === wrong.at)))
   const isAnyLeft = items.some(({ s }) => wrong?.ids.includes(s.id))
   const trouble = wrong && <Trouble wrong={wrong} isAnyLeft={isAnyLeft} onLoad={() => setWrong(null)} />
 
   return (
-    <div ref={page} className="decide">
+    <div ref={page} className={isWide ? 'decide' : 'decide column narrow'}>
       <BackLink to="/">Home</BackLink>
       <Title>Suggestions from your AIs</Title>
       <p className="lead">
@@ -81,13 +91,14 @@ export function AiSuggestions() {
           ? "Suggestions can't be shown offline. They'll be here once you're connected again."
           : suggestions.length === 0 ? 'Nothing is waiting for you.' : 'Nothing here has happened yet. You decide.'}
       </p>
+      <Notices />
       <Said said={said} />
       {hasApproved && (
         <a {...linkTo('/settings/ai-log')} className="button text start-line">
           See what AIs have changed
         </a>
       )}
-      {!isOnPage && trouble}
+      {!isOnPage && trouble && <div className="card">{trouble}</div>}
       {groups.map((group) => (
         <Group
           key={group.id}
@@ -97,6 +108,10 @@ export function AiSuggestions() {
           approving={approving}
           panel={panel}
           isChanging={isChanging}
+          isWide={isWide}
+          isFilled={group.id === filledAt}
+          isAsking={group.id === asking}
+          onAsk={(is) => setAsking(is ? group.id : null)}
           decide={decide}
           troubleAt={(id) => (wrong?.at === id ? trouble : null)}
           onOpen={() => {

@@ -14,7 +14,7 @@ export function freeMoneyTitle(l: Ledger): string {
   const { noJobYet } = summary(l)
   if (noJobYet > 0) return `${formatCents(noJobYet)} has no job yet`
   if (noJobYet < 0) return missingWords(l)
-  return everyDollarHasAJob(l) ? 'Every dollar has a job' : 'No money to give a job yet'
+  return everyDollarHasAJob(l) ? 'All your money has a job' : 'No money to give a job yet'
 }
 
 /** What the money map draws: each job holding money, and the money without one. Overspent jobs come apart. */

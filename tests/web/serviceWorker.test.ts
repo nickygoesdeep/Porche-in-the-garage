@@ -11,10 +11,13 @@ function start() {
   const disk = { full: false }
   const site = new Map<string, string>()
   const stored = new Map<string, Response>()
-  const publish = (build: string) => {
+  const publish = (build: string, font?: string) => {
     site.clear()
-    site.set('/', `<script src="/assets/${build}.js"></script>`)
+    site.set('/', `${font ? `<link rel="stylesheet" href="/assets/${build}.css">` : ''}<script src="/assets/${build}.js"></script>`)
     site.set(`/assets/${build}.js`, build)
+    if (!font) return
+    site.set(`/assets/${build}.css`, `@font-face{src:url(/assets/${font}.woff2)format("woff2")}`)
+    site.set(`/assets/${font}.woff2`, font)
   }
   const load = async (request: string | { url: string }) => {
     const path = pathOf(request)
@@ -89,5 +92,43 @@ describe('the offline copy of the app', () => {
     await app.open('/')
     expect([...app.stored.keys()].toSorted()).toEqual(['/', '/assets/one.js'])
     expect(await app.stored.get('/')!.clone().text()).toContain('one')
+  })
+
+  it("keeps a build's fonts from the start, and lets the last build's go", async () => {
+    const app = start()
+    app.publish('one', 'old')
+    await app.install()
+    expect([...app.stored.keys()].toSorted()).toEqual(['/', '/assets/old.woff2', '/assets/one.css', '/assets/one.js'])
+    app.publish('two', 'new')
+    await app.open('/')
+    expect([...app.stored.keys()].toSorted()).toEqual(['/', '/assets/new.woff2', '/assets/two.css', '/assets/two.js'])
+  })
+
+  it('keeps a font that both builds use', async () => {
+    const app = start()
+    app.publish('one', 'same')
+    await app.install()
+    app.publish('two', 'same')
+    await app.open('/')
+    expect([...app.stored.keys()].toSorted()).toEqual(['/', '/assets/same.woff2', '/assets/two.css', '/assets/two.js'])
+  })
+
+  it('adds the fonts to a build that an earlier worker stored without them', async () => {
+    const app = start()
+    app.publish('one', 'new')
+    await app.install()
+    app.stored.delete('/assets/new.woff2')
+    await app.install()
+    expect([...app.stored.keys()]).toContain('/assets/new.woff2')
+  })
+
+  it('keeps the last whole copy when a font of the new build is missing', async () => {
+    const app = start()
+    app.publish('one', 'old')
+    await app.install()
+    app.publish('two', 'new')
+    app.site.delete('/assets/new.woff2')
+    await app.open('/')
+    expect([...app.stored.keys()].toSorted()).toEqual(['/', '/assets/old.woff2', '/assets/one.css', '/assets/one.js'])
   })
 })

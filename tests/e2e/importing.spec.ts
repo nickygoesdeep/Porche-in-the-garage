@@ -1,18 +1,20 @@
 import type { Page } from '@playwright/test'
-import { addDays, formatDay } from '../../core/src/dates.js'
+import { addDays, addMonths, formatDay } from '../../core/src/dates.js'
 import { accountBalance } from '../../core/src/ledger.js'
 import { loadImports } from '../../data/imports.js'
 import { setRule } from '../../data/rules.js'
-import { undoImport, updateTxn } from '../../data/writes.js'
+import { addTxns, undoImport, updateTxn } from '../../data/writes.js'
 import { setRowCap } from '../db/harness.js'
 import { bankFile, chooseFile, longFile, openImport } from './bankFiles.js'
-import { faults } from './faults.js'
-import { expect, heading, signIn, test } from './fixtures.js'
+import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
+import { expect, heading, notices, signIn, test } from './fixtures.js'
 import { today, usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const nthDay = (days: number) => formatDay(addDays(today, -days), today)
 const fact = (page: Page, name: string) => page.locator('dl.facts > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${name}$`) }) }).locator('dd')
+/** What the account holds now, and once this is imported. */
+const nowAndAfter = (page: Page, account: string) => page.getByRole('row', { name: new RegExp(`^${account} balance`) })
 
 /** $1,000 in checking, a card owing $500 with $300 of it old, and two jobs. */
 async function start(page: Page, where: Where): Promise<World> {
@@ -39,11 +41,16 @@ test('a file with one bad row: seen first, imported, not imported twice, and und
   await expect(page.getByRole('heading', { name: '4 new' })).toBeVisible()
   await expect(fact(page, 'In this file')).toHaveText('4 transactions')
   await expect(fact(page, 'Dates')).toHaveText(`${nthDay(6)} to ${nthDay(2)}`)
-  await expect(fact(page, 'Money in')).toHaveText('$2,150')
+  await expect(fact(page, 'Money in')).toHaveText('$2,150.00')
   await expect(fact(page, 'Money out')).toHaveText('$95.07')
-  await expect(page.getByText('The balance of Everyday goes from $1,000 to $3,054.93.')).toBeVisible()
+  await expect(nowAndAfter(page, 'Everyday')).toHaveText('Everyday balanceNow $1,000.00After $3,054.93')
   await expect(page.getByText("Line 5: amount can't be read.")).toBeVisible()
   await expect(page.getByText('JUNIPER BAKERY,six dollars')).toBeVisible()
+  const coffee = page.locator('.txn').filter({ hasText: 'Tidepool Coffee' })
+  await expect(coffee).toContainText('$4.75')
+  await expect(coffee).toContainText('Money out')
+  await expect(coffee).not.toContainText(/[-−]\$/)
+  await expect(page.getByText('bank.csv')).toBeVisible()
   // Nothing is saved by looking.
   expect((await w.load()).txns).toEqual([])
 
@@ -61,8 +68,11 @@ test('a file with one bad row: seen first, imported, not imported twice, and und
 
   await page.getByRole('link', { name: 'Activity', exact: true }).first().click()
   await page.getByRole('link', { name: 'Past imports' }).click()
+  await expect(heading(page, 'Past imports')).toBeVisible()
+  expect(await faults(page)).toEqual([])
   await button(page, /^Undo the Everyday import/).click()
   await expect(page.getByText('This deletes the 4 transactions it added.')).toBeVisible()
+  await expect(page.getByRole('listitem').locator('.inset')).toHaveCount(1)
   await button(page, 'Undo this import').click()
   await expect(page.getByText('The import was undone.')).toBeVisible()
   expect((await w.load()).txns).toEqual([])
@@ -71,8 +81,9 @@ test('a file with one bad row: seen first, imported, not imported twice, and und
 test('a refused row is added by hand, before importing', async ({ page, backend, person }) => {
   const w = await start(page, { backend, person })
   await choose(page, 'Everyday', bankFile('one-bad-row'))
-  await button(page, 'Add line 5 by hand').click()
+  await button(page, 'Add it by hand: line 5').click()
   await expect(page.getByRole('heading', { name: 'Line 5, by hand' })).toBeFocused()
+  await expect(page.locator('main .button:not(.outline, .text)')).toHaveText(['Add it'])
   await page.getByLabel('Who did you pay?').fill('Juniper Bakery')
   await page.getByLabel('Amount', { exact: true }).fill('6')
   await page.getByLabel('Date', { exact: true }).fill(addDays(today, -5))
@@ -80,12 +91,33 @@ test('a refused row is added by hand, before importing', async ({ page, backend,
   await button(page, 'Add it').click()
   await expect(page.getByText('Added by hand.')).toBeVisible()
   // The preview is still there, with the balance as it is now.
-  await expect(page.getByText('The balance of Everyday goes from $994 to $3,048.93.')).toBeVisible()
+  await expect(nowAndAfter(page, 'Everyday')).toHaveText('Everyday balanceNow $994.00After $3,048.93')
   await button(page, 'Import 4 transactions').click()
   await expect(page.getByRole('heading', { name: 'Imported 4 transactions' })).toBeVisible()
   await expect(page.getByText('Added by hand.')).toBeVisible()
   expect((await w.load()).txns).toHaveLength(5)
   expect(await w.holds('Dining')).toBe(usd(94))
+})
+
+test('a row being added by hand stays open while the rest is imported, with the only filled button', async ({ page, backend, person }) => {
+  const w = await start(page, { backend, person })
+  await choose(page, 'Everyday', bankFile('one-bad-row'))
+  const filled = page.locator('main .button:not(.outline, .text)')
+  await expect(filled).toHaveText(['Import 4 transactions'])
+  await button(page, 'Add it by hand: line 5').click()
+  await page.getByLabel('Who did you pay?').fill('Juniper Bakery')
+  await button(page, 'Import 4 transactions').click()
+  await expect(page.getByRole('heading', { name: 'Imported 4 transactions' })).toBeFocused()
+  await expect(page.getByLabel('Who did you pay?')).toHaveValue('Juniper Bakery')
+  await expect(filled).toHaveText(['Add it'])
+  await button(page, 'Undo').click()
+  await expect(page.getByText('This deletes the 4 transactions it added.')).toBeVisible()
+  await expect(filled).toHaveText(['Add it'])
+  await button(page, 'Cancel').click()
+  await expect(filled).toHaveText(['Undo this import'])
+  await button(page, 'Keep it').click()
+  await expect(filled).toHaveText(['Give jobs'])
+  expect((await w.load()).txns).toHaveLength(4)
 })
 
 test('a row already there can be added again, and one typed by hand is not added twice', async ({ page, backend, person }) => {
@@ -112,15 +144,16 @@ test.describe('which way the money went', () => {
     const w = await start(page, { backend, person })
     await choose(page, 'Visa', bankFile('all-positive'))
     // Until they say, nothing on screen says which way it went.
-    await expect(fact(page, 'Total')).toHaveText('$100')
+    await expect(fact(page, 'Total')).toHaveText('$100.00')
     await expect(page.getByText(/Money (in|out)/)).toHaveCount(0)
-    await expect(page.getByText(/^The balance of Visa/)).toHaveCount(0)
+    await expect(nowAndAfter(page, 'Visa')).toHaveCount(0)
     await button(page, 'Import 2 transactions').click()
     await expect(page.getByText('Choose one, so that the money goes the right way.')).toBeVisible()
     await expect(page.getByRole('radio', { name: /Purchases/ })).toBeFocused()
     expect((await w.load()).txns).toEqual([])
     await page.getByRole('radio', { name: /Purchases/ }).check()
-    await expect(fact(page, 'Money out')).toHaveText('$100')
+    await expect(fact(page, 'Money out')).toHaveText('$100.00')
+    await expect(nowAndAfter(page, 'Visa')).toHaveText('Visa balanceNow −$500.00After −$600.00')
     await button(page, 'Import 2 transactions').click()
     await expect(page.getByRole('heading', { name: 'Imported 2 transactions' })).toBeVisible()
     expect(await balance(w, 'Visa')).toBe(usd(-600))
@@ -134,10 +167,10 @@ test.describe('which way the money went', () => {
     const w = await start(page, { backend, person })
     await choose(page, 'Visa', bankFile('card-swapped'))
     await expect(page.getByText('In and out may be the wrong way round.')).toBeVisible()
-    await expect(fact(page, 'Money in')).toHaveText('$100')
+    await expect(fact(page, 'Money in')).toHaveText('$100.00')
     await button(page, 'Swap money in and out').click()
-    await expect(fact(page, 'Money in')).toHaveText('$12')
-    await expect(fact(page, 'Money out')).toHaveText('$100')
+    await expect(fact(page, 'Money in')).toHaveText('$12.00')
+    await expect(fact(page, 'Money out')).toHaveText('$100.00')
     await expect(page.getByText('In and out may be the wrong way round.')).toHaveCount(0)
     await button(page, 'Import 3 transactions').click()
     await expect(page.getByRole('heading', { name: 'Imported 3 transactions' })).toBeVisible()
@@ -230,7 +263,7 @@ test('other currencies are refused, and rows from before the account started are
   await expect(page.getByRole('heading', { name: '1 new' })).toBeVisible()
   await chooseFile(page, bankFile('around-the-start'))
   await expect(page.getByText(/2 are from .* or earlier\. Everyday started that day/)).toBeVisible()
-  await expect(page.getByText('The balance of Everyday goes from $1,000 to $993.80.')).toBeVisible()
+  await expect(nowAndAfter(page, 'Everyday')).toHaveText('Everyday balanceNow $1,000.00After $993.80')
   await button(page, 'Import 3 transactions').click()
   await expect(page.getByText('1 needs a look, to give it a job.')).toBeVisible()
   expect(await balance(w, 'Everyday')).toBe(usd(993.8))
@@ -282,7 +315,7 @@ test.describe('when the connection fails', () => {
     await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
     await expect(page.getByText("That import isn't here any more")).toBeVisible()
     await network.setOffline(true)
-    await expect(page.getByText("You're offline.")).toBeVisible()
+    await expect(notices(page)).toContainText("You're offline.")
     await expect(page.getByText("That import isn't here any more")).toBeVisible()
     await expect(page.getByText('Your import was saved')).toHaveCount(0)
   })
@@ -319,11 +352,77 @@ test.describe('when the connection fails', () => {
     await expect(heading(page, "This screen couldn't be opened")).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('There may be no connection, or')
     await expect(page.getByRole('alert')).toContainText('may have been updated since you opened it')
+    await expect(page.locator('main .card').getByRole('button')).toHaveCount(1)
     await context.unroute(/ImportFile.*\.js/)
     await button(page, 'Try again').click()
     await expect(heading(page, 'Import a bank file')).toBeVisible()
   })
 })
+
+test('the file is chosen with a button of our own, from the keyboard too', async ({ page, backend, person }) => {
+  await start(page, { backend, person })
+  const input = page.getByLabel('Bank file (CSV)')
+  await expect(input).toHaveAccessibleName('Bank file (CSV) Choose a file')
+  await page.getByLabel('Which account is it from?').focus()
+  await page.keyboard.press('Tab')
+  await expect(input).toBeFocused()
+  expect(await page.locator('.file-choice .button').evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('solid')
+  // A file can be dropped on the button too, because the field lies over all of it.
+  const [field, choose] = [(await input.boundingBox())!, (await page.locator('.file-choice .button').boundingBox())!]
+  expect(field.x).toBeLessThanOrEqual(choose.x + 1)
+  expect(field.y).toBeLessThanOrEqual(choose.y + 1)
+  expect(field.x + field.width).toBeGreaterThanOrEqual(choose.x + choose.width - 1)
+  expect(field.y + field.height).toBeGreaterThanOrEqual(choose.y + choose.height - 1)
+  const { x, y, width, height } = choose
+  for (const at of [[x + 3, y + 3], [x + width / 2, y + height / 2], [x + width - 3, y + height - 3]]) {
+    expect(await page.evaluate(([left, top]) => document.elementFromPoint(left!, top!)?.id, at)).toBe('bank-file')
+  }
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('.file-choice .button').click()
+  await chooser
+})
+
+for (const size of [16, 32] as const) {
+  test(`import and what follows it fit every width with text of ${size}px`, async ({ page, backend, person }) => {
+    await setTextSize(page, size)
+    const w = await start(page, { backend, person })
+    await setRule(w.db, { merchant: 'Corner Cafe', jobId: w.jobs.Dining! })
+    await choose(page, 'Everyday', bankFile('one-bad-row'))
+    await expect(page.getByRole('heading', { name: '4 new' })).toBeVisible()
+    expect(await faultsAtEveryWidth(page), 'the preview').toEqual({})
+    // Its last line has no space of its own over the panel's, folded or not.
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      const under = await page.locator('.figures').evaluate((e) => {
+        const after = [...e.querySelectorAll('[role=cell]')].at(-1)!
+        return e.getBoundingClientRect().bottom - after.getBoundingClientRect().bottom + parseFloat(getComputedStyle(after).paddingBottom)
+      })
+      expect(under, `under the last line at ${width}`).toBeCloseTo(0, 0)
+    }
+    await button(page, 'Add it by hand: line 5').click()
+    await expect(page.getByRole('heading', { name: 'Line 5, by hand' })).toBeVisible()
+    expect(await faultsAtEveryWidth(page), 'a line by hand').toEqual({})
+    await button(page, 'Cancel').click()
+    await button(page, 'Import 4 transactions').click()
+    await expect(page.getByRole('heading', { name: 'Imported 4 transactions' })).toBeVisible()
+    expect(await faultsAtEveryWidth(page), 'imported').toEqual({})
+    const row = (merchant: string, amount: number, date: string, account = 'Everyday', job: string | null = null) => ({
+      accountId: w.accounts[account]!, date, amount: usd(amount), description: merchant, merchant, confirmed: true, counted: true, splits: [{ jobId: job, amount: usd(amount) }],
+    })
+    const months = [2, 1, 0].map((n) => row('Nimbus Mobile', -45, addMonths(addDays(today, -1), -n), 'Everyday', w.jobs.Dining!))
+    await addTxns(w.db, [row('To the card', -75, today), row('From checking', 75, today, 'Visa'), ...months], crypto.randomUUID())
+    await page.goto('/activity/check')
+    await expect(button(page, "It's one transfer")).toBeVisible()
+    await button(page, 'Make it a bill').click()
+    await expect(button(page, 'Add this bill')).toBeVisible()
+    expect(await faultsAtEveryWidth(page), 'a pair, and a bill being made').toEqual({})
+    for (const path of ['/activity/check', '/activity/imports', '/activity/rules']) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      expect(await faultsAtEveryWidth(page), path).toEqual({})
+    }
+  })
+}
 
 test('money in from a merchant with a rule waits for a look, with the job from the rule first', async ({ page, backend, person }) => {
   const w = await start(page, { backend, person })
@@ -334,7 +433,7 @@ test('money in from a merchant with a rule waits for a look, with the job from t
   await expect(page.getByText('2 need a look')).toBeVisible()
   expect([await w.holds('Dining'), (await w.load()).txns.find((t) => t.amount > 0)!.splits]).toEqual([usd(100), [{ jobId: null, amount: usd(20) }]])
   await page.getByRole('link', { name: 'Give jobs' }).click()
-  await expect(button(page, "That one's right")).toHaveCount(0)
+  await expect(button(page, "That's right")).toHaveCount(0)
   const refund = page.getByRole('listitem').filter({ hasText: 'Corner Cafe' })
   await expect(page.getByText('Your rule puts Corner Cafe in Dining. Choose it here if this is money back.')).toBeVisible()
   const job = page.getByLabel('Does it go straight to a job?')
@@ -377,8 +476,8 @@ test('rules fill in jobs, a bill moves on, and undoing after giving jobs says wh
   await expect(page.getByText(/^Food is now next due .* It was /)).toBeVisible()
   await page.getByRole('link', { name: 'Give jobs' }).click()
   await expect(heading(page, 'Things to check')).toBeFocused()
-  await button(page, "That one's right").click()
-  await expect(page.getByText('1 transaction confirmed.')).toBeVisible()
+  await page.getByRole('listitem').filter({ hasText: 'Greenleaf Grocery' }).getByRole('button', { name: "That's right" }).click()
+  await expect(page.getByText('Greenleaf Grocery: saved.')).toBeVisible()
   const tidepool = page.getByRole('listitem').filter({ hasText: 'Tidepool Coffee' })
   await tidepool.getByLabel('Job', { exact: true }).selectOption({ label: 'Dining ($100)' })
   await tidepool.getByRole('button', { name: 'Save' }).click()

@@ -15,11 +15,13 @@ interface Props {
   batchKey: string
   /** The figures from before the import. */
   before: Ledger
+  /** Another form is open, with the filled button. */
+  quiet: boolean
   onUndone: () => void
 }
 
 /** What an import did, and what to do next. The import is found by its key, so a lost reply makes no difference. */
-export function Imported({ account, batchKey, before, onUndone }: Props) {
+export function Imported({ account, batchKey, before, quiet, onUndone }: Props) {
   const { data, stale, readOnly } = useApp()
   const { ledger, imports } = data
   const panel = usePanel<'undo'>()
@@ -44,7 +46,7 @@ export function Imported({ account, batchKey, before, onUndone }: Props) {
       {toCheck > 0 ? <p>{count(toCheck, 'needs', 'need')} a look, to give {toCheck === 1 ? 'it a job' : 'them jobs'}.</p> : <p>None of them needs a job.</p>}
       <div className="actions">
         {toCheck > 0 && (
-          <a {...linkTo('/activity/check')} className="button">
+          <a {...linkTo('/activity/check')} className={quiet || panel.open === 'undo' ? 'button outline' : 'button'}>
             Give jobs
           </a>
         )}
@@ -56,8 +58,8 @@ export function Imported({ account, batchKey, before, onUndone }: Props) {
         </button>
       </div>
       {panel.open === 'undo' && (
-        <Panel title="Undo this import?">
-          <UndoImport batch={batch} onUndone={onUndone} onCancel={() => panel.show(null)} />
+        <Panel inset title="Undo this import?">
+          <UndoImport batch={batch} quiet={quiet} onUndone={onUndone} onCancel={() => panel.show(null)} />
         </Panel>
       )}
     </Panel>

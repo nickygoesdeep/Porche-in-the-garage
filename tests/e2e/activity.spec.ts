@@ -6,9 +6,10 @@ import { enterBalance } from '../../data/accounts.js'
 import { dismiss, loadDismissals } from '../../data/suggestions.js'
 import { removeJob } from '../../data/jobs.js'
 import { loadRules } from '../../data/rules.js'
-import { addTxns, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
-import { faults } from './faults.js'
-import { expect, heading, signIn, test } from './fixtures.js'
+import { addTxns, deleteTxn, giveJobs, importTxns, saveTransfer, updateTxn, type NewTxn } from '../../data/writes.js'
+import { faults, faultsAtEveryWidth, setTextSize } from './faults.js'
+import { expect, heading, notices, signIn, test } from './fixtures.js'
+import { difference } from './pixels.js'
 import { today, usd, World, type Where } from './world.js'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
@@ -33,7 +34,7 @@ async function everyday(where: Where): Promise<World> {
   await w.ready()
   return w
 }
-const add = (w: World, merchant: string, amount: number, over: Partial<Omit<NewTxn, 'splits'>> & { on?: string; job?: string } = {}) => {
+const add = (w: World, merchant: string, amount: number, over: Partial<NewTxn> & { on?: string; job?: string } = {}) => {
   const { on = 'Everyday', job, ...rest } = over
   const cents = usd(amount)
   const splits = [{ jobId: job ? w.jobs[job]! : null, amount: cents }]
@@ -57,7 +58,8 @@ test.describe('the list', () => {
     await activity(page)
     await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toBeVisible()
     await expect(page.getByRole('heading', { level: 2, name: 'Yesterday' })).toBeVisible()
-    await expect(row(page, 'Corner Cafe')).toContainText('-$12.50')
+    await expect(row(page, 'Corner Cafe')).toContainText('$12.50')
+    await expect(row(page, 'Corner Cafe')).not.toContainText(/[-−]\$/)
     await expect(row(page, 'Corner Cafe')).toContainText('Dining')
     await expect(row(page, 'Lantern Books')).toContainText('Needs a job')
     await expect(row(page, 'Payroll')).toContainText('No job yet')
@@ -96,7 +98,7 @@ test.describe('the list', () => {
     await openFlow(page)
     const month = page.getByRole('region', { name: 'Money in and out' }).getByRole('listitem').first()
     await expect(month).toContainText('so far')
-    await expect(month).toContainText('In$900')
+    await expect(month).toContainText('In$900.00')
     await expect(month).toContainText('Out$12.50')
     await expect(month).toContainText('Difference+$887.50')
   })
@@ -116,8 +118,8 @@ test.describe('the list', () => {
     await activity(page)
     await openFlow(page)
     const flow = page.getByRole('region', { name: 'Money in and out' })
-    await expect(flow).toContainText('In$500')
-    await expect(flow).toContainText('Out$1,000')
+    await expect(flow).toContainText('In$500.00')
+    await expect(flow).toContainText('Out$1,000.00')
     await expect(flow).toContainText('1 possible transfer between your accounts is counted here')
     await flow.getByRole('link', { name: 'Check it' }).click()
     await button(page, "It's one transfer").click()
@@ -125,8 +127,8 @@ test.describe('the list', () => {
     expect(await figures()).toEqual(before)
     await page.getByRole('link', { name: 'Activity', exact: true }).first().click()
     await openFlow(page)
-    await expect(flow).toContainText('In$0')
-    await expect(flow).toContainText('Out$500')
+    await expect(flow).toContainText('In$0.00')
+    await expect(flow).toContainText('Out$500.00')
     await expect(flow).not.toContainText('possible transfer')
   })
 
@@ -160,6 +162,187 @@ test.describe('the list', () => {
     await network.setOffline(true)
     await expect(button(page, 'Add')).toBeDisabled()
   })
+
+  test('shows what was paid without a sign and money in with a plus, and says which', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
+    await add(w, 'Payroll', 900)
+    await signIn(page)
+    await activity(page)
+    await expect(row(page, 'Corner Cafe').locator('.amount')).toHaveText('$12.50')
+    await expect(row(page, 'Corner Cafe')).toHaveAccessibleName(/paid\s+\$12\.50$/)
+    await expect(row(page, 'Payroll').locator('.amount')).toHaveText('+$900.00')
+    await expect(row(page, 'Payroll')).toHaveAccessibleName(/money in\s+\+\$900\.00$/)
+    // The day is written once, however many rows it has.
+    await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toHaveCount(1)
+    await expect(page.locator('.day')).toHaveCount(1)
+  })
+
+  test('says a purchase with only part of it in a job still needs one, on its own page too', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    const splits = [{ jobId: w.jobs.Dining!, amount: usd(-30) }, { jobId: null, amount: usd(-20) }]
+    await addTxns(w.db, [{ accountId: w.accounts.Everyday!, date: today, amount: usd(-50), description: 'Greenleaf', merchant: 'Greenleaf', confirmed: true, counted: true, splits }], crypto.randomUUID())
+    await signIn(page)
+    await activity(page)
+    await expect(row(page, 'Greenleaf').locator('.words.note')).toHaveText('Part needs a job')
+    await openRow(page, 'Greenleaf')
+    await expect(page.locator('.facts')).toContainText('Part needs a job')
+  })
+
+  test('is a table with a side column on a desktop, and one column on a phone', async ({ page, backend, person }, { project }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    const isWide = project.name === 'desktop'
+    await expect(page.locator('.columns > .column')).toHaveCount(isWide ? 2 : 1)
+    await expect(page.locator('.txn-head')).toBeVisible({ visible: isWide })
+    for (const name of [/^Things to check/, 'Past imports', '"Always do this" rules']) await expect(page.getByRole('link', { name })).toHaveCount(1)
+    // One filled button, also with the form open.
+    const filled = page.locator('main .button:not(.outline, .text)')
+    await expect(filled).toHaveText(['Add'])
+    await button(page, 'Add').click()
+    await expect(filled).toHaveText(['Add it'])
+  })
+
+  test('is reached by keyboard after what stands beside it on a desktop, and stays at the left', async ({ page, backend, person }, { project }) => {
+    test.skip(project.name !== 'desktop', 'one column on a phone')
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    const order = [
+      page.getByRole('link', { name: /^Things to check/ }), page.getByRole('link', { name: 'Past imports' }), page.getByRole('link', { name: '"Always do this" rules' }),
+      page.getByLabel('Search'),
+    ]
+    await button(page, 'Add').focus()
+    for (const next of order) {
+      await page.keyboard.press('Tab')
+      await expect(next).toBeFocused()
+    }
+    const texts = await page.locator('main').innerText()
+    expect(texts.indexOf('Money in and out')).toBeLessThan(texts.indexOf('Corner Cafe'))
+    // Drawn as before: the list at the left and those at the right, both from the same line.
+    for (const width of [1280, 900]) {
+      await page.setViewportSize({ width, height: 844 })
+      const list = (await page.locator('.column', { has: page.locator('.activity-list') }).last().boundingBox())!
+      const side = (await page.locator('.column', { has: page.locator('.cash-flow') }).last().boundingBox())!
+      expect(side.y).toBe(list.y)
+      expect(side.x).toBeCloseTo(list.x + list.width + 16, 0)
+      expect(side.width).toBeCloseTo(width === 1280 ? 360 : 300, 0)
+    }
+  })
+
+  test('keeps the search, and the place in it, when the window is made narrow', async ({ page, backend, person }, { project }) => {
+    test.skip(project.name !== 'desktop', 'a phone does not change width like this')
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    await page.getByLabel('Search').fill('cafe')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(button(page, 'Filters')).toBeVisible()
+    await expect(page.getByLabel('Search')).toHaveValue('cafe')
+    await expect(page.getByLabel('Search')).toBeFocused()
+    // And wide again.
+    await page.setViewportSize({ width: 900, height: 844 })
+    await expect(page.locator('.columns > .column')).toHaveCount(2)
+    await expect(page.getByLabel('Search')).toHaveValue('cafe')
+    await expect(page.getByLabel('Search')).toBeFocused()
+  })
+
+  test('shows the whole focus ring on a row', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    await page.getByLabel('Search').focus()
+    await page.keyboard.press('Tab')
+    await row(page, 'Corner Cafe').focus()
+    expect(await row(page, 'Corner Cafe').evaluate((e) => getComputedStyle(e).outlineOffset)).toBe('-2px')
+  })
+
+  for (const size of [16, 32] as const) {
+    test(`fits every width with text of ${size}px`, async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
+      await add(w, 'Greenleaf Grocery', -1234.56)
+      await add(w, 'Payroll', 2150)
+      // "2 transactions, 1 possible transfer": the longest word on these screens.
+      await add(w, 'Pharmacy', -12.45)
+      await add(w, 'To savings', -75)
+      await add(w, 'From checking', 75, { on: 'Rainy day' })
+      await add(w, 'Phone Company', -75, { job: 'Groceries', confirmed: false })
+      const splits = [{ jobId: w.jobs.Dining!, amount: usd(-30) }, { jobId: w.jobs.Groceries!, amount: usd(-20) }]
+      await add(w, 'The Extraordinarily Well Stocked Neighborhood Hardware and Garden Shop', -50, { splits })
+      await setTextSize(page, size)
+      await signIn(page)
+      await activity(page)
+      await openFlow(page)
+      if (test.info().project.name === 'phone') await button(page, 'Filters').click()
+      expect(await faultsAtEveryWidth(page), 'Activity').toEqual({})
+      await openRow(page, 'Corner Cafe')
+      expect(await faultsAtEveryWidth(page), 'a purchase').toEqual({})
+      await button(page, 'Delete').click()
+      expect(await faultsAtEveryWidth(page), 'the question').toEqual({})
+      await button(page, 'Keep it').click()
+      await button(page, 'Edit').click()
+      expect(await faultsAtEveryWidth(page), 'the form').toEqual({})
+    })
+  }
+})
+
+test.describe('the list, closely', () => {
+  test('a line between two purchases of one day crosses the whole table', async ({ page, backend, person }, { project }) => {
+    test.skip(project.name !== 'desktop', 'a phone has no line there')
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5)
+    await add(w, 'Lantern Books', -20)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await signIn(page)
+    await activity(page)
+    await expect(page.locator('.day li')).toHaveCount(2)
+    const day = (await page.locator('.day').boundingBox())!
+    const second = (await page.locator('.day li').nth(1).boundingBox())!
+    // The 50 pixels at each end: under the date, and under the amount.
+    const end = (x: number) => page.screenshot({ clip: { x, y: Math.round(second.y), width: 50, height: 1 } })
+    const underAmount = await end(day.x + day.width - 50)
+    expect(await difference(page, await end(day.x), underAmount)).toBe(0)
+    // And it is a line, not the panel just above it.
+    const above = await page.screenshot({ clip: { x: day.x, y: Math.round(second.y) - 3, width: 50, height: 1 } })
+    expect(await difference(page, above, underAmount)).toBeGreaterThan(10)
+  })
+
+  for (const width of [320, 390]) {
+    test(`with large text at ${width} wide, Filters is as tall as the search and no comma stands alone`, async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await add(w, 'Pharmacy', -12.45)
+      await add(w, 'Corner Cafe', -12.45)
+      await add(w, 'To savings', -75)
+      await add(w, 'From checking', 75, { on: 'Rainy day' })
+      await setTextSize(page, 32)
+      await page.setViewportSize({ width, height: 844 })
+      await signIn(page)
+      await activity(page)
+      const box = (await page.locator('.search-row .box').boundingBox())!
+      const filters = (await button(page, 'Filters').boundingBox())!
+      expect(filters.height).toBeCloseTo(box.height, 0)
+      const commas = () =>
+        page.locator('.to-check .hint, .line-links > a .hint').first().evaluate((e) => {
+          const text = e.firstChild!
+          const topAt = (i: number) => {
+            const range = document.createRange()
+            range.setStart(text, i)
+            range.setEnd(text, i + 1)
+            return Math.round(range.getBoundingClientRect().top)
+          }
+          return [...text.textContent!.matchAll(/,/g)].map(({ index }) => topAt(index) - topAt(index - 1))
+        })
+      expect(await commas()).toEqual([0])
+      await openRow(page, 'Pharmacy')
+      expect(await commas(), 'on a purchase').toEqual([0])
+    })
+  }
 })
 
 test.describe('adding by hand', () => {
@@ -218,7 +401,7 @@ test.describe('adding by hand', () => {
     await page.getByLabel('Who was it from?').fill('Payroll')
     await page.getByLabel('Amount', { exact: true }).fill('250')
     await button(page, 'Add it').click()
-    await expect(row(page, 'Payroll')).toContainText('+$250')
+    await expect(row(page, 'Payroll')).toContainText('+$250.00')
     expect(await w.free()).toBe(free + usd(250))
   })
 
@@ -292,6 +475,71 @@ test.describe('adding by hand', () => {
 })
 
 test.describe('changing', () => {
+  test('is the amount and the facts, and Edit takes their place until it is closed', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Corner Cafe')
+    const details = page.getByRole('region', { name: 'Details' })
+    await expect(details.locator('.figure')).toHaveText('paid $12.50')
+    await expect(details.locator('.facts')).toContainText('Dining $12.50')
+    await expect(details.locator('.facts dt')).toHaveText(['Date', 'Account', 'Job'])
+    await expect(details.getByRole('button')).toHaveText(['Edit', 'Delete', "It's a move between my accounts"])
+    expect(await faults(page)).toEqual([])
+
+    await button(page, 'Edit').click()
+    await expect(page.getByRole('heading', { name: 'Edit', exact: true })).toBeFocused()
+    await expect(page.locator('.facts')).toHaveCount(0)
+    for (const name of ['Delete', "It's a move between my accounts"]) await expect(button(page, name)).toBeDisabled()
+    await button(page, 'Cancel').click()
+    await expect(details.locator('.facts')).toBeVisible()
+    for (const name of ['Delete', "It's a move between my accounts"]) await expect(button(page, name)).toBeEnabled()
+    await expect(button(page, 'Edit')).toBeFocused()
+
+    // A question opens under what it is about, in the same panel.
+    await button(page, 'Delete').click()
+    await expect(details.locator('.inset').getByRole('heading', { name: 'Delete' })).toBeFocused()
+    await expect(details.locator('.facts')).toBeVisible()
+    await expect(page.locator('main .button:not(.outline, .text)')).toHaveText(['Delete it'])
+    expect(await faults(page)).toEqual([])
+  })
+
+  test('its buttons fill the panel on a phone, and keep their own width on a desktop', async ({ page, backend, person }, { project }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining' })
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Corner Cafe')
+    const facts = (await page.locator('.facts').boundingBox())!
+    const [edit, remove, move] = await Promise.all(['Edit', 'Delete', "It's a move between my accounts"].map(async (name) => (await button(page, name).boundingBox())!))
+    expect(remove!.y).toBe(edit!.y)
+    if (project.name === 'desktop') return expect(edit!.width).toBeLessThan(100)
+    expect(edit!.x).toBeCloseTo(facts.x, 0)
+    expect(remove!.width).toBeCloseTo(edit!.width, 0)
+    expect(remove!.x + remove!.width).toBeCloseTo(facts.x + facts.width, 0)
+    expect(move!.y).toBeGreaterThan(edit!.y)
+    expect([Math.round(move!.x), Math.round(move!.width)]).toEqual([Math.round(facts.x), Math.round(facts.width)])
+    // Under the form there is no Edit, and it still has a row of its own.
+    await button(page, 'Edit').click()
+    const alone = await Promise.all(['Delete', "It's a move between my accounts"].map(async (name) => (await button(page, name).boundingBox())!))
+    expect(alone[1]!.y).toBeGreaterThanOrEqual(alone[0]!.y + alone[0]!.height)
+  })
+
+  test('the jobs of a split can each be pressed, with none lying over another', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    const splits = [{ jobId: w.jobs.Dining!, amount: usd(-30) }, { jobId: w.jobs.Groceries!, amount: usd(-20) }]
+    await addTxns(w.db, [{ accountId: w.accounts.Everyday!, date: today, amount: usd(-50), description: 'Greenleaf', merchant: 'Greenleaf', confirmed: true, counted: true, splits }], crypto.randomUUID())
+    await signIn(page)
+    await activity(page)
+    await openRow(page, 'Greenleaf')
+    await expect(page.locator('.facts li')).toHaveText(['Dining $30.00', 'Groceries $20.00'])
+    await expect(page.locator('.facts dt')).toHaveText(['Date', 'Account', 'Jobs'])
+    const boxes = await Promise.all((await page.locator('.facts a').all()).map((a) => a.boundingBox()))
+    expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y + 0.5)
+    expect(await faults(page)).toEqual([])
+  })
+
   test('a job, then "always do this", which can be taken back', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })
     await add(w, 'Corner Cafe', -12.5, { job: 'Groceries' })
@@ -302,6 +550,7 @@ test.describe('changing', () => {
     await page.getByLabel('Which job is it for?').selectOption({ label: 'Dining ($100)' })
     await button(page, 'Save').click()
     await expect(page.getByRole('heading', { name: 'Always put Corner Cafe in Dining?' })).toBeVisible()
+    await expect(page.locator('main .button:not(.outline, .text)')).toHaveText(['Always do this'])
     // Nothing is remembered until they say so.
     expect(await loadRules(w.db)).toEqual([])
     await button(page, 'Always do this').click()
@@ -351,6 +600,8 @@ test.describe('changing', () => {
     await page.getByLabel('Amount 2', { exact: true }).fill('5')
     await button(page, 'Save').click()
     await expect(page.getByText('Saved.')).toBeVisible()
+    // With nothing else to say it is a line on the page, not a panel.
+    await expect(page.getByRole('status').filter({ hasText: 'Saved.' }).locator('.card')).toHaveCount(0)
     expect(await find(w, 'Corner Cafe')).toMatchObject({ amount: usd(-20), date: addDays(today, -2) })
     expect([await w.holds('Groceries'), await w.holds('Dining')]).toEqual([usd(285), usd(95)])
   })
@@ -703,9 +954,18 @@ test.describe('things to check', () => {
     await activity(page)
     await page.getByRole('link', { name: /^Things to check/ }).click()
     const nimbus = page.getByRole('listitem').filter({ hasText: 'Nimbus Mobile' })
+    await expect(nimbus.getByRole('button', { name: 'Make it a bill' })).toBeVisible()
+    await expect(page.locator('main .button:not(.outline, .text)')).toHaveCount(0)
+    await expect(page.locator('main .card .card')).toHaveCount(0)
     await nimbus.getByRole('button', { name: 'Make it a bill' }).click()
     await expect(nimbus.getByLabel('How much is it?')).toHaveValue('45')
     await nimbus.getByLabel('Name', { exact: true }).fill('Phone')
+    // One form at a time, and what was typed in the other is kept.
+    await page.getByRole('listitem').filter({ hasText: 'Gym' }).getByRole('button', { name: 'Make it a bill' }).click()
+    await expect(page.getByLabel('How much is it?')).toHaveValue('20')
+    await expect(page.locator('main .button:not(.outline, .text)')).toHaveText(['Add this bill'])
+    await nimbus.getByRole('button', { name: 'Make it a bill' }).click()
+    await expect(nimbus.getByLabel('Name', { exact: true })).toHaveValue('Phone')
     await nimbus.getByRole('checkbox', { name: /^Always put Nimbus Mobile in this bill/ }).check()
     await nimbus.getByRole('button', { name: 'Add this bill' }).click()
     await expect(page.getByText('Phone is a bill now. It has no money yet.')).toBeVisible()
@@ -744,7 +1004,7 @@ test.describe('things to check', () => {
     await button(page, 'Make it a bill').click()
     await dismiss(w.db, { kind: 'repeat', about: 'monthly gym', amount: usd(20) })
     await button(page, 'Add this bill').click()
-    await expect(page.getByText("You've already answered that one, here or on another device. Nothing was added.")).toBeVisible()
+    await expect(notices(page).getByText("You've already answered that one, here or on another device. Nothing was added.")).toBeVisible()
     await expect(page.getByText('Is this a bill?')).toHaveCount(0)
     expect((await w.load()).jobs.filter((j) => j.kind === 'bill')).toEqual([])
   })
@@ -757,16 +1017,254 @@ test.describe('things to check', () => {
       await w.job('Dining', 'spending', {}, usd(100))
       await w.ready()
       await add(w, 'Corner Cafe', 50, { on: 'Visa', job: 'Dining', confirmed: false })
+      if (way === 'together') await add(w, 'Lantern Books', 25, { on: 'Visa', job: 'Dining', confirmed: false })
       await signIn(page)
       await activity(page)
       await page.getByRole('link', { name: /^Things to check/ }).click()
-      await expect(page.getByText('$50 of it comes off the old balance on Visa, so it goes to no job.').first()).toBeVisible()
-      await button(page, way === 'together' ? "That one's right" : "That's right").click()
+      await expect(page.getByText(`${way === 'together' ? '$75' : '$50'} of it comes off the old balance on Visa, so it goes to no job.`)).toBeVisible()
+      await button(page, way === 'together' ? 'All 2 are right' : "That's right").click()
       await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
       expect(await find(w, 'Corner Cafe')).toMatchObject({ confirmed: true, debtPortion: usd(50), splits: [{ jobId: null, amount: usd(50) }] })
       expect([await w.holds('Dining'), await w.free()]).toEqual([usd(100), usd(900)])
     })
   }
+
+  test('one purchase with a job already chosen is asked about once, and two can be confirmed together', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await expect(button(page, "That's right")).toHaveCount(1)
+    await expect(page.getByText(/already chose a job/)).toHaveCount(0)
+    await expect(button(page, /(is|are|one's) right$/)).toHaveCount(0)
+
+    await add(w, 'Lantern Books', -20, { job: 'Dining', confirmed: false })
+    await page.reload()
+    await expect(page.getByText('Your "always do this" rules, or an AI, already chose a job for 2 transactions. Look them over below first.')).toBeVisible()
+    // One of them is deleted on another device, so what was asked for is refused and only one is left.
+    await deleteTxn(w.db, await find(w, 'Lantern Books'))
+    await button(page, 'All 2 are right').click()
+    await expect(button(page, "That's right")).toHaveCount(1)
+    await expect(page.getByText(/already chose a job/)).toHaveCount(0)
+    await expect(page.getByRole('main').getByRole('alert')).toBeVisible()
+    await button(page, "That's right").click()
+    await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+    expect(await find(w, 'Corner Cafe')).toMatchObject({ confirmed: true })
+  })
+
+  test('the only one with a job already chosen says itself what confirming it does', async ({ page, backend, person }) => {
+    const w = new World({ backend, person })
+    await w.account('Everyday', 'checking', usd(1000))
+    await w.account('Visa', 'card', usd(-500), usd(500))
+    await w.job('Dining', 'spending', {}, usd(100))
+    await w.ready()
+    await add(w, 'Big Shop', -120, { job: 'Dining' })
+    await add(w, 'Corner Cafe', 50, { on: 'Visa', job: 'Dining', confirmed: false })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    const refund = page.getByRole('listitem').filter({ hasText: 'Corner Cafe' })
+    await expect(refund).toContainText('$50 of it comes off the old balance on Visa, so it goes to no job.')
+    await expect(refund).toContainText('Dining will be overspent by $20.')
+  })
+
+  for (const which of ['newest', 'oldest']) {
+    test(`the only one with a job already chosen, the ${which} from its merchant, is confirmed without the others`, async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      const [withJob, without] = which === 'newest' ? [0, -3] : [-3, 0]
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false, date: addDays(today, withJob) })
+      await add(w, 'Corner Cafe', -7.5, { date: addDays(today, without) })
+      await signIn(page)
+      await activity(page)
+      await page.getByRole('link', { name: /^Things to check/ }).click()
+      const cafe = page.getByRole('listitem').filter({ hasText: 'Corner Cafe' })
+      await expect(cafe.getByRole('button', { name: 'Save' })).toBeVisible()
+      await expect(page.getByText('Your "always do this" rules, or an AI, already chose a job for 1 transaction. Look it over below first.')).toBeVisible()
+      await expect(button(page, "That's right")).toHaveCount(0)
+
+      // It is changed on another device, so what was asked for is refused, and that is said once.
+      const before = (await w.load()).txns.find((t) => t.amount === usd(-12.5))!
+      await updateTxn(w.db, before.id, { description: 'Corner Cafe 2' }, before)
+      await button(page, "That one's right").click()
+      await expect(page.getByRole('main').getByRole('alert')).toHaveCount(1)
+      await button(page, "That one's right").click()
+      await expect(page.getByText('1 transaction confirmed.')).toBeVisible()
+      await expect(page.getByText(/already chose a job/)).toHaveCount(0)
+      await expect(cafe.getByRole('button', { name: 'Save' })).toBeVisible()
+      const { txns } = await w.load()
+      expect(txns.find((t) => t.id === before.id)).toMatchObject({ confirmed: true, splits: [{ jobId: w.jobs.Dining, amount: usd(-12.5) }] })
+      expect(txns.find((t) => t.amount === usd(-7.5))).toMatchObject({ splits: [{ jobId: null, amount: usd(-7.5) }] })
+    })
+  }
+
+  test('what confirming the only one with a job does is said once, when its merchant has others', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    // $200 of it pays the card's new charges.
+    await add(w, 'Corner Cafe', 250, { on: 'Visa', job: 'Dining', confirmed: false })
+    await add(w, 'Corner Cafe', 25, { confirmed: false, date: addDays(today, -3) })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await expect(button(page, "That one's right")).toBeVisible()
+    await expect(page.getByText('$50 of it comes off the old balance on Visa, so it goes to no job.')).toHaveCount(1)
+    await button(page, "That one's right").click()
+    await expect(page.getByText('1 transaction confirmed.')).toBeVisible()
+    const { txns } = await w.load()
+    expect(txns.map((t) => [t.amount, t.confirmed]).sort()).toEqual([[usd(25), false], [usd(250), true]])
+  })
+
+  test('the only one with a job already chosen can be confirmed before its own row is shown', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    for (let i = 1; i <= 20; i++) await add(w, `Shop ${i}`, -1)
+    await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false, date: addDays(today, -3) })
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await expect(page.getByText('Showing 20 of 21 groups.')).toBeVisible()
+    await expect(button(page, "That one's right")).toBeVisible()
+    await button(page, 'Show more').click()
+    await expect(button(page, "That's right")).toHaveCount(1)
+    await expect(button(page, "That one's right")).toHaveCount(0)
+  })
+
+  test.describe('confirming them together, refused because another device got there first, is always said, and once', () => {
+    const CHANGED = 'Something has changed since, so nothing was done.'
+    /** Says on another device that the jobs these have are right. */
+    const settle = async (w: World, ...merchants: string[]) => {
+      const { txns } = await w.load()
+      await giveJobs(w.db, txns.filter((t) => merchants.includes(t.merchant)).map((txn) => ({ txn, splits: txn.splits })))
+    }
+    const open = async (page: Page) => {
+      await signIn(page)
+      await activity(page)
+      await page.getByRole('link', { name: /^Things to check/ }).click()
+      await expect(heading(page, 'Things to check')).toBeFocused()
+    }
+    const alerts = (page: Page) => page.getByRole('main').getByRole('alert')
+    const saysOnce = async (page: Page, words = CHANGED) => {
+      await expect(alerts(page)).toHaveText([words])
+      await expect(alerts(page)).toBeInViewport()
+      await expect(page.getByText(words)).toHaveCount(1)
+    }
+    const together = (page: Page) => button(page, /^(That one's|All \d+ are) right$/)
+    /** One with its job and one without, from the same merchant. */
+    const mixed = async (w: World) => {
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+      await add(w, 'Corner Cafe', -7.5, { date: addDays(today, -3) })
+    }
+
+    test('with one of them, whose merchant has another still to be given a job', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await mixed(w)
+      await open(page)
+      const { txns } = await w.load()
+      await giveJobs(w.db, txns.filter((t) => t.amount === usd(-12.5)).map((txn) => ({ txn, splits: txn.splits })))
+      await button(page, "That one's right").click()
+      await expect(together(page)).toHaveCount(0)
+      await saysOnce(page)
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+
+      // It is about the last try only, so it goes with the next one.
+      await page.getByLabel('Job', { exact: true }).selectOption({ label: 'Dining ($87.50)' })
+      await button(page, 'Save').click()
+      await expect(page.getByText('Corner Cafe: saved.')).toBeVisible()
+      await expect(alerts(page)).toHaveCount(0)
+    })
+
+    test('with every one of them, and others still to be given a job', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+      await add(w, 'Lantern Books', -20, { job: 'Dining', confirmed: false })
+      await add(w, 'Big Shop', -5)
+      await open(page)
+      await settle(w, 'Corner Cafe', 'Lantern Books')
+      await button(page, 'All 2 are right').click()
+      await expect(together(page)).toHaveCount(0)
+      await saysOnce(page)
+    })
+
+    test('with one of them, and nothing left to check', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await mixed(w)
+      await open(page)
+      const { txns } = await w.load()
+      await giveJobs(w.db, txns.map((txn) => ({ txn, splits: [{ jobId: w.jobs.Dining!, amount: txn.amount }] })))
+      await button(page, "That one's right").click()
+      await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+      await saysOnce(page)
+      expect(await faultsAtEveryWidth(page)).toEqual({})
+    })
+
+    for (const how of ['confirmed', 'deleted']) {
+      test(`with every one of them ${how}, and nothing left to check`, async ({ page, backend, person }) => {
+        const w = await everyday({ backend, person })
+        await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+        await add(w, 'Lantern Books', -20, { job: 'Dining', confirmed: false })
+        await open(page)
+        if (how === 'confirmed') await settle(w, 'Corner Cafe', 'Lantern Books')
+        else for (const name of ['Corner Cafe', 'Lantern Books']) await deleteTxn(w.db, await find(w, name))
+        await button(page, 'All 2 are right').click()
+        await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+        await saysOnce(page, how === 'confirmed' ? CHANGED : "That couldn't be found. It may have been deleted.")
+      })
+    }
+
+    test('with every one of them, and only a transfer left to ask about', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      await add(w, 'Corner Cafe', -12.5, { job: 'Dining', confirmed: false })
+      await add(w, 'Lantern Books', -20, { job: 'Dining', confirmed: false })
+      await add(w, 'To savings', -50)
+      await add(w, 'From checking', 50, { on: 'Rainy day' })
+      await open(page)
+      await settle(w, 'Corner Cafe', 'Lantern Books')
+      await button(page, 'All 2 are right').click()
+      await expect(page.getByRole('heading', { name: 'What was it for?' })).toHaveCount(0)
+      await saysOnce(page)
+      await button(page, "It's one transfer").click()
+      await expect(page.getByText('Saved as one transfer.')).toBeVisible()
+      await expect(alerts(page)).toHaveCount(0)
+    })
+
+    test('with two or more left, and again when one merchant is then refused too, or was before', async ({ page, backend, person }) => {
+      const w = await everyday({ backend, person })
+      for (const name of ['Corner Cafe', 'Lantern Books', 'Big Shop']) await add(w, name, -5, { job: 'Dining', confirmed: false })
+      const change = async (name: string, description: string) => {
+        const before = await find(w, name)
+        await updateTxn(w.db, before.id, { description }, before)
+      }
+      const shop = page.getByRole('listitem').filter({ hasText: 'Big Shop' })
+      await open(page)
+      await change('Big Shop', 'Big Shop 2')
+      await button(page, 'All 3 are right').click()
+      await saysOnce(page)
+      await expect(shop.getByRole('alert')).toHaveCount(0)
+
+      await change('Big Shop', 'Big Shop 3')
+      await shop.getByRole('button', { name: "That's right" }).click()
+      await expect(shop.getByRole('alert')).toBeVisible()
+      await saysOnce(page)
+
+      await settle(w, 'Corner Cafe', 'Lantern Books')
+      await button(page, 'All 3 are right').click()
+      await expect(together(page)).toHaveCount(0)
+      await expect(shop.getByRole('alert')).toHaveCount(0)
+      await saysOnce(page)
+      await shop.getByRole('button', { name: "That's right" }).click()
+      await expect(page.getByText('Nothing to check. Everything has a job.')).toBeVisible()
+      await expect(alerts(page)).toHaveCount(0)
+    })
+  })
+
+  test('a job that is overspent is offered with a real minus', async ({ page, backend, person }) => {
+    const w = await everyday({ backend, person })
+    await add(w, 'Big Shop', -383.71, { job: 'Dining' })
+    await add(w, 'Corner Cafe', -12.5)
+    await signIn(page)
+    await activity(page)
+    await page.getByRole('link', { name: /^Things to check/ }).click()
+    await expect(page.getByLabel('Job', { exact: true }).locator('option', { hasText: 'Dining' })).toHaveText('Dining (\u2212$283.71)')
+  })
 
   test('purchases from one merchant get their job together', async ({ page, backend, person }) => {
     const w = await everyday({ backend, person })

@@ -26,10 +26,12 @@ interface FormProps {
   children: ReactNode
   /** More buttons, beside the main one. */
   actions?: ReactNode
+  /** Its buttons are the end of the page, not of a panel. */
+  end?: boolean
 }
 
 /** A form that keeps what was typed when a save fails. */
-export function Form({ save, submit, onSubmit, quiet, disabled, readOnly, children, actions }: FormProps) {
+export function Form({ save, submit, onSubmit, quiet, disabled, readOnly, children, actions, end }: FormProps) {
   const app = useContext(AppContext)
   const isReadOnly = readOnly ?? app?.readOnly ?? true
   const form = useRef<HTMLFormElement>(null)
@@ -61,7 +63,7 @@ export function Form({ save, submit, onSubmit, quiet, disabled, readOnly, childr
     >
       {children}
       <SaveError save={save} />
-      <div className="actions">
+      <div className={end ? 'actions end' : 'actions'}>
         <button className={quiet ? 'button outline' : 'button'} disabled={save.busy || isReadOnly || disabled}>
           {save.busy && !save.error ? 'Saving...' : submit}
         </button>

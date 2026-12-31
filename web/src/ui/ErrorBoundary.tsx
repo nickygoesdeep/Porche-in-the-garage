@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from 'react'
-import { Icon } from './Icon.js'
+import { Problem } from './Problem.js'
 
 /** Shown in place of a blank page when a screen breaks. `main.tsx` records the error. */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: boolean }> {
@@ -12,15 +12,14 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: 
   render() {
     if (!this.state.broken) return this.props.children
     return (
-      <main className="page">
+      <main className="page narrow">
         <h1 className="title">This screen stopped working</h1>
-        <p role="alert" className="warning">
-          <Icon name="warning" />
-          <span>Something went wrong showing this page. Reload to see where things stand.</span>
-        </p>
-        <button className="button" onClick={() => window.location.reload()}>
-          Reload
-        </button>
+        <div className="card">
+          <Problem>Something went wrong showing this page. Reload to see where things stand.</Problem>
+          <button className="button" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
       </main>
     )
   }

@@ -1,0 +1,706 @@
+/* Activity */
+.filter-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+}
+/* The lines above the list: what is waiting, and what came in and went out */
+.line-links {
+  gap: 0;
+  padding-block: 6px;
+}
+.line-links:empty {
+  display: none;
+}
+.line-links > * + * {
+  border-top: 1px solid var(--line);
+}
+.line-links > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 50px;
+  padding: 8px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.line-links strong {
+  font-weight: 400;
+}
+.line-links .icon:last-child {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+
+/* Rows of purchases */
+.txns {
+  gap: 0;
+}
+.txns > li {
+  padding: 4px 0;
+}
+/* A row has its own space above and below. */
+.txns > li:has(> .txn:only-child) {
+  padding: 0;
+}
+.txns > li + li {
+  border-top: 1px solid var(--line);
+}
+/* Rows elsewhere (Things to check, import) fold when narrow too, but only this list becomes a table. */
+.txns:not(.day *) {
+  container-type: inline-size;
+}
+.activity-list {
+  container: list / inline-size;
+  gap: 0;
+  padding-block: 4px;
+}
+.day,
+.txn-head {
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 0 8px;
+}
+/* A long list is only laid out where it can be seen. */
+.day {
+  display: grid;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3.75rem;
+}
+.day + .day {
+  border-top: 1px solid var(--line);
+}
+.day h2 {
+  padding-top: 11px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+/* The rows of one day stand together, with no line between them. */
+.day .txns > li {
+  padding: 0;
+  border: 0;
+}
+.txn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  column-gap: 12px;
+  min-height: 56px;
+  padding: 9px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.txn > *,
+.txn-about > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.txn-name {
+  font-weight: 400;
+}
+.txn-about,
+.txn-more,
+.txn-amount .words {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.txn-about .words {
+  display: inline;
+}
+.txn-about .words .icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.txn-about .words .icon,
+.txn-more .words .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.txn-more .words {
+  display: flex;
+  gap: 4px;
+}
+.txn-more .words .icon {
+  margin-top: 0.175rem;
+}
+.txn-amount {
+  grid-area: 1 / 2 / span 3;
+  align-self: center;
+  text-align: right;
+  white-space: nowrap;
+}
+.txn-amount > *:not(.unseen) {
+  display: block;
+}
+.txn .amount {
+  font-weight: 400;
+}
+.txn .dot,
+.txn-head {
+  display: none;
+}
+/* A day cuts off what is outside it. */
+.day .txn:focus-visible {
+  outline-offset: -2px;
+}
+/* With large text the date goes over its rows, and an amount under its name. */
+@container (max-width: 18rem) {
+  .day {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 14rem) {
+  .txn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .txn-amount {
+    grid-area: auto;
+    text-align: left;
+  }
+}
+@container list (min-width: 40rem) {
+  .txn-head {
+    display: grid;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+  .txn-head > div,
+  .day .txn {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2.5fr) minmax(0, 2fr) 8rem;
+    column-gap: 12px;
+  }
+  .txn-head span:last-child {
+    text-align: right;
+  }
+  .day h2 {
+    padding-top: 15px;
+  }
+  .day .txn {
+    align-items: center;
+    min-height: 50px;
+    padding: 4px 0;
+  }
+  .day .txns > li + li {
+    position: relative;
+    border-top: 1px solid var(--line);
+  }
+  /* The same line under the date, which is a column of the day and not of its rows. */
+  .day .txns > li + li::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    right: 100%;
+    width: calc(4.5rem + 8px);
+    border-top: 1px solid var(--line);
+  }
+  .txn-about {
+    display: contents;
+  }
+  .txn-job {
+    color: var(--ink);
+    font-size: 1rem;
+  }
+  .txn-job .words {
+    color: inherit;
+  }
+  .txn-comma {
+    display: none;
+  }
+  .txn .dot {
+    display: inline-block;
+    margin-right: 6px;
+  }
+  /* What is still to look at stands under the job, and everything else in the middle of the two. */
+  .day .txn > *,
+  .txn-about > * {
+    grid-row: 1 / span 2;
+  }
+  .day .txn > .txn-more {
+    grid-area: 2 / 2;
+    align-self: start;
+  }
+  .txn:has(> .txn-more) .txn-job {
+    grid-row: 1;
+    align-self: end;
+  }
+  .txn:has(.dot) > .txn-more {
+    padding-left: calc(0.625rem + 6px);
+  }
+  .day .txn > .txn-amount {
+    grid-column: 4;
+  }
+}
+.to-check {
+  display: flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+.to-check > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.to-check > .icon {
+  color: var(--muted);
+}
+.to-check > .icon:last-child {
+  width: 1rem;
+  height: 1rem;
+}
+/* On the narrowest phone with large text, so that no comma goes on a line of its own. */
+@media (max-width: 12em) {
+  a.to-check {
+    gap: 4px;
+  }
+}
+/* Their words are 20px apart, and in line with the title. */
+.links {
+  gap: 0;
+  margin-left: -6px;
+}
+.links > .button {
+  padding-inline: 9px;
+}
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.possible > .button.text {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 0 -12px;
+}
+.flow-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 50px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.flow-line > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.flow-line .icon {
+  flex: none;
+}
+.line-links .cash-flow > :last-child:not(.flow-line) {
+  margin-bottom: 14px;
+}
+/* As a panel it has a line under its heading, and one over its last words. */
+.cash-flow > h2:not(.unseen) + ul {
+  margin-top: -5px;
+  padding-top: 12px;
+}
+.cash-flow > h2:not(.unseen) + ul,
+.card.cash-flow > .hint {
+  border-top: 1px solid var(--line);
+}
+.card.cash-flow > .hint {
+  margin-top: -2px;
+  padding-top: 14px;
+}
+.cash-flow > .button.text,
+.field > .button.text,
+.card > .actions > .button.text:first-child,
+.part > .actions > .button.text:first-child {
+  justify-self: start;
+  margin-left: -12px;
+}
+/* Search and its filters button share a row on a phone, unless the text is too large for that. */
+.search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+/* As tall as the box beside it, also with large text. */
+.search-row > .button {
+  min-height: 46px;
+  padding-block: 0;
+  line-height: 1.4;
+}
+.search-row > .field {
+  flex: 1 1 11.25rem;
+}
+.filter-bar > .button.text {
+  margin: -8px 0 -8px -12px;
+}
+.month {
+  container-type: inline-size;
+}
+.month + .month {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.month h3 {
+  font-weight: 500;
+}
+.month dl {
+  margin: 6px 0 0;
+}
+.month dl div {
+  display: grid;
+  grid-template-columns: 4.875rem minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.month dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.month dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.month .amount {
+  min-width: 6rem;
+  font-weight: 400;
+  text-align: right;
+}
+/* With large text an amount goes under its name, not over it. */
+@container (max-width: 12rem) {
+  .month dl div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .month dd {
+    justify-content: start;
+  }
+  .month .amount {
+    min-width: 0;
+    text-align: left;
+  }
+}
+.track {
+  flex: 1 1 3.75rem;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+}
+.bar {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 3px;
+  background: var(--muted);
+}
+/* Colours of our own are taken away there. */
+@media (forced-colors: active) {
+  .track {
+    border: 1px solid CanvasText;
+  }
+  .bar {
+    background: CanvasText;
+  }
+}
+.effects {
+  display: grid;
+  gap: 8px;
+}
+.notes {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.effect {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.effect .icon {
+  margin-top: 2px;
+}
+.effects a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -11px 0;
+  padding: 0 4px;
+  color: var(--action-text);
+  font-weight: 600;
+}
+.notes:empty {
+  display: none;
+}
+.parts-list {
+  gap: 14px;
+}
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.panel .card,
+.card .panel:not(.inset) {
+  padding: 0;
+}
+.card .panel:not(.inset) {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+/* Questions in one panel, with a line between them */
+.asks > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 0;
+}
+.asks > li + li,
+.asks:not(.card),
+.chosen,
+.leftover + .leftover {
+  border-top: 1px solid var(--line);
+}
+.asks:not(.card) > li:last-child {
+  padding-bottom: 0;
+}
+.chosen {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 14px 0 2px;
+}
+.card.asks {
+  gap: 0;
+  padding-block: 4px;
+}
+/* What it says about itself stands close under its name. */
+.asks > li > :is(h3, .row, .hint) + .hint,
+.asks > li > .field + .choice {
+  margin-top: -10px;
+}
+.asks > li > .hint + .field {
+  margin-top: 6px;
+}
+.asks > li > h3,
+.asks .row :is(h2, h3) {
+  font-weight: 500;
+}
+/* With large text the amount goes under the name, so that no word is cut in two. */
+.asks .row:has(> .amount) {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.asks .row > h3 {
+  flex: 1 1 6.5rem;
+}
+.asks .row > .amount {
+  margin-left: auto;
+  font-weight: 400;
+}
+.card:has(> :is(.asks, .txns)) > h2 + .hint,
+.card > h2 + :is(.facts, .notes) {
+  margin-top: -6px;
+}
+.asks > li > .actions,
+.chosen > .button {
+  margin-top: 4px;
+}
+/* Words only have no edge to be kept away from. */
+.asks > li > .actions > .button.text:first-child {
+  margin: -8px 0 -12px -12px;
+}
+.asks .row > .button,
+.leftover > .row > .button {
+  margin-right: -12px;
+}
+/* It stays there to be read out when something comes into it, but takes no room. */
+:is(.asks > li, .chosen) > [aria-live]:empty {
+  position: absolute;
+}
+.leftover {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 44 high, without making the line of its heading taller. */
+.leftover > .row > .button {
+  margin-block: -11px;
+}
+.leftover + .leftover {
+  padding-top: 14px;
+}
+.leftover:last-child > .txns > li:last-child {
+  margin-bottom: -10px;
+}
+.leftover > .button.text {
+  margin-left: -12px;
+}
+
+/* A sentence about something to look at, which isn't wrong */
+p.words.note,
+.card > .words.note,
+.decide p > .words.note {
+  gap: 8px;
+  color: var(--ink);
+}
+p.words.note > .icon,
+.card > .words.note > .icon,
+.decide p > .words.note > .icon {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+/* The first rows of a file, between two lines */
+.card > .facts + h3 {
+  margin-top: -12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.card > h3 + .txns {
+  margin-top: -10px;
+  border-bottom: 1px solid var(--line);
+}
+.card > .button + .field {
+  margin-top: 4px;
+}
+
+/* Our own button in place of the browser's, whose field lies over it unseen, so that a file can be dropped there too */
+.file-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.file-choice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-choice .button {
+  position: relative;
+}
+.file-choice input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.file-choice .button:has(input:focus-visible) {
+  outline: 2px solid var(--action-text);
+  outline-offset: 2px;
+}
+/* For a browser too old for that, since the field with the focus can't be seen. */
+@supports not selector(:has(*)) {
+  .file-choice .button:focus-within {
+    outline: 2px solid var(--action-text);
+    outline-offset: 2px;
+  }
+}
+.refused {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px;
+}
+.refused > .panel {
+  justify-self: stretch;
+}
+.refused:first-child {
+  padding-top: 0;
+}
+.refused code {
+  justify-self: stretch;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--ground);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.refused > .button {
+  margin-left: -12px;
+}
+.refused:last-child > .button:last-child {
+  margin-bottom: -16px;
+}
+.facts .words {
+  display: flex;
+  justify-content: flex-end;
+}
+/* 44 high, without making its line taller, also when a long name takes two. */
+.facts a {
+  display: inline-block;
+  min-width: 44px;
+  margin-block: -11px;
+  padding-block: 11px;
+  color: var(--action-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+/* Far enough apart that no link lies over another. */
+.facts li + li {
+  margin-top: max(0px, 44.5px - 1.4em);
+}
+.card > .facts,
+.only > .facts {
+  padding: 0;
+}
+.figure + .facts {
+  margin-top: -3px;
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 56.25em) {
+  /* Search and what to narrow by, on one line where there is room */
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: -4px;
+  }
+  .search-row {
+    flex: 2 1 11rem;
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 5 1 32rem;
+    gap: 8px;
+  }
+  /* Wide enough for "All accounts" beside its arrow. */
+  .filters > .field {
+    flex: 1 1 0;
+    min-width: 9rem;
+  }
+  .filters > .choice {
+    flex: none;
+    min-height: 46px;
+    padding-block: 12px;
+  }
+  .activity-list + .hint {
+    margin-top: -6px;
+  }
+  .line-links {
+    padding-block: 8px;
+  }
+}

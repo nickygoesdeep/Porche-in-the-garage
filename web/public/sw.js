@@ -11,23 +11,36 @@ const find = (request) => caches.match(request, { ignoreVary: true }).catch(reco
 
 const isPage = (response) => response.ok && !!response.headers.get('content-type')?.includes('text/html')
 
-/** Stores a build: its files, then its page. Only when all are stored does the last build go. */
-async function keepBuild(page) {
-  const cache = await caches.open(CACHE)
-  const html = await page.clone().text()
-  const saved = await cache.match(PAGE, { ignoreVary: true })
-  if (saved && (await saved.text()) === html) return
-  const before = await cache.keys()
-  const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((found) => found[1])
+const fontsIn = (css) => [...css.matchAll(/url\(["']?(\/assets\/[^"')]+\.woff2)["']?\)/g)].map((found) => found[1])
+
+async function fetchAll(files) {
   const answers = await Promise.all(files.map((file) => fetch(file)))
   // A site part way through an update can answer a missing file with the page itself.
   if (answers.some((answer) => !answer.ok || isPage(answer))) throw new TypeError('a built file is missing')
+  return answers
+}
+
+/**
+ * Stores a build: its files, the fonts its styles name, then its page. Only when all are stored does the last build go.
+ * `again` stores it even when the page is the one already kept, since an earlier worker may have kept it without its fonts.
+ */
+async function keepBuild(page, again = false) {
+  const cache = await caches.open(CACHE)
+  const html = await page.clone().text()
+  const saved = await cache.match(PAGE, { ignoreVary: true })
+  if (!again && saved && (await saved.text()) === html) return
+  const before = await cache.keys()
+  const named = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((found) => found[1])
+  const first = await fetchAll(named)
+  const styles = await Promise.all(first.filter((_, i) => named[i].endsWith('.css')).map((answer) => answer.clone().text()))
+  const fonts = [...new Set(styles.flatMap(fontsIn))]
+  const files = [...named, ...fonts]
+  const answers = [...first, ...(await fetchAll(fonts))]
   await Promise.all(files.map((file, i) => cache.put(file, answers[i])))
   await cache.put(PAGE, page)
   for (const request of before) {
     const { pathname } = new URL(request.url)
-    // The page doesn't name its fonts, and they hardly ever change.
-    if (pathname !== PAGE && !files.includes(pathname) && !pathname.endsWith('.woff2')) await cache.delete(request)
+    if (pathname !== PAGE && !files.includes(pathname)) await cache.delete(request)
   }
 }
 
@@ -63,7 +76,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting()
   const save = async () => {
     const page = await fetch(PAGE)
-    if (isPage(page)) await keepBuild(page)
+    if (isPage(page)) await keepBuild(page, true)
   }
   event.waitUntil(save().catch(record('could not keep the app offline')))
 })

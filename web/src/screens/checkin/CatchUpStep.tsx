@@ -10,6 +10,7 @@ import { linkTo } from '../../lib/useRoute.js'
 import { AccountSummary } from '../../ui/AccountSummary.js'
 import { BalanceForm } from '../../ui/BalanceForm.js'
 import { CheckField } from '../../ui/fields.js'
+import { Notices } from '../../ui/Notices.js'
 import { Panel } from '../../ui/Panel.js'
 import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
@@ -51,7 +52,8 @@ export function CatchUpStep({ nav, matched, onMatched, onLeave }: Props) {
       <Title>Catch up with your bank</Title>
       {isLongAway && <p>Good to see you. This one check-in covers everything since {formatDay(last, today)}.</p>}
       <p className="lead">Add anything new first. Then see whether each balance matches what your bank says.</p>
-      <div className="job-actions">
+      <Notices />
+      <div className="even">
         <a {...importLink} onClick={(event) => (onLeave(), importLink.onClick(event))} className="button outline">
           Import a bank file
         </a>
@@ -65,41 +67,43 @@ export function CatchUpStep({ nav, matched, onMatched, onLeave }: Props) {
           <AddTxn onSaved={done('Added.')} onCancel={() => panel.show(null)} />
         </Panel>
       )}
-      <ul className="cards two-wide">
-        {accounts.map((account) => (
-          <li key={account.id} className="card">
-            <AccountSummary account={account} />
-            <Compare
-              account={account}
-              isMatched={matched[account.id] === accountBalance(ledger, account.id)}
-              onMatched={(is) => {
-                const { [account.id]: _, ...others } = matched
-                onMatched(is ? { ...others, [account.id]: accountBalance(ledger, account.id) } : others)
-              }}
-              opener={opener(account.id)}
-            />
-            {panel.open === account.id && (
-              <Panel title={`Correct ${account.name}`}>
-                <p className="hint">If something is missing, adding it is better than correcting the balance: then it can have a job.</p>
-                <BalanceForm
-                  account={account}
-                  onSaved={(balance) => {
-                    onMatched({ ...matched, [account.id]: balance })
-                    done(savedBalance(account, balance))()
-                  }}
-                  actions={
-                    <button type="button" className="button text" onClick={() => panel.show(null)}>
-                      Cancel
-                    </button>
-                  }
-                />
-              </Panel>
-            )}
-          </li>
-        ))}
-      </ul>
+      {accounts.length > 0 && (
+        <ul className="card rows stacked">
+          {accounts.map((account) => (
+            <li key={account.id}>
+              <AccountSummary account={account} />
+              <Compare
+                account={account}
+                isMatched={matched[account.id] === accountBalance(ledger, account.id)}
+                onMatched={(is) => {
+                  const { [account.id]: _, ...others } = matched
+                  onMatched(is ? { ...others, [account.id]: accountBalance(ledger, account.id) } : others)
+                }}
+                opener={opener(account.id)}
+              />
+              {panel.open === account.id && (
+                <Panel inset title={`Correct ${account.name}`}>
+                  <p className="hint">If something is missing, adding it is better than correcting the balance: then it can have a job.</p>
+                  <BalanceForm
+                    account={account}
+                    onSaved={(balance) => {
+                      onMatched({ ...matched, [account.id]: balance })
+                      done(savedBalance(account, balance))()
+                    }}
+                    actions={
+                      <button type="button" className="button text" onClick={() => panel.show(null)}>
+                        Cancel
+                      </button>
+                    }
+                  />
+                </Panel>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {accounts.length === 0 && <p>You have no everyday accounts to compare.</p>}
-      <StepActions nav={nav} />
+      <StepActions nav={nav} quiet={panel.open === 'add'} />
     </>
   )
 }
@@ -113,7 +117,7 @@ interface CompareProps {
 
 /** Saying that a balance is right, or that it isn't. A tick is for the balance it was put beside, so a new one clears it. */
 const Compare = ({ account, isMatched, onMatched, opener }: CompareProps) => (
-  <div className="row compare">
+  <div className="row">
     <CheckField label="Matches my bank" name={`${account.name} matches my bank`} checked={isMatched} onChange={onMatched} />
     <button {...opener} className="button text" aria-label={`It's different: ${account.name}`}>
       It's different

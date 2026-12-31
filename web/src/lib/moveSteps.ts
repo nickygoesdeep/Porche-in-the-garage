@@ -10,3 +10,6 @@ import type { Step } from './useWriter.js'
  */
 export const moveSteps = (db: SupabaseClient, l: Ledger, moves: Move[], today: string): Step[] =>
   withFigures(l, moves).map((move) => (key: string) => assignMoney(db, { ...move, date: today, key }))
+
+/** Whether one button for all of them is offered. With one move, its own row does the same. */
+export const offersAll = (moves: Move[]): boolean => moves.length > 1

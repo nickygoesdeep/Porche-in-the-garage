@@ -9,6 +9,7 @@ import { useSave } from '../../lib/useSave.js'
 import { CoverJob } from '../../ui/CoverJob.js'
 import { SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
+import { Notices } from '../../ui/Notices.js'
 import { Panel } from '../../ui/Panel.js'
 import { Title } from '../../ui/Title.js'
 import { StepActions, type Nav } from './StepActions.js'
@@ -35,6 +36,7 @@ export function CoverStep({ nav }: { nav: Nav }) {
       <p className="lead">
         {overspent.length > 0 ? 'It happens. Choose where the money comes from, so that every job tells the truth again.' : 'Nothing is overspent now.'}
       </p>
+      <Notices />
       <p role="status" className={`words ${left ? 'plain' : 'good'}`}>
         {moved && (
           <>
@@ -45,41 +47,43 @@ export function CoverStep({ nav }: { nav: Nav }) {
           </>
         )}
       </p>
-      <ul className="cards">
-        {overspent.map(({ job, by }) => {
-          const { onClick, ...opener } = panel.opener(job.id)
-          return (
-            <li key={job.id} className="card">
-              <div className="row">
-                <span className="warning">
-                  <Icon name="warning" />
-                  <span>
-                    {job.name} is overspent by {formatCents(by)}
+      {overspent.length > 0 && (
+        <ul className="card rows stacked">
+          {overspent.map(({ job, by }) => {
+            const { onClick, ...opener } = panel.opener(job.id)
+            return (
+              <li key={job.id}>
+                <div className="row">
+                  <span className="warning">
+                    <Icon name="warning" />
+                    <span>
+                      {job.name} is overspent by {formatCents(by)}
+                    </span>
                   </span>
-                </span>
-                {!job.archived && (
-                  <button
-                    {...opener}
-                    className="button text"
-                    aria-label={`Cover ${job.name}`}
-                    disabled={readOnly}
-                    onClick={() => (setMoved(null), onClick())}
-                  >
-                    Cover it
-                  </button>
+                  {!job.archived && (
+                    <button
+                      {...opener}
+                      className="button text"
+                      aria-label={`Cover it: ${job.name}`}
+                      disabled={readOnly}
+                      onClick={() => (setMoved(null), onClick())}
+                    >
+                      Cover it
+                    </button>
+                  )}
+                </div>
+                {job.archived && <Archived job={job} onBack={() => (setMoved(null), setBack(job.id))} />}
+                {panel.open === job.id && (
+                  <Panel inset title={`Cover ${job.name}`}>
+                    <CoverJob job={job} onSaved={() => (setMoved(job), panel.show(null))} onCancel={() => panel.show(null)} />
+                  </Panel>
                 )}
-              </div>
-              {job.archived && <Archived job={job} onBack={() => (setMoved(null), setBack(job.id))} />}
-              {panel.open === job.id && (
-                <Panel title={`Cover ${job.name}`}>
-                  <CoverJob job={job} onSaved={() => (setMoved(job), panel.show(null))} onCancel={() => panel.show(null)} />
-                </Panel>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      <StepActions nav={nav} leave={overspent.length > 0 ? 'Leave it for later' : undefined} />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <StepActions nav={nav} leave={overspent.length > 0 ? 'Leave it for later' : undefined} quiet={overspent.some(({ job }) => job.id === panel.open)} />
     </>
   )
 }
@@ -94,7 +98,7 @@ function Archived({ job, onBack }: { job: Job; onBack: () => void }) {
       <p className="hint">It's archived, so bring it back to cover it.</p>
       <SaveError save={save} />
       <div className="actions">
-        <button type="button" className="button outline" aria-label={`Bring back ${job.name}`} disabled={readOnly} onClick={() => void bringBack()}>
+        <button type="button" className="button outline" aria-label={`Bring it back: ${job.name}`} disabled={readOnly} onClick={() => void bringBack()}>
           Bring it back
         </button>
       </div>

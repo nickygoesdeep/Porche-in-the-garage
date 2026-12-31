@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react'
+import { useCallback } from 'react'
 import { useApp } from '../lib/app.js'
 import { noSetupDraft, useSetupStep, type SetupDraft, type SetupKept } from '../lib/setupPlace.js'
 import { useTitleFocus } from '../lib/useTitleFocus.js'
@@ -27,7 +27,7 @@ const STEPS = [AccountsStep, JobsStep, GiveJobsStep, DayStep]
  * saved yet, are kept in this tab. Without those, such as on another device, where to pick up again is worked out from
  * what is there, so coming back repeats nothing.
  */
-export function Setup({ notice, kept: [kept, keep] }: { notice: ReactNode; kept: SetupKept }) {
+export function Setup({ kept: [kept, keep] }: { kept: SetupKept }) {
   const { db, data } = useApp()
   const { ledger } = data
   const first = kept ? kept.step : ledger.jobs.length > 0 ? 2 : 0
@@ -45,7 +45,7 @@ export function Setup({ notice, kept: [kept, keep] }: { notice: ReactNode; kept:
   useTitleFocus(step)
   const Step = STEPS[step]!
   return (
-    <main className="page setup">
+    <main className="page narrow setup">
       <div className="setup-top">
         <Progress step={step + 1} of={STEPS.length} />
         <a {...linkTo('/settings')} className="icon-link" aria-label="Settings">
@@ -53,7 +53,6 @@ export function Setup({ notice, kept: [kept, keep] }: { notice: ReactNode; kept:
         </a>
         <SignOutButton db={db} quiet />
       </div>
-      {notice}
       <Step onNext={next} onBack={back} draft={kept ?? noSetupDraft(step)} onDraft={onDraft} />
     </main>
   )

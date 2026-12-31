@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react'
 import { cashFlow, pairsInFlow, type MonthFlow } from '../../../../core/src/cashflow.js'
 import { formatCents } from '../../../../core/src/money.js'
 import type { Cents } from '../../../../core/src/types.js'
+import { exact } from '../../lib/amounts.js'
 import { useApp } from '../../lib/app.js'
 import { formatMonth } from '../../lib/formatMonth.js'
-import { count, signed } from '../../lib/signed.js'
+import { count } from '../../lib/signed.js'
 import { linkTo } from '../../lib/useRoute.js'
 import { useToCheck } from '../../lib/useToCheck.js'
 import { Icon } from '../../ui/Icon.js'
@@ -14,9 +15,9 @@ const FIRST = 6
 
 /**
  * Money in and out by month. Each bar is as long as its share of the largest, with its amount written beside it.
- * A phone starts with this month in one line, so that the list below is on the first screen.
+ * One column starts with this month in one line, so that the list below is on the first screen.
  */
-export function CashFlow() {
+export function CashFlow({ isWide }: { isWide: boolean }) {
   const { data, today } = useApp()
   const { ledger } = data
   const toCheck = useToCheck()
@@ -31,41 +32,53 @@ export function CashFlow() {
   const possible = count(pairs.length, 'possible transfer')
   const pairsNow = pairsInFlow(ledger, pairs, today.slice(0, 7)).length
   return (
-    <section className="card cash-flow" aria-labelledby="cash-flow">
-      <h2 id="cash-flow" className="wide-only">
+    <section className={isWide ? 'card cash-flow' : 'cash-flow'} aria-labelledby="cash-flow">
+      <h2 id="cash-flow" className={isWide ? undefined : 'unseen'}>
         Money in and out
       </h2>
-      <button className="flow-line phone-only" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>
-          <strong>{formatMonth(today.slice(0, 7), today)}:</strong> {formatCents(now.moneyIn)} in, {formatCents(now.moneyOut)} out
+      {!isWide && (
+        <button className="flow-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span>
+            <strong>{formatMonth(today.slice(0, 7), today)}</strong>{' '}
+            <span className="hint">
+              {formatCents(now.moneyIn)} in, {formatCents(now.moneyOut)} out
+            </span>{' '}
+            {pairs.length > 0 && (
+              <span className="hint">{pairsNow > 0 ? `Counting ${count(pairsNow, 'possible transfer')}` : `Earlier months count ${possible}`}</span>
+            )}
+          </span>
+          <Icon name={open ? 'up' : 'down'} />
+        </button>
+      )}
+      {(isWide || open) && (
+        <>
           {pairs.length > 0 && (
-            <span className="hint">{pairsNow > 0 ? `Counting ${count(pairsNow, 'possible transfer')}` : `Earlier months count ${possible}`}</span>
+            <div className="possible">
+              <p className="words note">
+                <Icon name="note" />
+                <span>
+                  {possible} between your accounts {pairs.length === 1 ? 'is' : 'are'} counted here as money in and out until you say what{' '}
+                  {pairs.length === 1 ? 'it is' : 'they are'}.
+                </span>
+              </p>
+              <a {...linkTo('/activity/check')} className="button text">
+                {pairs.length === 1 ? 'Check it' : 'Check them'}
+              </a>
+            </div>
           )}
-        </span>
-        <Icon name="next" />
-      </button>
-      <div className={open ? 'flow-months' : 'flow-months wide-only'}>
-        {pairs.length > 0 && (
-          <p>
-            {possible} between your accounts {pairs.length === 1 ? 'is' : 'are'} counted here as money in and out until you say what{' '}
-            {pairs.length === 1 ? 'it is' : 'they are'}.
-            <a {...linkTo('/activity/check')} className="button text">
-              {pairs.length === 1 ? 'Check it' : 'Check them'}
-            </a>
-          </p>
-        )}
-        <ul>
-          {shown.map((flow) => (
-            <Month key={flow.month} flow={flow} most={most} today={today} />
-          ))}
-        </ul>
-        {flows.length > FIRST && (
-          <button className="button text" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? 'Show fewer months' : `Show all ${flows.length} months`}
-          </button>
-        )}
-        <p className="hint">A refund is money in. Moves between your accounts and balance adjustments aren't counted.</p>
-      </div>
+          <ul>
+            {shown.map((flow) => (
+              <Month key={flow.month} flow={flow} most={most} today={today} />
+            ))}
+          </ul>
+          {flows.length > FIRST && (
+            <button className="button text" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? 'Show fewer months' : `Show all ${flows.length} months`}
+            </button>
+          )}
+          <p className="hint">A refund is money in. Moves between your accounts and balance adjustments aren't counted.</p>
+        </>
+      )}
     </section>
   )
 }
@@ -79,25 +92,28 @@ function Month({ flow, most, today }: { flow: MonthFlow; most: Cents; today: str
         {today.startsWith(month) && ' so far'}
       </h3>
       <dl>
-        <Bar name="In" cents={moneyIn} most={most} kind="in" />
-        <Bar name="Out" cents={moneyOut} most={most} kind="out" />
+        <Bar name="In" cents={moneyIn} most={most} />
+        <Bar name="Out" cents={moneyOut} most={most} />
         <div>
           <dt>Difference</dt>
-          <dd>{signed(difference)}</dd>
+          <dd>
+            {difference > 0 && '+'}
+            {exact(difference)}
+          </dd>
         </div>
       </dl>
     </li>
   )
 }
 
-const Bar = ({ name, cents, most, kind }: { name: string; cents: Cents; most: Cents; kind: 'in' | 'out' }) => (
+const Bar = ({ name, cents, most }: { name: string; cents: Cents; most: Cents }) => (
   <div>
     <dt>{name}</dt>
     <dd>
       <span className="track">
-        {cents > 0 && <span className={`bar ${kind}`} style={{ width: `${(cents / most) * 100}%` }} />}
+        {cents > 0 && <span className="bar" style={{ width: `${(cents / most) * 100}%` }} />}
       </span>
-      <span className="amount">{formatCents(cents)}</span>
+      <span className="amount">{exact(cents)}</span>
     </dd>
   </div>
 )

@@ -1,0 +1,307 @@
+/* Cards and lists */
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-content: start;
+  padding: var(--pad);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--card);
+}
+.picked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+/* No panel inside a panel. */
+.card .card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+/* A form or a question that opens inside one. */
+.inset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--ground);
+}
+.inset > form {
+  justify-self: stretch;
+}
+.cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.cards:empty {
+  display: none;
+}
+section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.account-summary,
+.job-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+/* With large text its button goes under the name too. */
+.job-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+}
+.job-row > :first-child {
+  flex: 1 1 6.5rem;
+}
+.job-row > .button {
+  margin-left: auto;
+}
+/* With large text the balance goes under the name, so that no word is cut in two. */
+.account-summary {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.account-summary > :first-child {
+  flex: 1 1 6.5rem;
+}
+.account-summary > :last-child {
+  margin-left: auto;
+  text-align: right;
+}
+.account-summary .amount {
+  font-size: min(1rem, 9vw);
+  font-weight: 500;
+}
+/* A minus stays with its amount. "in credit" may go on the next line. */
+.account-summary .amount > span {
+  white-space: nowrap;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 -8px -12px;
+}
+.changes {
+  display: grid;
+  gap: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.changes > .button {
+  justify-self: start;
+  margin-left: -12px;
+}
+
+/* The colour of a kind of job, beside its name. */
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 2px;
+}
+.dot.bill {
+  background: var(--bill);
+}
+.dot.spending {
+  background: var(--spending);
+}
+.dot.goal,
+.dot.debt {
+  background: var(--goal);
+}
+.dot.free {
+  border: 1px solid var(--muted);
+  background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 4px);
+}
+
+/* How full a job is. The words beside it say the same. */
+.meter {
+  display: block;
+  height: 6px;
+  margin: 7px 0 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--track);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--goal);
+}
+.meter.bill i {
+  background: var(--bill);
+}
+.meter.spending i {
+  background: var(--spending);
+}
+/* Colours of our own are taken away there. */
+@media (forced-colors: active) {
+  .meter {
+    border: 1px solid CanvasText;
+  }
+  .meter[class] i {
+    background: CanvasText;
+  }
+}
+
+/* Figures now, and as a change would leave them */
+.figures {
+  container-type: inline-size;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.figures [role='table'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.figures [role='row'] {
+  display: contents;
+}
+.figures [role='row'] > * {
+  min-width: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.figures [role='row'] > :not(:first-child) {
+  padding-left: 18px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.figures .was {
+  color: var(--muted);
+}
+.figures .heads > * {
+  padding: 0 0 6px;
+  border: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.figures .heads > :first-child {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.figures i {
+  display: none;
+  font-style: normal;
+}
+/* With large text the headings go, and each amount says which it is, under its name. */
+@container (max-width: 17rem) {
+  .figures [role='table'],
+  .figures .heads {
+    display: block;
+  }
+  .figures .heads > :not(:first-child) {
+    display: none;
+  }
+  .figures [role='row']:not(.heads) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .figures [role='row']:not(.heads) > * {
+    padding: 0;
+    border: 0;
+  }
+  .figures [role='row'] > [role='rowheader'] {
+    flex: 1 0 100%;
+  }
+  .figures [role='row'] > [role='cell'] {
+    white-space: normal;
+  }
+  .figures [role='cell'] > span {
+    white-space: nowrap;
+  }
+  .figures i {
+    display: inline;
+    color: var(--muted);
+  }
+}
+/* Longer amounts would leave the names too little room sooner. */
+@container (max-width: 28rem) {
+  .figures.long [role='table'],
+  .figures.long .heads {
+    display: block;
+  }
+  .figures.long .heads > :not(:first-child) {
+    display: none;
+  }
+  .figures.long [role='row']:not(.heads) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .figures.long [role='row']:not(.heads) > * {
+    padding: 0;
+    border: 0;
+  }
+  .figures.long [role='row'] > [role='rowheader'] {
+    flex: 1 0 100%;
+  }
+  .figures.long [role='row'] > [role='cell'] {
+    white-space: normal;
+  }
+  .figures.long [role='cell'] > span {
+    white-space: nowrap;
+  }
+  .figures.long i {
+    display: inline;
+    color: var(--muted);
+  }
+}
+/* The panel has its own space under the last line. */
+.figures [role='row']:last-child:not(.heads),
+.figures [role='row']:last-child > * {
+  padding-bottom: 0;
+}
+
+/* A status in words, always with an icon unless it is plain */
+.words {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* On a line of its own, as after a save, it stands like any other sentence with a mark. */
+p.words {
+  gap: 8px;
+  font-weight: 500;
+}
+.words > span {
+  min-width: 0;
+}
+.words .icon {
+  margin-top: 1px;
+}
+.words.good {
+  color: inherit;
+}
+.words.warning {
+  color: var(--warning);
+}
+.words.soon,
+.words.note,
+.words.plain {
+  color: var(--muted);
+  font-weight: 400;
+}

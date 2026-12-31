@@ -9,7 +9,7 @@ import { useApp } from '../../lib/app.js'
 import { joinPlan } from '../../lib/transferFields.js'
 import { CHOOSE_JOB, jobStillThere } from '../../lib/txnFields.js'
 import { nameOf } from '../../lib/txnWords.js'
-import { useSave } from '../../lib/useSave.js'
+import { useLatestSave } from '../../lib/useLatestSave.js'
 import { SaveError } from '../../ui/Form.js'
 import { JobSelect } from '../../ui/JobSelect.js'
 
@@ -23,7 +23,7 @@ export function CheckPair({ pair, onDone }: Props) {
   const { db, data, today, readOnly } = useApp()
   const { ledger } = data
   const { out, in: back } = pair
-  const save = useSave()
+  const save = useLatestSave()
   const [choice, setChoice] = useState<string | null>(null)
   const [tried, setTried] = useState(false)
   const { plan, outDebtPortion, inDebtPortion, splits } = joinPlan(ledger, out, back, choice ?? undefined)
@@ -42,7 +42,7 @@ export function CheckPair({ pair, onDone }: Props) {
 
   const side = (t: Txn) => `${nameOf(t)}, ${formatDay(t.date, today)}`
   return (
-    <li className="card">
+    <li>
       <h3 data-question tabIndex={-1}>
         {formatCents(back.amount)} from {accountOf(out)} to {accountOf(back)}
       </h3>

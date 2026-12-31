@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
+import { faint, faults, filled } from './faults.js'
 import { CLIENT_URL, expect, heading, signIn, test } from './fixtures.js'
 import { usd, World, type Where } from './world.js'
 
@@ -59,6 +60,23 @@ test.describe("a link with someone else's session in it", () => {
     }
     await expectClean(page)
   })
+})
+
+test('the front page has the map beside the words when wide, and under them on a phone', async ({ page }, info) => {
+  await page.goto('/')
+  await expect(heading(page, 'Know what your money is for')).toBeVisible()
+  const title = (await heading(page, 'Know what your money is for').boundingBox())!
+  const map = (await page.locator('.blocks').boundingBox())!
+  const wide = info.project.name === 'desktop'
+  expect(map.x > title.x + title.width).toBe(wide)
+  expect(map.y > title.y + title.height).toBe(!wide)
+  expect(Math.round(map.height)).toBe(wide ? 380 : 230)
+  await expect(page.locator('.block.free')).toContainText('$412')
+  expect(await filled(page)).toEqual(['Continue with Google'])
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    expect([...(await faults(page)), ...(await faint(page))]).toEqual([])
+  }
 })
 
 test('signing in leaves nothing in the history that would sign anyone in, and Back still works', async ({ page, backend, person }) => {

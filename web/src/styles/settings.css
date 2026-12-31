@@ -1,0 +1,343 @@
+/* Settings, connecting an AI, the front page, and the pages about privacy and terms */
+.start-line {
+  justify-self: start;
+  margin: -8px 0 -8px -12px;
+  text-align: left;
+}
+/* What belongs together in a panel or a form */
+.near {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+/* The panels of Settings and of deleting an account. What follows a heading stands close under it. */
+.settings .card > h2 {
+  margin-bottom: -6px;
+}
+.settings .card > p + form {
+  margin-top: 4px;
+}
+.settings .card > h2 + p:not([class]) {
+  margin-top: 0;
+}
+.settings .card > p + :is(.actions, .near) {
+  margin-top: 2px;
+}
+/* In line with the button above it where it has no room beside it. */
+.settings .card > .actions:not(.even) {
+  gap: 8px 18px;
+}
+.settings .card > .actions:not(.even) > .button.text {
+  margin-left: -12px;
+  text-align: left;
+}
+.settings form > div[aria-live] {
+  display: grid;
+  gap: 8px;
+}
+.settings .words.good {
+  font-weight: 400;
+}
+.settings .words.warning {
+  font-weight: 500;
+}
+.settings .changes {
+  gap: 0;
+  padding-top: 14px;
+}
+.settings .changes > h3 {
+  font-weight: 500;
+}
+.settings .changes > h3 + p {
+  margin-top: 6px;
+}
+.settings .changes > .address {
+  margin-top: 12px;
+}
+.settings .changes > .start-line {
+  margin-block: 0;
+}
+@media (max-width: 56.1875em) {
+  .delete-it .actions > .button {
+    flex: 1;
+  }
+  .consent > .button {
+    justify-self: stretch;
+  }
+}
+/* A line that leads somewhere */
+.go-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+}
+.go-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.go-line > .icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+@media (min-width: 56.25em) {
+  .go-line {
+    min-height: 50px;
+    padding-block: 6px;
+  }
+}
+/* The AIs and what follows them. Each brings a line and space of its own. */
+.agent-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.agent-lines > [role='status']:not(:empty) {
+  padding-block: 12px;
+}
+.agent-lines > [role='status']:last-child {
+  padding-bottom: 0;
+}
+/* It stays there for what is said later, but takes no room. */
+.agent-lines:not(:has(> :not(:empty))) {
+  position: absolute;
+}
+.agents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 2px;
+}
+.agents:empty {
+  display: none;
+}
+.agents > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.agents h3 {
+  font-weight: 500;
+}
+.agents h3 + p:not(:has(+ .hint)) {
+  margin-top: 6px;
+}
+.agents > li > [role='alert'] {
+  margin-top: 8px;
+}
+.agents .row-actions {
+  gap: 0;
+  margin: 0 0 -12px -11px;
+}
+.agents .row-actions > .button {
+  padding-inline: 10px;
+}
+.agents .start-line {
+  margin-block: 0 -12px;
+}
+.agents > li > .panel {
+  margin-top: 14px;
+}
+/* The end of the panel brings the space under the last one. */
+.agents:has(+ [role='status']:empty:last-child) > li:last-child {
+  padding-bottom: 0;
+}
+.address {
+  font-weight: 500;
+}
+.address,
+.lead,
+.panel h2,
+.warning > span,
+.consent .card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.change .facts {
+  padding: 0;
+}
+.change .facts div {
+  padding: 6px 0;
+}
+.consent .facts div:last-child {
+  padding-bottom: 0;
+}
+.consent .facts:first-child {
+  margin-top: -12px;
+}
+.consent .near + .facts {
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
+}
+.consent .facts dd {
+  font-weight: 600;
+}
+/* An address can be any length, so it goes under its label. */
+.consent .facts .address {
+  flex-basis: 100%;
+  font-weight: 400;
+  text-align: left;
+}
+.consent legend {
+  margin-bottom: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.consent .field + .near {
+  margin-top: 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+/* Links on lines of their own, 44 high */
+.consent .card p > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.consent .card p:has(> a):last-child {
+  margin-bottom: -12px;
+}
+.was {
+  color: var(--muted);
+  font-weight: 400;
+}
+.was .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: 0 4px;
+  vertical-align: -2px;
+}
+.points ::marker {
+  color: var(--muted);
+}
+.points {
+  display: grid;
+  gap: 8px;
+  max-width: 65ch;
+  padding-left: 20px;
+  list-style: disc;
+}
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.legal-links a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--action-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.legal {
+  line-height: 1.5;
+}
+.legal :is(.lead, .points) {
+  max-width: none;
+}
+.legal mark {
+  padding: 0 4px;
+  border: 1px dashed currentcolor;
+  border-radius: 4px;
+  background: none;
+  color: var(--warning);
+  font-weight: 600;
+}
+.settings .legal-links {
+  padding-inline: 4px;
+}
+/* The front page, and the app's name above it and above connecting an AI */
+.brand-top {
+  display: flex;
+  align-items: center;
+  min-height: 3.5rem;
+  padding-inline: max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right));
+}
+.landing {
+  gap: 32px;
+}
+.landing > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: center;
+}
+.landing .title {
+  font-size: 2.125rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.landing .lead {
+  margin: -6px 0 6px;
+  font-size: 1.125rem;
+}
+.landing > div > :is(.lead, .hint) {
+  max-width: 27rem;
+}
+.landing .button + .hint {
+  margin-top: -3px;
+}
+.landing .hint + .legal-links {
+  margin-top: -5px;
+}
+.landing figcaption {
+  margin-top: 10px;
+}
+/* The map stands on the page itself here, not on a panel. */
+.landing .block.free {
+  --card: var(--ground);
+}
+@media (max-width: 56.1875em) {
+  /* Nothing here is a panel, so all of it stands in line with the name. */
+  .landing {
+    padding: 18px max(18px, env(safe-area-inset-right)) 24px max(18px, env(safe-area-inset-left));
+  }
+  .landing > .legal-links {
+    margin-top: -20px;
+    padding-inline: 0;
+  }
+  .legal > section {
+    padding-inline: 4px;
+  }
+  .landing .button {
+    justify-self: stretch;
+  }
+  /* The name is the bar at the top, so the title under it is none of its own. */
+  .brand-top + .page > .title {
+    min-height: 0;
+    padding-top: 4px;
+  }
+}
+@media (min-width: 56.25em) {
+  .brand-top {
+    min-height: 3.75rem;
+    border-bottom: 1px solid var(--edge);
+    background: var(--card);
+    padding-inline: max(24px, env(safe-area-inset-left), calc((100% - 75rem) / 2)) max(24px, env(safe-area-inset-right), calc((100% - 75rem) / 2));
+  }
+  .landing {
+    grid-template-columns: minmax(0, 29fr) minmax(0, 43fr);
+    gap: 48px;
+    align-content: center;
+    align-items: center;
+    min-height: calc(100vh - 3.75rem);
+  }
+  .landing .title {
+    font-size: 2.75rem;
+  }
+}

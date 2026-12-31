@@ -10,6 +10,7 @@ import { AccountForm } from '../../ui/AccountForm.js'
 import { AccountSummary } from '../../ui/AccountSummary.js'
 import { SaveError } from '../../ui/Form.js'
 import { Icon } from '../../ui/Icon.js'
+import { Notices } from '../../ui/Notices.js'
 import { Panel } from '../../ui/Panel.js'
 import { Said } from '../../ui/Said.js'
 import { Title } from '../../ui/Title.js'
@@ -31,14 +32,18 @@ export function AccountsStep({ onNext }: StepProps) {
     <>
       <Title>Add your accounts</Title>
       <p className="lead">Start with what your bank shows today. Nothing here connects to your bank or moves money.</p>
+      <Notices />
       <Said said={said} />
-      <ul className="cards">
-        {accounts.map((account) => (
-          <AccountRow key={account.id} account={account} panel={panel} onTyped={noteTyped(account.id)} say={say} clear={clear} />
-        ))}
-      </ul>
+      {accounts.length > 0 && (
+        <ul className="card rows stacked">
+          {accounts.map((account) => (
+            <AccountRow key={account.id} account={account} panel={panel} onTyped={noteTyped(account.id)} say={say} clear={clear} />
+          ))}
+        </ul>
+      )}
       {adding || accounts.length === 0 ? (
-        <section className="card" aria-label="New account">
+        <section className="card new-account" aria-labelledby="new-account">
+          <h2 id="new-account">New account</h2>
           <AccountForm onDone={(name) => say(`${name} is added.`)} quiet={accounts.length > 0} onTyped={noteTyped('new')} />
         </section>
       ) : (
@@ -54,7 +59,7 @@ export function AccountsStep({ onNext }: StepProps) {
               <span>There's an account still in the form. Save it first, or continue without it.</span>
             </p>
           )}
-          <div className="actions">
+          <div className="actions end">
             <button className="button" onClick={() => (typed.length > 0 ? setAsked(true) : onNext())}>
               Continue
             </button>
@@ -82,10 +87,10 @@ function AccountRow({ account, panel, onTyped, say, clear }: RowProps) {
   const save = useSave()
   const close = () => panel.show(null)
   return (
-    <li className="card">
+    <li>
       <AccountSummary account={account} />
       {panel.open === account.id ? (
-        <Panel title={`Change ${account.name}`}>
+        <Panel inset title={`Change ${account.name}`}>
           <AccountForm account={account} onDone={(name) => (say(`${name} is changed.`), close())} onCancel={close} quiet onTyped={onTyped} />
         </Panel>
       ) : (

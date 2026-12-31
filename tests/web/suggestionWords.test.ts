@@ -2,7 +2,7 @@ import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { readChanges, workOut, type Change } from '../../core/src/aiSuggestions.js'
 import type { Job, Ledger } from '../../core/src/types.js'
-import { changeWords, differing, headline, inLine, isAllShown, onScreen, suggestionWords } from '../../web/src/lib/suggestionWords.js'
+import { changeWords, differing, headline, inLine, isAllShown, movedFigures, onScreen, suggestionWords } from '../../web/src/lib/suggestionWords.js'
 import { account, assign, job, jobTxn, ledger, usd } from '../core/build.js'
 
 const TODAY = '2026-03-10'
@@ -178,6 +178,14 @@ describe('what an AI suggests, in words', () => {
     expect(words[1]!.title).toBe('Move $1 to Pay me now')
     expect(words[2]).toMatchObject({ title: 'Promise for this week', quote: `Pay me now ${'x'.repeat(400)}` })
     expect(readChanges([{ type: 'later' }])).toBeNull()
+  })
+
+  it('gives the figures that move in cents too, in the order they are listed', () => {
+    const w = workOut([move(null, 'Rent', usd(150))], l, context)
+    expect(movedFigures(w)).toEqual([
+      { label: 'Free money', now: 71_750, after: 56_750 },
+      { label: 'Rent holds', now: 0, after: 15_000 },
+    ])
   })
 })
 

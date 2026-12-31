@@ -35,11 +35,12 @@ export function RowChoices({ plan, extra, knowsWay, onChange }: Props) {
       </label>
     </li>
   )
+  if (plan.typed.length === 0 && plan.already.length === 0) return null
   return (
-    <>
+    <section className="card">
       <Leftovers title="Maybe the same as one you added" open items={plan.typed.map(({ row, txn }) => choice(row, `You added ${nameOf(txn)} on ${formatDay(txn.date, today)}.`))} />
       <Leftovers title="Already there" items={plan.already.map((row) => choice(row))} />
-    </>
+    </section>
   )
 }
 
@@ -48,7 +49,7 @@ function Leftovers({ title, items, open: opensFirst = false }: { title: string; 
   const [shown, setShown] = useState(LIST_STEP)
   if (items.length === 0) return null
   return (
-    <section className="card">
+    <div className="leftover">
       <div className="row">
         <h2>
           {title} ({items.length.toLocaleString('en-US')})
@@ -63,6 +64,6 @@ function Leftovers({ title, items, open: opensFirst = false }: { title: string; 
           Show more
         </button>
       )}
-    </section>
+    </div>
   )
 }

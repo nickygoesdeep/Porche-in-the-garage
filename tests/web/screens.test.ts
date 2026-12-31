@@ -21,6 +21,16 @@ it('the landing page says so when no database is set up', () => {
   expect(page).not.toContain('Continue with Google')
 })
 
+it('the front page says what it is for once, in its headline', () => {
+  const page = renderToStaticMarkup(createElement(Landing, { db: null, error: null }))
+  expect(page).toMatch(/<h1[^>]*>Know what your money is for<\/h1>/)
+  expect(page).toContain('Find what&#x27;s still free, and check in once a week for about three minutes.')
+  expect(page).not.toContain('See what your money is for')
+  // Its links are there once, wherever they are put.
+  expect(page.match(/href="\/privacy"/g)).toHaveLength(1)
+  expect(renderToStaticMarkup(createElement(Terms))).toContain('and to give your money jobs.')
+})
+
 it('the privacy policy names what is kept without being typed in, and what outlives a disconnected AI', () => {
   const page = renderToStaticMarkup(createElement(Privacy))
   expect(page).toContain('how the columns of its bank files are laid out')
@@ -74,7 +84,7 @@ describe('where the money stands', () => {
   it('has a different line for free, placed, over-assigned and no money', () => {
     const jobs = [job('rent')]
     expect(freeMoneyTitle(ledger({ accounts: [checking], jobs }))).toBe('$1,000 has no job yet')
-    expect(freeMoneyTitle(ledger({ accounts: [checking], jobs, assignments: [assign(null, 'rent', usd(1000))] }))).toBe('Every dollar has a job')
+    expect(freeMoneyTitle(ledger({ accounts: [checking], jobs, assignments: [assign(null, 'rent', usd(1000))] }))).toBe('All your money has a job')
     expect(freeMoneyTitle(ledger({ accounts: [checking], jobs, assignments: [assign(null, 'rent', usd(1200))] }))).toBe(
       "You've assigned $200 more than you have",
     )

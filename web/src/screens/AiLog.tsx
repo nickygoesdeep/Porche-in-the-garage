@@ -5,6 +5,7 @@ import { toBlocks } from '../lib/logBlocks.js'
 import { useAgentLog, useComingBack } from '../lib/useAgentLog.js'
 import { useUndo, type Undoing } from '../lib/useUndo.js'
 import { BackLink } from '../ui/BackLink.js'
+import { Notices } from '../ui/Notices.js'
 import { Problem } from '../ui/Problem.js'
 import { Title } from '../ui/Title.js'
 import { CallCard } from './ailog/CallCard.js'
@@ -67,17 +68,18 @@ export function AiLog() {
   }
 
   return (
-    <div className="decide">
+    <div className="decide column narrow">
       <BackLink to="/settings">Settings</BackLink>
       <Title>What AIs have changed</Title>
+      <Notices />
       {state.kind === 'loading' && <p role="status">Loading...</p>}
       {state.kind === 'failed' && (
-        <>
+        <div className="card">
           <Problem>{stale === 'offline' ? "You're offline, so this can't be shown." : "This couldn't be loaded, so there may be changes that you can't see here."}</Problem>
           <button className="button outline" onClick={() => void start()}>
             Try again
           </button>
-        </>
+        </div>
       )}
       {state.kind === 'ready' && (
         <>

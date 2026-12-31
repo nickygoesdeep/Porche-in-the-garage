@@ -4,9 +4,11 @@ import { accountsInOrder } from '../../../core/src/listOrder.js'
 import { useApp } from '../lib/app.js'
 import { isTooBig, MAX_ROWS, readBankFile, TOO_BIG } from '../lib/bankFile.js'
 import { useImportData } from '../lib/useImportData.js'
+import { linkTo } from '../lib/useRoute.js'
 import { BackLink } from '../ui/BackLink.js'
 import { SelectField } from '../ui/fields.js'
 import { Icon } from '../ui/Icon.js'
+import { Notices } from '../ui/Notices.js'
 import { Title } from '../ui/Title.js'
 import { Preview } from './import/Preview.js'
 
@@ -47,7 +49,12 @@ export function ImportFile() {
   if (accounts.length === 0) {
     return (
       <Page>
-        <p className="lead">Add a checking, savings, cash or card account first. Bank files go into one of those.</p>
+        <div className="card">
+          <p>Add a checking, savings, cash or card account first. Bank files go into one of those.</p>
+          <a {...linkTo('/accounts')} className="button outline">
+            Add an account
+          </a>
+        </div>
       </Page>
     )
   }
@@ -57,8 +64,7 @@ export function ImportFile() {
   if (wanted && isFresh && started !== wanted) setStarted(wanted)
   const isStarted = wanted !== null && started === wanted
   return (
-    <Page>
-      <p className="lead">Download a CSV file from your bank's site, then choose it here. It's read on this device, and you see everything before it's saved.</p>
+    <Page lead="Download a CSV file from your bank's site, then choose it here. It's read on this device, and you see everything before it's saved.">
       <section className="card" aria-label="What to import">
         <div className="field-row">
           <SelectField label="Which account is it from?" value={accountId} onChange={setAccount}>
@@ -70,15 +76,25 @@ export function ImportFile() {
             ))}
           </SelectField>
           <div className="field">
-            <label htmlFor="bank-file">Bank file (CSV)</label>
-            <input
-              id="bank-file"
-              type="file"
-              accept=".csv,.txt,.tsv,text/csv,text/plain"
-              aria-describedby="bank-file-hint"
-              onClick={(event) => (event.currentTarget.value = '')}
-              onChange={(event) => void choose(event)}
-            />
+            <label htmlFor="bank-file" id="bank-file-label">
+              Bank file (CSV)
+            </label>
+            <div className="file-choice">
+              {/* The browser's own button can't be drawn like ours, so the field is inside this one. */}
+              <label className="button outline">
+                <span id="bank-file-choose">Choose a file</span>
+                <input
+                  id="bank-file"
+                  type="file"
+                  accept=".csv,.txt,.tsv,text/csv,text/plain"
+                  aria-labelledby="bank-file-label bank-file-choose"
+                  aria-describedby="bank-file-hint"
+                  onClick={(event) => (event.currentTarget.value = '')}
+                  onChange={(event) => void choose(event)}
+                />
+              </label>
+              {file && <span>{file.name}</span>}
+            </div>
             <p id="bank-file-hint" className="hint">
               Up to {MAX_ROWS.toLocaleString('en-US')} rows or 5 MB.
             </p>
@@ -94,12 +110,15 @@ export function ImportFile() {
         {file && !read && <p role="status">Reading...</p>}
         {read && 'text' in read && account && !isStarted && !failed && <p role="status">Checking what's there already...</p>}
         {account && failed && (
-          <div role="alert" className="notice">
-            <p>We couldn't check what's already in {account.name}, so nothing can be imported yet.</p>
+          <>
+            <p role="alert" className="warning">
+              <Icon name="warning" />
+              <span>We couldn't check what's already in {account.name}, so nothing can be imported yet.</span>
+            </p>
             <button className="button outline" onClick={retry}>
               Try again
             </button>
-          </div>
+          </>
         )}
       </section>
       {read && 'text' in read && account && ready && isStarted && (
@@ -109,10 +128,12 @@ export function ImportFile() {
   )
 }
 
-const Page = ({ children }: { children: ReactNode }) => (
-  <>
+const Page = ({ lead, children }: { lead?: string; children: ReactNode }) => (
+  <div className="column narrow">
     <BackLink to="/activity">Activity</BackLink>
     <Title>Import a bank file</Title>
+    {lead && <p className="lead">{lead}</p>}
+    <Notices />
     {children}
-  </>
+  </div>
 )

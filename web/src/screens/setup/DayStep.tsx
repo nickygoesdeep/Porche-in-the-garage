@@ -10,6 +10,7 @@ import { goOn, routeNow } from '../../lib/useRoute.js'
 import { useSave } from '../../lib/useSave.js'
 import { DayChoice } from '../../ui/DayChoice.js'
 import { Form } from '../../ui/Form.js'
+import { Notices } from '../../ui/Notices.js'
 import { Title } from '../../ui/Title.js'
 import type { StepProps } from '../Setup.js'
 
@@ -35,9 +36,11 @@ export function DayStep({ onBack }: StepProps) {
     <>
       <Title>Pick your check-in day</Title>
       <p className="lead">Once a week you look over your money and give what's new a job. It takes about three minutes.</p>
+      <Notices />
       <Form
         save={save}
         submit="Finish setup"
+        end
         onSubmit={() => {
           const from = routeNow()
           void save.run(chooseDay, finish).then((saved) => saved && goOn(from, '/'))
@@ -48,11 +51,13 @@ export function DayStep({ onBack }: StepProps) {
           </button>
         }
       >
-        <DayChoice value={day} onChange={setDay} />
-        <p aria-live="polite">
-          Your first check-in is {DAY_NAMES[day]}, {formatDay(dueDate, today)}.
-        </p>
-        <p className="hint">Your days follow {timezoneName(timezone)} time. You can change that in Settings.</p>
+        <div className="card">
+          <DayChoice value={day} onChange={setDay} />
+          <p aria-live="polite">
+            Your first check-in is {DAY_NAMES[day]}, {formatDay(dueDate, today)}.
+          </p>
+          <p className="hint">Your days follow {timezoneName(timezone)} time. You can change that in Settings.</p>
+        </div>
       </Form>
     </>
   )

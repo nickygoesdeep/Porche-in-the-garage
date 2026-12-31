@@ -1,0 +1,103 @@
+/* The money map. The size of the words and their lines is also in lib/blockLayout.ts. */
+.money-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+/* Cut at its edge, so that blocks still settling into a narrower screen never widen the page. */
+.blocks {
+  position: relative;
+  overflow: clip;
+}
+.block {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.block > * {
+  max-width: 100%;
+}
+.block strong {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.block.cut span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block.bill {
+  background: var(--bill-tint);
+}
+.block.spending {
+  background: var(--spending-tint);
+}
+.block.goal,
+.block.debt {
+  background: var(--goal-tint);
+}
+.block.free {
+  border: 1px solid var(--edge);
+  background: repeating-linear-gradient(135deg, var(--hatch) 0 1px, transparent 1px 8px) var(--card);
+  isolation: isolate;
+}
+.block.free > * {
+  position: relative;
+}
+/* No lines run behind the words. Each patch reaches past its own line, so all of them go under all the words.
+   The reach is a shadow, because a larger patch would count as words running over. */
+.block.free > *::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--card);
+  box-shadow: 0 0 0 3px var(--card);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .block {
+    transition: left 0.2s, top 0.2s, width 0.2s, height 0.2s;
+  }
+}
+/* A block without words is only its colour, and so is a dot of the key. */
+@media (forced-colors: active) {
+  .block,
+  .key .dot {
+    forced-color-adjust: none;
+  }
+}
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+/* All of it free, and said so in its block. */
+.key:empty {
+  display: none;
+}
+.key li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* In the same line as the words before it, and still 44 high to press. */
+.undrawn a {
+  display: inline-block;
+  margin: -13px 0;
+  padding: 13px 0;
+  color: var(--action-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+

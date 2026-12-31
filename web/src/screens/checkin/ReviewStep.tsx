@@ -6,6 +6,7 @@ import { smallerPromise, type PromiseIdea } from '../../../../core/src/suggestPr
 import { useApp } from '../../lib/app.js'
 import { endWords } from '../../lib/promiseWords.js'
 import { RadioField } from '../../ui/fields.js'
+import { Notices } from '../../ui/Notices.js'
 import { Title } from '../../ui/Title.js'
 import { Words } from '../../ui/Words.js'
 import { StepActions, type Nav } from './StepActions.js'
@@ -36,7 +37,8 @@ export function ReviewStep({ nav, promise, before, settled, said, onSaid, onProm
   return (
     <>
       <Title>How did your promise go?</Title>
-      <section className="card promise-end" aria-labelledby="last-promise">
+      <Notices />
+      <section className="card ended" aria-labelledby="last-promise">
         <h2 id="last-promise">{promiseTitle(promise, ledger)}</h2>
         <p className="hint">
           {formatDay(from, today)} to {formatDay(to, today)}
@@ -67,7 +69,7 @@ export function ReviewStep({ nav, promise, before, settled, said, onSaid, onProm
         )}
       </section>
       {smaller && (
-        <section className="card smaller" aria-labelledby="smaller">
+        <section className="card" aria-labelledby="smaller">
           <h2 id="smaller">Try a smaller one this week?</h2>
           <p>
             {promiseTitle({ ...smaller, text: '' }, ledger)}. {smaller.reason}
