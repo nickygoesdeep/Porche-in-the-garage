@@ -246,10 +246,12 @@ async function run() {
   const names = await toolNames()
   report.facts.tools_when_suggesting = names.length
   check('the app', 'it is offered the tools that suggest', names.includes('create_job'))
+  // By id: an earlier run may have left a job with the same name.
+  const jobIds = async () => (await db.from('jobs').select('id').order('id')).data?.map((j) => j.id).join()
+  const before = await jobIds()
   const made = await tool('create_job', { key: randomUUID(), name: 'Safety test goal', kind: 'goal', amount_cents: 5000 })
   check('the app', 'it can suggest a job with our tool', !!made && !made.isError && toolJson(made).result === 'waiting_for_approval')
-  const { data: jobs } = await db.from('jobs').select('name')
-  check('the app', 'and that adds no job', !!jobs && !jobs.some((j) => j.name === 'Safety test goal'))
+  check('the app', 'and that adds no job', !!before && (await jobIds()) === before)
 
   await through('never allowed', {
     ...forbidden(db, on),
