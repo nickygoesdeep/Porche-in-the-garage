@@ -322,9 +322,9 @@ h3:focus {
   margin: 0 -7px -10px -13px;
   font-size: 1rem;
 }
-/* So that the words of two of them stand 20px apart. */
+/* So that the words of two of them stand 16px apart. The timezone's two fill a phone's row, and some devices draw letters a little wider. */
 .notice-actions > .button.text {
-  padding-right: 6px;
+  padding-right: 2px;
 }
 /* With nothing to say they take no room. A status has to exist before there are words in it, or they aren't read out. */
 .notices:empty,

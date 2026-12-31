@@ -83,11 +83,24 @@ test.describe('a device where the days differ from the ones they follow', () => 
       })
     const [use, keep] = [await wordsOf(USE), await wordsOf('Keep Tokyo')]
     expect(keep.top).toBe(use.top)
-    expect(keep.left - use.right).toBeCloseTo(20, 0)
+    expect(keep.left - use.right).toBeCloseTo(16, 0)
     // They start under the words, and end inside the panel's own space.
     const box = (await notices(page).locator('.notice p').boundingBox())!
     expect(use.left).toBeCloseTo(box.x, 0)
     expect(keep.right).toBeLessThanOrEqual(box.x + box.width + 1)
+    // There is room for both even on a device that gives every letter a whole number of pixels.
+    const row = await notices(page).locator('.notice-actions').evaluate((e) => {
+      const buttons = [...e.children].map((b) => b.getBoundingClientRect())
+      const whole = [...e.children].map((b) => {
+        const pen = document.createElement('canvas').getContext('2d')!
+        const { fontWeight, fontSize, fontFamily } = getComputedStyle(b)
+        pen.font = `${fontWeight} ${fontSize} ${fontFamily}`
+        const words = b.textContent!
+        return Math.max(0, [...words].reduce((sum, letter) => sum + Math.round(pen.measureText(letter).width), 0) - pen.measureText(words).width)
+      })
+      return { room: e.getBoundingClientRect().width, needed: [...buttons.map((b) => b.width), ...whole].reduce((sum, n) => sum + n, 0) }
+    })
+    expect(row.needed).toBeLessThanOrEqual(row.room)
   })
 
   test('is not asked about on the next screen when this device refuses to note the answer', async ({ page, backend, person, clock }) => {

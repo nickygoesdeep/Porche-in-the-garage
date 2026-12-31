@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { faults } from './faults.js'
 import { expect, signIn, test } from './fixtures.js'
+import { difference } from './pixels.js'
 import { usd, World, type Where } from './world.js'
 
 const tall = async (page: Page) => Math.round((await page.locator('.blocks').boundingBox())!.height)
@@ -60,6 +61,7 @@ test('the front page shows the free amount, and a taller map on a desktop', asyn
 })
 
 // The other checks measure boxes, and can't see one thing painted over another.
+// A browser may round a pixel's colour by one step when it draws again, which nobody can see.
 test('neither line of the free block is covered by what is behind the other', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(() => document.fonts.ready)
@@ -74,7 +76,7 @@ test('neither line of the free block is covered by what is behind the other', as
       await other.evaluate((e) => { e.style.visibility = 'hidden' })
       const alone = await line.screenshot({ animations: 'disabled' })
       await other.evaluate((e) => { e.removeAttribute('style') })
-      expect(behindOther.equals(alone), `${await line.textContent()}, ${colorScheme}`).toBe(true)
+      expect(await difference(page, behindOther, alone), `${await line.textContent()}, ${colorScheme}`).toBeLessThanOrEqual(2)
     }
   }
 })
